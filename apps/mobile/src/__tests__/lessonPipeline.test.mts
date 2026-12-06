@@ -13,6 +13,14 @@ import {
 } from "../schemas/lesson.ts";
 import { buildProviderFallbackOrder } from "../services/aiProviderOrder.ts";
 import {
+  buildClozeCards,
+  buildInterleavedDrill,
+} from "../services/practiceEngine.ts";
+import {
+  buildOfflineJourneyEdges,
+  sanitizeJourneyEdges,
+} from "../services/journeyGraph.ts";
+import {
   parseQuickMarkdownToConcept,
   slugify,
 } from "../services/markdownParser.ts";
@@ -407,8 +415,9 @@ test("buildProviderFallbackOrder puts primary first and falls back across connec
       gemini: "g-key",
       openai: null,
       claude: "c-key",
+      openrouter: "or-key",
     }),
-    ["gemini", "claude"]
+    ["gemini", "claude", "openrouter"]
   );
 
   assert.deepEqual(
@@ -419,4 +428,66 @@ test("buildProviderFallbackOrder puts primary first and falls back across connec
     }),
     []
   );
+});
+
+test("practiceEngine builds interleaved drills across folders and offline cloze cards with folder & count limits", () => {
+  const raw = JSON.parse(fs.readFileSync(seedPath, "utf8"));
+  const seedConcepts = ConceptSeedPackSchema.parse(raw).map((c, idx) => ({
+    ...c,
+    category: idx % 2 === 0 ? "Tier 1 · Linux" : "Cloud Infrastructure",
+    completedAt: null,
+    nextReviewAt: null,
+    intervalDays: 0,
+    easeFactor: 2.5,
+    repetitions: 0,
+    feynmanNote: null,
+  }));
+
+  const drill5 = buildInterleavedDrill(seedConcepts, 5);
+  assert.equal(drill5.length, 5);
+  // Consecutive items should interleave between the two folders
+  assert.notEqual(drill5[0].category, drill5[1].category);
+
+  const drillAll = buildInterleavedDrill(seedConcepts, "all");
+  assert.ok(drillAll.length >= 10);
+
+  const clozeLinux = buildClozeCards(seedConcepts, "Tier 1 · Linux", 4);
+  assert.equal(clozeLinux.length, 4);
+  assert.ok(clozeLinux.every((c) => c.category === "Tier 1 · Linux"));
+  assert.ok(clozeLinux.every((c) => c.hidden.trim().length >= 2));
+
+  const clozeAll = buildClozeCards(seedConcepts, "ALL", "all");
+  assert.ok(clozeAll.length >= 10);
+});
+
+test("journeyGraph builds acyclic offline DAGs and sanitizes AI edges against cycles and invalid IDs", () => {
+  const raw = JSON.parse(fs.readFileSync(seedPath, "utf8"));
+  const seedConcepts = ConceptSeedPackSchema.parse(raw).map((c) => ({
+    ...c,
+    completedAt: null,
+    nextReviewAt: null,
+    intervalDays: 0,
+    easeFactor: 2.5,
+    repetitions: 0,
+    feynmanNote: null,
+  }));
+
+  const edges = buildOfflineJourneyEdges(seedConcepts, seedConcepts[0].category);
+  assert.ok(edges.length >= seedConcepts.length - 2);
+
+  const validIds = new Set(["a", "b", "c"]);
+  const sanitized = sanitizeJourneyEdges(
+    [
+      { from: "a", to: "b" },
+      { from: "b", to: "c" },
+      { from: "c", to: "a" }, // cycle -> dropped
+      { from: "a", to: "a" }, // self-loop -> dropped
+      { from: "a", to: "ghost" }, // invalid -> dropped
+    ],
+    validIds
+  );
+  assert.deepEqual(sanitized, [
+    { from: "a", to: "b", label: undefined },
+    { from: "b", to: "c", label: undefined },
+  ]);
 });

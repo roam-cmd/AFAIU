@@ -10,6 +10,10 @@ import {
   Jura_600SemiBold,
   Jura_700Bold,
 } from "@expo-google-fonts/jura";
+import {
+  FloatingNavBar,
+  type NavTabId,
+} from "@/components/ui/FloatingNavBar";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { ThemeProvider } from "@/components/ui/theme-provider";
 import {
@@ -24,9 +28,12 @@ import {
 import { IntroGridOverlay } from "@/components/visuals/IntroGridOverlay";
 import { FeynmanScreen } from "@/screens/FeynmanScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
+import { JourneyScreen } from "@/screens/JourneyScreen";
 import { LessonDetailScreen } from "@/screens/LessonDetailScreen";
+import { PracticeScreen } from "@/screens/PracticeScreen";
 import { SectionDetailScreen } from "@/screens/SectionDetailScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
+import { calculateNextReview, isReviewDue } from "@/services/feynmanEngine";
 import {
   deleteSectionAndLessons,
   ensureSection,
@@ -48,6 +55,8 @@ import {
 
 type ScreenMode =
   | "home"
+  | "practice"
+  | "journey"
   | "dateDial"
   | "section"
   | "detail"
@@ -106,6 +115,7 @@ function AfaiuApp() {
   const [reviewQueueIndex, setReviewQueueIndex] = useState(0);
   const [feynmanDirty, setFeynmanDirty] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
+  const [practiceSessionActive, setPracticeSessionActive] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
 
   const [importDraft, setImportDraft] = useState<ImportDraftState>(() =>
@@ -167,6 +177,11 @@ function AfaiuApp() {
     }
     return map;
   }, [concepts]);
+
+  const dueTodayCount = useMemo(
+    () => concepts.filter((c) => isReviewDue(c.nextReviewAt)).length,
+    [concepts]
+  );
 
   const hasUnsavedImportDraft = useMemo(
     () =>
@@ -259,7 +274,11 @@ function AfaiuApp() {
         setPendingConfirm(null);
         return true;
       }
-      if (mode === "dateDial") {
+      if (mode === "dateDial" || mode === "journey") {
+        setMode("home");
+        return true;
+      }
+      if (mode === "practice" && !practiceSessionActive) {
         setMode("home");
         return true;
       }
@@ -291,6 +310,7 @@ function AfaiuApp() {
   }, [
     mode,
     pendingConfirm,
+    practiceSessionActive,
     activeSectionName,
     requestCloseFeynman,
     requestCloseImport,
@@ -391,9 +411,57 @@ function AfaiuApp() {
     setMode("feynman");
   };
 
+  const handleClozeRated = async (conceptId: string, gotIt: boolean) => {
+    const target = concepts.find((c) => c.id === conceptId);
+    if (!target) return;
+    const scheduled = calculateNextReview(
+      {
+        intervalDays: target.intervalDays,
+        easeFactor: target.easeFactor,
+        repetitions: target.repetitions,
+        nextReviewAt: target.nextReviewAt,
+      },
+      gotIt ? "nailed" : "forgot"
+    );
+    await saveFeynmanReview({
+      conceptId: target.id,
+      nextReviewAt: scheduled.nextReviewAt,
+      intervalDays: scheduled.intervalDays,
+      easeFactor: scheduled.easeFactor,
+      repetitions: scheduled.repetitions,
+      feynmanNote: target.feynmanNote ?? "",
+      markCompleted: gotIt && target.completedAt !== null,
+    });
+    const updated = await listConcepts();
+    setConcepts(updated);
+  };
+
+  const handleStartDueTodayQueue = () => {
+    const dueSlugs = concepts
+      .filter((c) => isReviewDue(c.nextReviewAt))
+      .map((c) => c.slug);
+    if (dueSlugs.length === 0) return;
+    setReviewQueueSlugs(dueSlugs);
+    setReviewQueueIndex(0);
+    setSelectedSlug(dueSlugs[0]);
+    setFeynmanReturnTo("home");
+    setMode("feynman");
+  };
+
   const handleGridTap = useCallback((x: number, y: number) => {
     setGridPulse({ x, y, key: Date.now() });
   }, []);
+
+  const showFloatingNav =
+    mode === "home" ||
+    mode === "journey" ||
+    mode === "dateDial" ||
+    (mode === "practice" && !practiceSessionActive);
+
+  const activeNavTab: NavTabId =
+    mode === "practice" || mode === "journey" || mode === "dateDial"
+      ? mode
+      : "home";
 
   return (
     <View style={{ flex: 1, backgroundColor: "#000000" }}>
@@ -430,6 +498,39 @@ function AfaiuApp() {
           onStartReviewForDate={handleStartReviewForDate}
           onClose={() => setMode("home")}
           onGridTap={handleGridTap}
+        />
+      ) : mode === "practice" ? (
+        <PracticeScreen
+          concepts={concepts}
+          folderNames={sectionNameList}
+          onStartFeynmanConcept={(slug) => {
+            setReviewQueueSlugs([]);
+            setReviewQueueIndex(0);
+            setSelectedSlug(slug);
+            setFeynmanReturnTo("home");
+            setMode("feynman");
+          }}
+          onStartDueReviewQueue={handleStartDueTodayQueue}
+          onClozeRated={handleClozeRated}
+          onSessionActiveChange={setPracticeSessionActive}
+        />
+      ) : mode === "journey" ? (
+        <JourneyScreen
+          concepts={concepts}
+          folderNames={sectionNameList}
+          hasAiKey={hasAiKey}
+          onOpenLesson={(slug) => {
+            setActiveSectionName(null);
+            setSelectedSlug(slug);
+            setMode("detail");
+          }}
+          onStartFeynman={(slug) => {
+            setReviewQueueSlugs([]);
+            setReviewQueueIndex(0);
+            setSelectedSlug(slug);
+            setFeynmanReturnTo("home");
+            setMode("feynman");
+          }}
         />
       ) : mode === "feynman" && activeConcept ? (
         <FeynmanScreen
@@ -559,6 +660,17 @@ function AfaiuApp() {
         />
       )}
       </SafeAreaView>
+      {showFloatingNav ? (
+        <FloatingNavBar
+          activeTab={activeNavTab}
+          dueCount={dueTodayCount}
+          onSelectTab={(tab) => {
+            setPendingConfirm(null);
+            setMode(tab);
+          }}
+          onPressCenterAdd={() => openImportFlow(undefined, "home")}
+        />
+      ) : null}
       {showIntro ? (
         <IntroGridOverlay
           fontsReady={fontsLoaded}
