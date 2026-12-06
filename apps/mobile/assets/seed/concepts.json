@@ -1,0 +1,826 @@
+[
+  {
+    "id": "e1000001-0001-4001-8001-000000000001",
+    "slug": "c1-linux-file-permissions-chmod-x",
+    "title": "#1 · Linux File Permissions (chmod +x)",
+    "category": "Tier 1 · Linux",
+    "tagline": "Stamp a script with an execute badge so Linux allows it to run.",
+    "sourceHash": "f5e9c9113155e3d4",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Mental Model",
+            "summary": "Just writing a script doesn't mean Linux trusts it. chmod +x stamps the file with a security badge telling the OS bouncer it's an authorized program."
+          },
+          {
+            "title": "Add the Execute Bit",
+            "summary": "Newly created text files lack execute permission by default. chmod modifies file mode bits.",
+            "command": "chmod +x backup.sh",
+            "effect": "Grants execute permission so backup.sh can run as a program."
+          }
+        ]
+      },
+      {
+        "type": "command_builder",
+        "heading": "Build the Command",
+        "prompt": "Make backup.sh executable in Linux.",
+        "tokens": [
+          "backup.sh",
+          "chmod",
+          "+x"
+        ],
+        "expectedOrder": [
+          "chmod",
+          "+x",
+          "backup.sh"
+        ],
+        "explanation": "chmod +x <filename> sets the executable bit on the target file."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000002",
+    "slug": "c2-bash-scripts-shebangs-bin-bash",
+    "title": "#2 · Bash Scripts & Shebangs (#!/bin/bash)",
+    "category": "Tier 1 · Linux",
+    "tagline": "The sticky note on line 1 that tells Linux which interpreter parses the file.",
+    "sourceHash": "38cc05fd6da7b63d",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Mental Model",
+            "summary": "Without a label, Linux doesn't know if your script is Bash, Python, or Ruby. The shebang is a sticky note on line 1 naming the exact interpreter."
+          },
+          {
+            "title": "Absolute Interpreter Path",
+            "summary": "Start line 1 with #! followed by the interpreter's absolute path.",
+            "command": "#!/bin/bash",
+            "effect": "Tells the kernel to execute the rest of the script using /bin/bash."
+          }
+        ]
+      },
+      {
+        "type": "flow_diagram",
+        "heading": "How the Kernel Reads a Script",
+        "caption": "The OS reads #! on line 1, launches that interpreter, and hands it the script.",
+        "nodes": [
+          {
+            "id": "run",
+            "label": "Run ./backup.sh",
+            "sublabel": "Kernel checks line 1"
+          },
+          {
+            "id": "shebang",
+            "label": "Reads #!/bin/bash",
+            "sublabel": "Absolute interpreter path"
+          },
+          {
+            "id": "exec",
+            "label": "Launches /bin/bash",
+            "sublabel": "Executes script lines"
+          }
+        ],
+        "edges": [
+          {
+            "from": "run",
+            "to": "shebang",
+            "label": "inspect"
+          },
+          {
+            "from": "shebang",
+            "to": "exec",
+            "label": "delegate"
+          }
+        ]
+      },
+      {
+        "type": "predict_output",
+        "heading": "Quick Check",
+        "command": "#!/usr/bin/python3\nprint('hello')",
+        "question": "Which program does the OS invoke when this file is executed directly?",
+        "options": [
+          "/bin/bash",
+          "/usr/bin/python3",
+          "The user's default text editor"
+        ],
+        "correctIndex": 1,
+        "explanation": "The shebang path after #! explicitly directs the OS to run the file with /usr/bin/python3."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000003",
+    "slug": "c3-executing-local-scripts",
+    "title": "#3 · Executing Local Scripts (./)",
+    "category": "Tier 1 · Linux",
+    "tagline": "Prefix local scripts with ./ because the current folder is intentionally excluded from $PATH.",
+    "sourceHash": "93afb7bdb465dd95",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Mental Model",
+            "summary": "Linux only trusts system folders listed in $PATH. Writing ./ says: 'I know what this local file is, and I explicitly authorize running it from here.'"
+          },
+          {
+            "title": "Explicit Relative Path",
+            "summary": "The current directory (.) is left out of $PATH for security so untrusted local files cannot hijack system commands.",
+            "command": "./backup.sh",
+            "effect": "Runs backup.sh from the current working directory."
+          }
+        ]
+      },
+      {
+        "type": "predict_output",
+        "heading": "Quick Check",
+        "command": "backup.sh",
+        "question": "Why does typing backup.sh without ./ fail even if the file is in your current directory?",
+        "options": [
+          "Bash cannot run files ending in .sh",
+          "The current directory (.) is not in $PATH by default",
+          "Files in the current directory are read-only"
+        ],
+        "correctIndex": 1,
+        "explanation": "Linux searches directories in $PATH (like /usr/bin) and skips '.' for security unless you explicitly write ./backup.sh."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000004",
+    "slug": "c4-bash-command-substitution-and-date",
+    "title": "#4 · Command Substitution ($()) & date",
+    "category": "Tier 1 · Linux",
+    "tagline": "Run an inner command first and inject its text output directly into the outer command.",
+    "sourceHash": "5a3766f31b7fc884",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Mental Model",
+            "summary": "$() leaves a blank space in a letter and tells an assistant: 'Go check the calendar and write today's date right here before mailing it.'"
+          },
+          {
+            "title": "Dynamic Backup Filename",
+            "summary": "date +%F prints YYYY-MM-DD. Wrapping it in $() evaluates it first and injects the date string into the filename.",
+            "command": "tar -czf backup-$(date +%F).tar.gz .",
+            "effect": "Creates backup-2026-10-08.tar.gz dynamically."
+          }
+        ]
+      },
+      {
+        "type": "flow_diagram",
+        "heading": "Evaluation Order",
+        "caption": "Bash always evaluates the inner $() expression before running the outer command.",
+        "nodes": [
+          {
+            "id": "inner",
+            "label": "1. Evaluate $(date +%F)",
+            "sublabel": "Returns 2026-10-08"
+          },
+          {
+            "id": "sub",
+            "label": "2. Substitute String",
+            "sublabel": "backup-2026-10-08.tar.gz"
+          },
+          {
+            "id": "outer",
+            "label": "3. Execute tar -czf ...",
+            "sublabel": "Writes dated archive"
+          }
+        ],
+        "edges": [
+          {
+            "from": "inner",
+            "to": "sub",
+            "label": "stdout"
+          },
+          {
+            "from": "sub",
+            "to": "outer",
+            "label": "expanded arg"
+          }
+        ]
+      },
+      {
+        "type": "command_builder",
+        "heading": "Build the Command",
+        "prompt": "Create a gzipped backup archive stamped with today's YYYY-MM-DD date.",
+        "tokens": [
+          ".",
+          "tar",
+          "backup-$(date +%F).tar.gz",
+          "-czf"
+        ],
+        "expectedOrder": [
+          "tar",
+          "-czf",
+          "backup-$(date +%F).tar.gz",
+          "."
+        ],
+        "explanation": "tar -czf takes the output filename (with $(date +%F) substituted) followed by the source directory '.'."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000005",
+    "slug": "c5-tape-archives-tar",
+    "title": "#5 · Tape Archives (tar)",
+    "category": "Tier 1 · Linux",
+    "tagline": "Bundle an entire directory into a single gzip-compressed tarball.",
+    "sourceHash": "d1b0e2c478ca919b",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Mental Model",
+            "summary": "tar is Linux's 'Compress to ZIP'. It packs hundreds of files into one compact archive that's easy to back up or transfer."
+          },
+          {
+            "title": "The -czf Flag Trio",
+            "summary": "-c creates an archive, -z compresses it with gzip, and -f specifies the output filename immediately after.",
+            "command": "tar -czf backup.tar.gz .",
+            "effect": "Compresses everything in the current folder (.) into backup.tar.gz."
+          }
+        ]
+      },
+      {
+        "type": "command_builder",
+        "heading": "Build the Command",
+        "prompt": "Compress the current directory into backup.tar.gz.",
+        "tokens": [
+          "backup.tar.gz",
+          ".",
+          "-czf",
+          "tar"
+        ],
+        "expectedOrder": [
+          "tar",
+          "-czf",
+          "backup.tar.gz",
+          "."
+        ],
+        "explanation": "-f must immediately precede the archive filename (backup.tar.gz), followed by the target path '.'."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000006",
+    "slug": "c6-task-scheduling-with-cron-crontab",
+    "title": "#6 · Task Scheduling with Cron (crontab)",
+    "category": "Tier 1 · Linux",
+    "tagline": "Your server's punctual 5-dial alarm clock for recurring background jobs.",
+    "sourceHash": "9ab210c950d1c62f",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Mental Model",
+            "summary": "Cron is a 5-dial alarm clock: Minute, Hour, Day-of-Month, Month, Day-of-Week. Putting '*' on a dial means 'every time'."
+          },
+          {
+            "title": "Edit Your Cron Table",
+            "summary": "Use crontab -e to schedule jobs with an absolute script path.",
+            "command": "30 3 * * * /path/to/script.sh",
+            "effect": "Runs /path/to/script.sh every day at 3:30 AM."
+          }
+        ]
+      },
+      {
+        "type": "predict_output",
+        "heading": "Decode the Schedule",
+        "command": "30 3 * * * /path/to/script.sh",
+        "question": "When does this cron job execute?",
+        "options": [
+          "Every 30 minutes on the 3rd of each month",
+          "Every day at 3:30 AM",
+          "Every 3 hours at 30 seconds past the hour"
+        ],
+        "correctIndex": 1,
+        "explanation": "Minute=30, Hour=3, and '*' for Day-of-Month, Month, and Day-of-Week means 3:30 AM every single day."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000007",
+    "slug": "c7-environment-variables-env-files",
+    "title": "#7 · Environment Variables & .env Files",
+    "category": "Tier 1 · Linux",
+    "tagline": "Keep secrets in an ignored .env safe instead of public blueprints.",
+    "sourceHash": "e15acdf45c178de4",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Mental Model",
+            "summary": "docker-compose.yml is a public blueprint. Never write your alarm code on it—point to ${DB_PASSWORD} and lock the actual values inside .env."
+          },
+          {
+            "title": "Three-Step Secrets Hygiene",
+            "summary": "Store key=value pairs in .env, reference them via ${VAR_NAME} in config files, and add .env to .gitignore so secrets never reach Git."
+          }
+        ]
+      },
+      {
+        "type": "flow_diagram",
+        "heading": "How Secrets Stay Out of Git",
+        "caption": "Config files stay shareable while .env remains local and gitignored.",
+        "nodes": [
+          {
+            "id": "env",
+            "label": ".env (Gitignored)",
+            "sublabel": "DB_PASSWORD=secret"
+          },
+          {
+            "id": "compose",
+            "label": "docker-compose.yml",
+            "sublabel": "References ${DB_PASSWORD}"
+          },
+          {
+            "id": "runtime",
+            "label": "Container Process",
+            "sublabel": "Reads injected env var"
+          }
+        ],
+        "edges": [
+          {
+            "from": "env",
+            "to": "compose",
+            "label": "interpolate"
+          },
+          {
+            "from": "compose",
+            "to": "runtime",
+            "label": "inject"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000071",
+    "slug": "c71-bash-special-metacharacters-background-job-forking-asynchronous-",
+    "title": "#71 · Bash Metacharacters (&) & Quoting",
+    "category": "Tier 1 · Linux",
+    "tagline": "Quote special characters like & so Bash doesn't split one argument into two commands.",
+    "sourceHash": "4c1966edc71a0e33",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Mental Model",
+            "summary": "Unquoted '&' tells Bash 'fork this to the background NOW!' Wrapping an argument in quotes hands Bash one sealed envelope it cannot split."
+          },
+          {
+            "title": "Quote or Escape",
+            "summary": "Double quotes preserve literal &, ;, and spaces while still allowing $VAR expansion. Backslash (\\&) escapes a single character.",
+            "command": "git push origin \"start/CI-CD&EC2\"",
+            "effect": "Pushes the literal branch name instead of forking 'git push' and running 'EC2'."
+          }
+        ]
+      },
+      {
+        "type": "predict_output",
+        "heading": "Spot the Shell Trap",
+        "command": "git push origin start/CI-CD&EC2",
+        "question": "What does Bash actually execute when the branch name is unquoted?",
+        "options": [
+          "Pushes the branch start/CI-CD&EC2 normally",
+          "Runs 'git push origin start/CI-CD' in the background, then tries to run 'EC2' as a command",
+          "Pushes both start/CI-CD and EC2 sequentially"
+        ],
+        "correctIndex": 1,
+        "explanation": "Unquoted '&' splits the line into a background job followed by 'EC2: command not found'."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000076",
+    "slug": "c76-ssh-fundamentals-key-pairs-octal-permissions-chmod-400-and-ssh-a",
+    "title": "#76 · SSH Key Pairs, chmod 400 & ssh-agent",
+    "category": "Tier 1 · Linux",
+    "tagline": "Prove your identity with asymmetric keys locked down to owner-read-only (400).",
+    "sourceHash": "57521d1985daa3a1",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Asymmetric Challenge-Response",
+            "summary": "The server stores your public key in ~/.ssh/authorized_keys. Your local private key signs a challenge so no password ever crosses the wire."
+          },
+          {
+            "title": "Why chmod 400 Is Mandatory",
+            "summary": "OpenSSH refuses to use private keys readable by group or others. Octal 400 sets -r-------- (owner read-only).",
+            "command": "chmod 400 ~/.ssh/finance-sim-key.pem",
+            "effect": "Locks the private key so OpenSSH allows the connection."
+          },
+          {
+            "title": "known_hosts & ssh-agent",
+            "summary": "known_hosts pins the server's fingerprint to block MITM attacks. ssh-agent caches decrypted passphrases in RAM during your session."
+          }
+        ]
+      },
+      {
+        "type": "flow_diagram",
+        "heading": "SSH Key Handshake",
+        "caption": "Your private key never leaves your laptop—only a cryptographic signature travels over the network.",
+        "nodes": [
+          {
+            "id": "client",
+            "label": "Local Private Key",
+            "sublabel": "chmod 400 (.pem)"
+          },
+          {
+            "id": "sign",
+            "label": "Signs Server Challenge",
+            "sublabel": "Encrypted TCP :22"
+          },
+          {
+            "id": "server",
+            "label": "Remote authorized_keys",
+            "sublabel": "Verifies public key"
+          }
+        ],
+        "edges": [
+          {
+            "from": "client",
+            "to": "sign",
+            "label": "sign"
+          },
+          {
+            "from": "sign",
+            "to": "server",
+            "label": "verify"
+          }
+        ]
+      },
+      {
+        "type": "command_builder",
+        "heading": "Lock Down a Private Key",
+        "prompt": "Set owner read-only permissions (400) on ~/.ssh/finance-sim-key.pem.",
+        "tokens": [
+          "~/.ssh/finance-sim-key.pem",
+          "400",
+          "chmod"
+        ],
+        "expectedOrder": [
+          "chmod",
+          "400",
+          "~/.ssh/finance-sim-key.pem"
+        ],
+        "explanation": "400 sets Owner=Read (4), Group=None (0), Others=None (0), satisfying OpenSSH's security check."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000078",
+    "slug": "c78-host-firewalls-ufw-network-defense-in-depth-and-binary-gib-vs-de",
+    "title": "#78 · Host Firewalls (ufw), Defense-in-Depth & GiB",
+    "category": "Tier 1 · Linux",
+    "tagline": "Deny all inbound ports by default, allow SSH first, and read binary GiB vs decimal GB.",
+    "sourceHash": "bbf02dae991ac260",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Firewall Bouncer",
+            "summary": "A server has 65,535 virtual doors. ufw wraps Linux's kernel firewall (iptables/nftables) in plain English rules."
+          },
+          {
+            "title": "Allow SSH Before Enabling",
+            "summary": "Always allow OpenSSH before running ufw enable, or you will permanently lock yourself out of a cloud server.",
+            "command": "sudo ufw allow OpenSSH && sudo ufw enable",
+            "effect": "Whitelists port 22 before activating the default-deny inbound firewall."
+          },
+          {
+            "title": "GiB (Base 2) vs GB (Base 10)",
+            "summary": "1 GiB = 1024 MiB (Linux/RAM), while 1 GB = 1000 MB (marketing). 1 GiB is ~1.074 GB, which is why disks look slightly smaller in df -h."
+          }
+        ]
+      },
+      {
+        "type": "flow_diagram",
+        "heading": "4-Layer Defense-in-Depth",
+        "caption": "Never rely on a single lock—each independent barrier protects the server if an outer layer fails.",
+        "nodes": [
+          {
+            "id": "l1",
+            "label": "1. AWS Security Group",
+            "sublabel": "Cloud perimeter filter"
+          },
+          {
+            "id": "l2",
+            "label": "2. Host Kernel (ufw)",
+            "sublabel": "Default deny incoming"
+          },
+          {
+            "id": "l3",
+            "label": "3. Service (sshd_config)",
+            "sublabel": "Password auth disabled"
+          },
+          {
+            "id": "l4",
+            "label": "4. Private Key (.pem)",
+            "sublabel": "Cryptographic proof"
+          }
+        ],
+        "edges": [
+          {
+            "from": "l1",
+            "to": "l2",
+            "label": "port 22"
+          },
+          {
+            "from": "l2",
+            "to": "l3",
+            "label": "allowed"
+          },
+          {
+            "from": "l3",
+            "to": "l4",
+            "label": "key auth"
+          }
+        ]
+      },
+      {
+        "type": "terminal_sim",
+        "heading": "Safe UFW Setup Sequence",
+        "steps": [
+          {
+            "command": "sudo ufw default deny incoming",
+            "output": "Default incoming policy changed to 'deny'",
+            "note": "Locks all 65,535 inbound ports by default (strict whitelist)."
+          },
+          {
+            "command": "sudo ufw allow OpenSSH && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp",
+            "output": "Rules updated (v4 + v6)",
+            "note": "Explicitly opens SSH (22), HTTP (80), and HTTPS (443) BEFORE enabling."
+          },
+          {
+            "command": "sudo ufw enable && sudo ufw status verbose",
+            "output": "Status: active\n22/tcp ALLOW IN Anywhere\n80/tcp ALLOW IN Anywhere\n443/tcp ALLOW IN Anywhere",
+            "note": "Activates the firewall and verifies active rules."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000080",
+    "slug": "c80-process-supervisors-linux-init-architecture-systemd-pid-1-sighup",
+    "title": "#80 · Process Supervisors (systemd, PID 1 & SIGHUP)",
+    "category": "Tier 1 · Linux",
+    "tagline": "Keep services alive across SSH disconnects, crashes, and reboots with systemd.",
+    "sourceHash": "6e6f607dd16701d6",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Why Foreground Apps Die (SIGHUP)",
+            "summary": "Closing your laptop or dropping Wi-Fi closes the SSH TTY, sending SIGHUP to kill child processes running in that shell."
+          },
+          {
+            "title": "systemd Is PID 1",
+            "summary": "The kernel launches systemd first at boot. Unit files in /etc/systemd/system/ declare ExecStart, Restart=always, and WantedBy=multi-user.target."
+          },
+          {
+            "title": "Built-In Log Capture (journald)",
+            "summary": "stdout and stderr flow straight into systemd-journald.",
+            "command": "journalctl -u finance-sim.service -f",
+            "effect": "Streams live logs for the service without manual log files."
+          }
+        ]
+      },
+      {
+        "type": "flow_diagram",
+        "heading": "Auto-Healing Supervision Loop",
+        "caption": "systemd monitors the process, captures its logs in journald, and restarts it after crashes.",
+        "nodes": [
+          {
+            "id": "pid1",
+            "label": "systemd (PID 1)",
+            "sublabel": "Reads .service unit file"
+          },
+          {
+            "id": "app",
+            "label": "App Process",
+            "sublabel": "ExecStart=... (stdout -> journald)"
+          },
+          {
+            "id": "heal",
+            "label": "Crash Detected",
+            "sublabel": "Restart=always after RestartSec=5"
+          }
+        ],
+        "edges": [
+          {
+            "from": "pid1",
+            "to": "app",
+            "label": "launches"
+          },
+          {
+            "from": "app",
+            "to": "heal",
+            "label": "exit code != 0"
+          }
+        ]
+      },
+      {
+        "type": "predict_output",
+        "heading": "Quick Check",
+        "command": "Restart=always\nRestartSec=5",
+        "question": "What happens if an OOM kill terminates your systemd-managed API?",
+        "options": [
+          "The API stays down until you SSH in and start it manually",
+          "systemd detects the exit and restarts the service after 5 seconds",
+          "Linux immediately reboots the entire server"
+        ],
+        "correctIndex": 1,
+        "explanation": "Restart=always instructs systemd to automatically recover the process after RestartSec seconds."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000083",
+    "slug": "c83-terminal-emulation-terminfo-databases-and-the-term-xterm-kitty-n",
+    "title": "#83 · Terminfo & $TERM='xterm-kitty' Errors",
+    "category": "Tier 1 · Linux",
+    "tagline": "Fix ncurses crashes over SSH when the remote server lacks your modern terminal's terminfo.",
+    "sourceHash": "9f03facbba1dae1f",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Why nano/htop Crash Over SSH",
+            "summary": "SSH forwards your local $TERM (like xterm-kitty). Minimal servers lack kitty-terminfo in /usr/share/terminfo/, so ncurses aborts."
+          },
+          {
+            "title": "Instant Override Fix",
+            "summary": "Fall back to a universally installed legacy terminal profile for the session or command.",
+            "command": "export TERM=xterm-256color",
+            "effect": "Lets nano, vim, less, and htop initialize cleanly over SSH."
+          }
+        ]
+      },
+      {
+        "type": "command_builder",
+        "heading": "Fix $TERM Immediately",
+        "prompt": "Set $TERM to the universally supported xterm-256color profile.",
+        "tokens": [
+          "TERM=xterm-256color",
+          "export"
+        ],
+        "expectedOrder": [
+          "export",
+          "TERM=xterm-256color"
+        ],
+        "explanation": "export TERM=xterm-256color overrides the forwarded terminal type for the rest of your SSH session."
+      }
+    ]
+  },
+  {
+    "id": "e1000001-0001-4001-8001-000000000120",
+    "slug": "c120-reading-10-character-unix-linux-file-permission-strings-rw-r-oct",
+    "title": "#120 · Reading Permission Strings (-rw-r----- / 640)",
+    "category": "Tier 1 · Linux",
+    "tagline": "Decode any 10-character ls -l string into File Type + Owner / Group / Other octal digits.",
+    "sourceHash": "f5f26782cfe91709",
+    "isCustomOverride": false,
+    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "deletedAt": null,
+    "blocks": [
+      {
+        "type": "micro_cards",
+        "heading": "Core Breakdown",
+        "cards": [
+          {
+            "title": "Split 10 Characters Into 1 + 3 + 3 + 3",
+            "summary": "Char 1 is file type ('-' file, 'd' dir, 'l' symlink). Next come 3 triplets: Owner, Group, and Others."
+          },
+          {
+            "title": "Octal Math (r=4, w=2, x=1)",
+            "summary": "Sum each triplet to get the 3-digit octal mode. For -rw-r-----: Owner rw- (4+2=6), Group r-- (4), Others --- (0) -> 640."
+          }
+        ]
+      },
+      {
+        "type": "flow_diagram",
+        "heading": "Anatomy of -rw-r----- (640)",
+        "caption": "Each 3-character group converts directly into one octal digit (r=4, w=2, x=1).",
+        "nodes": [
+          {
+            "id": "type",
+            "label": "Char 1: '-'",
+            "sublabel": "Regular file (d = dir, l = link)"
+          },
+          {
+            "id": "owner",
+            "label": "Chars 2-4: 'rw-'",
+            "sublabel": "Owner = 4 + 2 + 0 = 6"
+          },
+          {
+            "id": "group",
+            "label": "Chars 5-7: 'r--'",
+            "sublabel": "Group = 4 + 0 + 0 = 4"
+          },
+          {
+            "id": "other",
+            "label": "Chars 8-10: '---'",
+            "sublabel": "Others = 0 + 0 + 0 = 0"
+          }
+        ],
+        "edges": [
+          {
+            "from": "type",
+            "to": "owner",
+            "label": "6"
+          },
+          {
+            "from": "owner",
+            "to": "group",
+            "label": "4"
+          },
+          {
+            "from": "group",
+            "to": "other",
+            "label": "0"
+          }
+        ]
+      },
+      {
+        "type": "predict_output",
+        "heading": "Quick Check",
+        "command": "-rw-r----- 1 root app 512 Nov 27 .env",
+        "question": "What octal permission mode does -rw-r----- represent?",
+        "options": [
+          "600",
+          "640",
+          "644"
+        ],
+        "correctIndex": 1,
+        "explanation": "Owner rw- (6), Group r-- (4), Others --- (0) gives octal 640."
+      }
+    ]
+  }
+]

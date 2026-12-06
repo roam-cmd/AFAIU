@@ -1,0 +1,546 @@
+import "./global.css";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { BackHandler, View } from "react-native";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
+import { ThemeProvider } from "@/components/ui/theme-provider";
+import {
+  ImportLessonSheet,
+  type ImportDraftState,
+} from "@/components/lessons/ImportLessonSheet";
+import { DateDialModal } from "@/components/visuals/DateDialModal";
+import { FeynmanScreen } from "@/screens/FeynmanScreen";
+import { HomeScreen } from "@/screens/HomeScreen";
+import { LessonDetailScreen } from "@/screens/LessonDetailScreen";
+import { SectionDetailScreen } from "@/screens/SectionDetailScreen";
+import { SettingsScreen } from "@/screens/SettingsScreen";
+import {
+  deleteSectionAndLessons,
+  ensureSection,
+  initDatabase,
+  listConcepts,
+  listSections,
+  renameSection,
+  saveFeynmanReview,
+  softDeleteConcept,
+  toggleConceptCompleted,
+  type ConceptWithProgress,
+} from "@/db/conceptRepository";
+import type { Section } from "@/schemas/lesson";
+import { hasAnyAiKey } from "@/services/aiLessonService";
+import {
+  checkForOtaUpdate,
+  fetchAndReloadOtaUpdate,
+} from "@/services/appUpdates";
+
+type ScreenMode =
+  | "home"
+  | "dateDial"
+  | "section"
+  | "detail"
+  | "feynman"
+  | "import"
+  | "settings";
+
+type PendingConfirm =
+  | {
+      kind: "discardImport" | "discardSettings" | "exitFeynman";
+      title: string;
+      message: string;
+      confirmLabel: string;
+      cancelLabel: string;
+    }
+  | null;
+
+function toDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function createEmptyDraft(defaultSection: string): ImportDraftState {
+  return {
+    content: "",
+    title: "",
+    selectedSection: defaultSection,
+    newSectionName: "",
+    creatingNewSection: false,
+    aiMode: "enhance",
+    aiDraft: null,
+  };
+}
+
+function OmegaApp() {
+  const [concepts, setConcepts] = useState<ConceptWithProgress[]>([]);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
+  const [activeSectionName, setActiveSectionName] = useState<string | null>(null);
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [mode, setMode] = useState<ScreenMode>("home");
+  const [settingsReturnTo, setSettingsReturnTo] = useState<"home" | "import">("home");
+  const [importReturnTo, setImportReturnTo] = useState<"home" | "section">("home");
+  const [feynmanReturnTo, setFeynmanReturnTo] = useState<"home" | "detail">("detail");
+  const [reviewQueueSlugs, setReviewQueueSlugs] = useState<string[]>([]);
+  const [reviewQueueIndex, setReviewQueueIndex] = useState(0);
+  const [feynmanDirty, setFeynmanDirty] = useState(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
+
+  const [importDraft, setImportDraft] = useState<ImportDraftState>(() =>
+    createEmptyDraft("General")
+  );
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [hasAiKey, setHasAiKey] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+
+  const loadLibrary = useCallback(async () => {
+    try {
+      setError(null);
+      await initDatabase();
+      const [conceptRows, sectionRows, aiConnected] = await Promise.all([
+        listConcepts(),
+        listSections(),
+        hasAnyAiKey(),
+      ]);
+      setConcepts(conceptRows);
+      setSections(sectionRows);
+      setHasAiKey(aiConnected);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load your library.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLibrary();
+    void checkForOtaUpdate().then((status) => {
+      if (status.available) {
+        setUpdateAvailable(true);
+      }
+    });
+  }, [loadLibrary]);
+
+  const completionsByDate = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const concept of concepts) {
+      if (!concept.completedAt) continue;
+      const key = toDateKey(new Date(concept.completedAt));
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [concepts]);
+
+  const dueByDate = useMemo(() => {
+    const map = new Map<string, number>();
+    const todayStr = toDateKey(new Date());
+    for (const concept of concepts) {
+      if (!concept.nextReviewAt) continue;
+      const key = toDateKey(new Date(concept.nextReviewAt));
+      const effectiveKey = key < todayStr ? todayStr : key;
+      map.set(effectiveKey, (map.get(effectiveKey) ?? 0) + 1);
+    }
+    return map;
+  }, [concepts]);
+
+  const hasUnsavedImportDraft = useMemo(
+    () =>
+      importDraft.content.trim().length > 0 ||
+      importDraft.title.trim().length > 0 ||
+      importDraft.aiDraft !== null,
+    [importDraft]
+  );
+
+  const sectionNameList = useMemo(
+    () => sections.map((s) => s.name),
+    [sections]
+  );
+
+  const goHome = useCallback(() => {
+    setPendingConfirm(null);
+    setSelectedSlug(null);
+    setActiveSectionName(null);
+    setReviewQueueSlugs([]);
+    setReviewQueueIndex(0);
+    setFeynmanDirty(false);
+    setMode("home");
+  }, []);
+
+  const performCloseImport = useCallback(() => {
+    setPendingConfirm(null);
+    setImportDraft(createEmptyDraft(sectionNameList[0] ?? "General"));
+    setMode(importReturnTo === "section" && activeSectionName ? "section" : "home");
+  }, [importReturnTo, activeSectionName, sectionNameList]);
+
+  const requestCloseImport = useCallback(() => {
+    if (hasUnsavedImportDraft) {
+      setPendingConfirm({
+        kind: "discardImport",
+        title: "Discard unsaved lesson?",
+        message: "Your pasted notes haven't been saved yet.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep Editing",
+      });
+      return;
+    }
+    performCloseImport();
+  }, [hasUnsavedImportDraft, performCloseImport]);
+
+  const performCloseSettings = useCallback(() => {
+    setPendingConfirm(null);
+    setSettingsDirty(false);
+    setMode(settingsReturnTo);
+  }, [settingsReturnTo]);
+
+  const requestCloseSettings = useCallback(() => {
+    if (settingsDirty) {
+      setPendingConfirm({
+        kind: "discardSettings",
+        title: "Discard unsaved key?",
+        message: "You typed an API key that hasn't been saved yet.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep Editing",
+      });
+      return;
+    }
+    performCloseSettings();
+  }, [settingsDirty, performCloseSettings]);
+
+  const performCloseFeynman = useCallback(() => {
+    setPendingConfirm(null);
+    setFeynmanDirty(false);
+    setReviewQueueSlugs([]);
+    setReviewQueueIndex(0);
+    setMode(feynmanReturnTo === "detail" && selectedSlug ? "detail" : "home");
+  }, [feynmanReturnTo, selectedSlug]);
+
+  const requestCloseFeynman = useCallback(() => {
+    if (feynmanDirty) {
+      setPendingConfirm({
+        kind: "exitFeynman",
+        title: "Exit Feynman session?",
+        message: "Your written explanation hasn't been saved yet.",
+        confirmLabel: "Exit",
+        cancelLabel: "Keep Practicing",
+      });
+      return;
+    }
+    performCloseFeynman();
+  }, [feynmanDirty, performCloseFeynman]);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (pendingConfirm) {
+        setPendingConfirm(null);
+        return true;
+      }
+      if (mode === "dateDial") {
+        setMode("home");
+        return true;
+      }
+      if (mode === "feynman") {
+        requestCloseFeynman();
+        return true;
+      }
+      if (mode === "import") {
+        requestCloseImport();
+        return true;
+      }
+      if (mode === "settings") {
+        requestCloseSettings();
+        return true;
+      }
+      if (mode === "detail") {
+        setSelectedSlug(null);
+        setMode(activeSectionName ? "section" : "home");
+        return true;
+      }
+      if (mode === "section") {
+        setActiveSectionName(null);
+        setMode("home");
+        return true;
+      }
+      return false;
+    });
+    return () => subscription.remove();
+  }, [
+    mode,
+    pendingConfirm,
+    activeSectionName,
+    requestCloseFeynman,
+    requestCloseImport,
+    requestCloseSettings,
+  ]);
+
+  const activeConcept = useMemo(
+    () => concepts.find((c) => c.slug === selectedSlug) ?? null,
+    [concepts, selectedSlug]
+  );
+
+  const sectionConcepts = useMemo(
+    () =>
+      activeSectionName
+        ? concepts.filter((c) => c.category === activeSectionName)
+        : [],
+    [concepts, activeSectionName]
+  );
+
+  const openImportFlow = (defaultSection?: string, returnTo: "home" | "section" = "home") => {
+    const target = defaultSection ?? sectionNameList[0] ?? "General";
+    setPendingConfirm(null);
+    setImportDraft(createEmptyDraft(target));
+    setImportReturnTo(returnTo);
+    setMode("import");
+  };
+
+  const handleToggleDone = async (concept: ConceptWithProgress) => {
+    const nextCompleted = concept.completedAt === null;
+    await toggleConceptCompleted(concept.id, nextCompleted);
+    const updated = await listConcepts();
+    setConcepts(updated);
+    if (nextCompleted) {
+      goHome();
+    }
+  };
+
+  const handleDeleteConcept = async (concept: ConceptWithProgress) => {
+    await softDeleteConcept(concept.id);
+    const updated = await listConcepts();
+    setConcepts(updated);
+    goHome();
+  };
+
+  const handleCreateSection = async (name: string, description: string) => {
+    await ensureSection(name, description);
+    const updatedSections = await listSections();
+    setSections(updatedSections);
+  };
+
+  const handleRenameSection = async (
+    sectionId: string,
+    oldName: string,
+    newName: string,
+    description: string
+  ) => {
+    await renameSection(sectionId, oldName, newName, description);
+    const [updatedConcepts, updatedSections] = await Promise.all([
+      listConcepts(),
+      listSections(),
+    ]);
+    setConcepts(updatedConcepts);
+    setSections(updatedSections);
+    if (activeSectionName === oldName) {
+      setActiveSectionName(newName);
+    }
+  };
+
+  const handleDeleteSection = async (sectionId: string, sectionName: string) => {
+    await deleteSectionAndLessons(sectionId, sectionName);
+    const [updatedConcepts, updatedSections] = await Promise.all([
+      listConcepts(),
+      listSections(),
+    ]);
+    setConcepts(updatedConcepts);
+    setSections(updatedSections);
+    if (activeSectionName === sectionName) {
+      goHome();
+    }
+  };
+
+  const handleStartReviewForDate = (dateKey: string) => {
+    const todayStr = toDateKey(new Date());
+    const dueSlugs = concepts
+      .filter((c) => {
+        if (!c.nextReviewAt) return false;
+        const k = toDateKey(new Date(c.nextReviewAt));
+        const effective = k < todayStr ? todayStr : k;
+        return effective === dateKey;
+      })
+      .map((c) => c.slug);
+
+    if (dueSlugs.length === 0) return;
+    setReviewQueueSlugs(dueSlugs);
+    setReviewQueueIndex(0);
+    setSelectedSlug(dueSlugs[0]);
+    setFeynmanReturnTo("home");
+    setMode("feynman");
+  };
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#000000" }} edges={["top", "bottom"]}>
+      {/* Inline White Confirmation Banner (Zero Native Alert / Zero Modal) */}
+      {pendingConfirm ? (
+        <View className="px-5 pt-3 pb-2 bg-background">
+          <InlineConfirmCard
+            title={pendingConfirm.title}
+            message={pendingConfirm.message}
+            confirmLabel={pendingConfirm.confirmLabel}
+            cancelLabel={pendingConfirm.cancelLabel}
+            onCancel={() => setPendingConfirm(null)}
+            onConfirm={() => {
+              if (pendingConfirm.kind === "discardImport") {
+                performCloseImport();
+              } else if (pendingConfirm.kind === "discardSettings") {
+                performCloseSettings();
+              } else {
+                performCloseFeynman();
+              }
+            }}
+          />
+        </View>
+      ) : null}
+
+      {mode === "dateDial" ? (
+        <DateDialModal
+          selectedDate={selectedDate}
+          completionsByDate={completionsByDate}
+          dueByDate={dueByDate}
+          onSelectDate={setSelectedDate}
+          onStartReviewForDate={handleStartReviewForDate}
+          onClose={() => setMode("home")}
+        />
+      ) : mode === "feynman" && activeConcept ? (
+        <FeynmanScreen
+          key={activeConcept.id}
+          concept={activeConcept}
+          hasAiKey={hasAiKey}
+          queuePosition={
+            reviewQueueSlugs.length > 1
+              ? { current: reviewQueueIndex + 1, total: reviewQueueSlugs.length }
+              : null
+          }
+          onDirtyChange={setFeynmanDirty}
+          onRequestClose={requestCloseFeynman}
+          onCompleteReview={async (payload) => {
+            await saveFeynmanReview(payload);
+            const updated = await listConcepts();
+            setConcepts(updated);
+            if (
+              reviewQueueSlugs.length > 0 &&
+              reviewQueueIndex + 1 < reviewQueueSlugs.length
+            ) {
+              const nextIdx = reviewQueueIndex + 1;
+              setReviewQueueIndex(nextIdx);
+              setSelectedSlug(reviewQueueSlugs[nextIdx]);
+            } else {
+              goHome();
+            }
+          }}
+        />
+      ) : mode === "settings" ? (
+        <SettingsScreen
+          onAiKeyChanged={setHasAiKey}
+          onDirtyChange={setSettingsDirty}
+          onRequestClose={requestCloseSettings}
+        />
+      ) : mode === "import" ? (
+        <ImportLessonSheet
+          sections={sectionNameList}
+          hasAiKey={hasAiKey}
+          draft={importDraft}
+          onChangeDraft={setImportDraft}
+          onOpenSettings={() => {
+            setPendingConfirm(null);
+            setSettingsReturnTo("import");
+            setMode("settings");
+          }}
+          onRequestClose={requestCloseImport}
+          onImported={async (concept) => {
+            const [refreshedConcepts, refreshedSections] = await Promise.all([
+              listConcepts(),
+              listSections(),
+            ]);
+            setConcepts(refreshedConcepts);
+            setSections(refreshedSections);
+            setImportDraft(createEmptyDraft(concept.category));
+            setActiveSectionName(concept.category);
+            setSelectedSlug(concept.slug);
+            setMode("detail");
+          }}
+        />
+      ) : mode === "detail" && activeConcept ? (
+        <LessonDetailScreen
+          concept={activeConcept}
+          onBack={() => {
+            setSelectedSlug(null);
+            setMode(activeSectionName ? "section" : "home");
+          }}
+          onStartFeynman={(concept) => {
+            setReviewQueueSlugs([]);
+            setReviewQueueIndex(0);
+            setSelectedSlug(concept.slug);
+            setFeynmanReturnTo("detail");
+            setMode("feynman");
+          }}
+          onToggleDone={(concept) => void handleToggleDone(concept)}
+          onDelete={(concept) => void handleDeleteConcept(concept)}
+        />
+      ) : mode === "section" && activeSectionName ? (
+        <SectionDetailScreen
+          sectionName={activeSectionName}
+          concepts={sectionConcepts}
+          onBack={() => {
+            setActiveSectionName(null);
+            setMode("home");
+          }}
+          onOpenConcept={(slug) => {
+            setSelectedSlug(slug);
+            setMode("detail");
+          }}
+          onAddLessonHere={() => openImportFlow(activeSectionName, "section")}
+        />
+      ) : (
+        <HomeScreen
+          concepts={concepts}
+          sections={sections}
+          selectedDate={selectedDate}
+          loading={loading}
+          error={error}
+          hasAiKey={hasAiKey}
+          updateAvailable={updateAvailable}
+          applyingUpdate={applyingUpdate}
+          onApplyUpdate={() => {
+            setApplyingUpdate(true);
+            void fetchAndReloadOtaUpdate().finally(() => setApplyingUpdate(false));
+          }}
+          onOpenDateDial={() => setMode("dateDial")}
+          onCreateSection={handleCreateSection}
+          onRenameSection={handleRenameSection}
+          onDeleteSection={handleDeleteSection}
+          onRetry={() => void loadLibrary()}
+          onOpenSection={(sectionName) => {
+            setActiveSectionName(sectionName);
+            setMode("section");
+          }}
+          onOpenConcept={(slug) => {
+            setActiveSectionName(null);
+            setSelectedSlug(slug);
+            setMode("detail");
+          }}
+          onOpenImport={(defaultSection) => openImportFlow(defaultSection, "home")}
+          onOpenSettings={() => {
+            setPendingConfirm(null);
+            setSettingsReturnTo("home");
+            setMode("settings");
+          }}
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider defaultTheme="dark">
+        <StatusBar style="light" />
+        <OmegaApp />
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}

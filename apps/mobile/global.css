@@ -1,0 +1,50 @@
+@import "tailwindcss";
+@import "uniwind";
+
+@theme {
+  --radius: 0.5rem;
+}
+
+@layer theme {
+  :root {
+    @variant light {
+      --color-background: hsl(0 0% 0%);
+      --color-foreground: hsl(0 0% 100%);
+      --color-card: hsl(240 5.9% 6.7%);
+      --color-card-foreground: hsl(0 0% 100%);
+      --color-primary: hsl(0 0% 100%);
+      --color-primary-foreground: hsl(0 0% 0%);
+      --color-secondary: hsl(240 3.7% 11%);
+      --color-secondary-foreground: hsl(0 0% 100%);
+      --color-muted: hsl(240 3.7% 11%);
+      --color-muted-foreground: hsl(240 5% 64.9%);
+      --color-accent: hsl(240 3.7% 15.9%);
+      --color-accent-foreground: hsl(0 0% 100%);
+      --color-destructive: hsl(0 0% 85%);
+      --color-destructive-foreground: hsl(0 0% 0%);
+      --color-border: hsl(240 3.7% 15.9%);
+      --color-input: hsl(240 3.7% 15.9%);
+      --color-ring: hsl(0 0% 100%);
+    }
+
+    @variant dark {
+      --color-background: hsl(0 0% 0%);
+      --color-foreground: hsl(0 0% 100%);
+      --color-card: hsl(240 5.9% 6.7%);
+      --color-card-foreground: hsl(0 0% 100%);
+      --color-primary: hsl(0 0% 100%);
+      --color-primary-foreground: hsl(0 0% 0%);
+      --color-secondary: hsl(240 3.7% 11%);
+      --color-secondary-foreground: hsl(0 0% 100%);
+      --color-muted: hsl(240 3.7% 11%);
+      --color-muted-foreground: hsl(240 5% 64.9%);
+      --color-accent: hsl(240 3.7% 15.9%);
+      --color-accent-foreground: hsl(0 0% 100%);
+      --color-destructive: hsl(0 0% 85%);
+      --color-destructive-foreground: hsl(0 0% 0%);
+      --color-border: hsl(240 3.7% 15.9%);
+      --color-input: hsl(240 3.7% 15.9%);
+      --color-ring: hsl(0 0% 100%);
+    }
+  }
+}
