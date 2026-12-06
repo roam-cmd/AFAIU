@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Omega",
+    "name": "AFAIU",
     "slug": "project-omega",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -33,7 +33,8 @@
     },
     "plugins": [
       "expo-sqlite",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-font"
     ]
   }
 }

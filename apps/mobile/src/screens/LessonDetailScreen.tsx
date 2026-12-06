@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Text } from "@/components/ui/text";
 import { LessonRenderer } from "@/components/lessons/LessonRenderer";
-import { BackgroundPaths } from "@/components/visuals/BackgroundPaths";
 import type { ConceptWithProgress } from "@/db/conceptRepository";
 
 interface LessonDetailScreenProps {
@@ -28,13 +27,12 @@ export function LessonDetailScreen({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   return (
-    <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-background">
+    <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
     <ScrollView
       className="flex-1"
       contentContainerStyle={{ paddingBottom: 48 }}
     >
       <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
-        <BackgroundPaths height={210} lineCount={14} />
         <View className="flex-row items-center justify-between mb-4">
           <Button variant="outline" size="sm" onPress={onBack}>
             Back

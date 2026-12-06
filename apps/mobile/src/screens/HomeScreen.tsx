@@ -24,7 +24,6 @@ import { Card } from "@/components/ui/card";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
-import { BackgroundPaths } from "@/components/visuals/BackgroundPaths";
 import {
   FolderCabinet,
   type FolderItem,
@@ -56,6 +55,7 @@ interface HomeScreenProps {
   onOpenConcept: (slug: string) => void;
   onOpenImport: (defaultSection?: string) => void;
   onOpenSettings: () => void;
+  onGridTap?: (x: number, y: number) => void;
 }
 
 const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -93,6 +93,7 @@ export function HomeScreen({
   onOpenConcept,
   onOpenImport,
   onOpenSettings,
+  onGridTap,
 }: HomeScreenProps) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -225,7 +226,12 @@ export function HomeScreen({
   };
 
   return (
-    <View className="flex-1 bg-background">
+    <View
+      className="flex-1 bg-transparent"
+      onTouchStart={(e) =>
+        onGridTap?.(e.nativeEvent.pageX, e.nativeEvent.pageY)
+      }
+    >
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 48 }}
@@ -233,7 +239,6 @@ export function HomeScreen({
       >
         {/* Minimal Monochrome Header with Date Pill + Toggleable Search */}
         <View className="relative px-5 pt-4 pb-5 border-b border-border overflow-hidden">
-          <BackgroundPaths height={120} lineCount={12} />
 
           <View className="flex-row items-center justify-between">
             <Pressable
@@ -538,7 +543,7 @@ export function HomeScreen({
                   Update Available
                 </Text>
                 <Text className="text-xs text-muted-foreground mt-0.5">
-                  A newer version of Omega is ready.
+                  A newer version of AFAIU is ready.
                 </Text>
               </View>
               <Button

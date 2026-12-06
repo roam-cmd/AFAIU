@@ -3,6 +3,13 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { BackHandler, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  useFonts,
+  Jura_400Regular,
+  Jura_500Medium,
+  Jura_600SemiBold,
+  Jura_700Bold,
+} from "@expo-google-fonts/jura";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { ThemeProvider } from "@/components/ui/theme-provider";
 import {
@@ -10,6 +17,11 @@ import {
   type ImportDraftState,
 } from "@/components/lessons/ImportLessonSheet";
 import { DateDialModal } from "@/components/visuals/DateDialModal";
+import {
+  GridBackground,
+  type GridPulsePoint,
+} from "@/components/visuals/GridBackground";
+import { IntroGridOverlay } from "@/components/visuals/IntroGridOverlay";
 import { FeynmanScreen } from "@/screens/FeynmanScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { LessonDetailScreen } from "@/screens/LessonDetailScreen";
@@ -72,7 +84,15 @@ function createEmptyDraft(defaultSection: string): ImportDraftState {
   };
 }
 
-function OmegaApp() {
+function AfaiuApp() {
+  const [fontsLoaded] = useFonts({
+    Jura_400Regular,
+    Jura_500Medium,
+    Jura_600SemiBold,
+    Jura_700Bold,
+  });
+  const [showIntro, setShowIntro] = useState(true);
+  const [gridPulse, setGridPulse] = useState<GridPulsePoint | null>(null);
   const [concepts, setConcepts] = useState<ConceptWithProgress[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
@@ -371,8 +391,14 @@ function OmegaApp() {
     setMode("feynman");
   };
 
+  const handleGridTap = useCallback((x: number, y: number) => {
+    setGridPulse({ x, y, key: Date.now() });
+  }, []);
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#000000" }} edges={["top", "bottom"]}>
+    <View style={{ flex: 1, backgroundColor: "#000000" }}>
+      <GridBackground pulsePoint={mode === "home" || mode === "dateDial" ? gridPulse : null} />
+      <SafeAreaView style={{ flex: 1, backgroundColor: "transparent" }} edges={["top", "bottom"]}>
       {/* Inline White Confirmation Banner (Zero Native Alert / Zero Modal) */}
       {pendingConfirm ? (
         <View className="px-5 pt-3 pb-2 bg-background">
@@ -403,6 +429,7 @@ function OmegaApp() {
           onSelectDate={setSelectedDate}
           onStartReviewForDate={handleStartReviewForDate}
           onClose={() => setMode("home")}
+          onGridTap={handleGridTap}
         />
       ) : mode === "feynman" && activeConcept ? (
         <FeynmanScreen
@@ -528,9 +555,17 @@ function OmegaApp() {
             setSettingsReturnTo("home");
             setMode("settings");
           }}
+          onGridTap={handleGridTap}
         />
       )}
-    </SafeAreaView>
+      </SafeAreaView>
+      {showIntro ? (
+        <IntroGridOverlay
+          fontsReady={fontsLoaded}
+          onFinish={() => setShowIntro(false)}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -539,7 +574,7 @@ export default function App() {
     <SafeAreaProvider>
       <ThemeProvider defaultTheme="dark">
         <StatusBar style="light" />
-        <OmegaApp />
+        <AfaiuApp />
       </ThemeProvider>
     </SafeAreaProvider>
   );
