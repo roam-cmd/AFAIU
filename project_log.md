@@ -246,3 +246,16 @@
   - **React Flow Building Blocks Warm-Up:** Added `apps/mobile/src/components/visuals/BuildingBlocksFlowCanvas.tsx` and wired it into `apps/mobile/src/screens/FeynmanScreen.tsx` with a native SVG dot-grid canvas, circular top/bottom handle ports, animated marching Bezier connectors, interactive dashed step slots, tap-to-wire node chips, tap-to-remove placed nodes, and per-node `✓`/`✕` validation feedback.
   - **Seamless Folder Stack (Zero Gap):** Adjusted `STRIP_HEIGHT` (`64`), overlap (`-32`), and bottom drawer plate overlap (`-24`) in `apps/mobile/src/components/visuals/FolderCabinet.tsx` so every folder body tucks cleanly behind the next folder's shoulder with zero black gap.
 - **Verification:** `npm test` (14/14 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3648 modules bundled cleanly).
+
+## 2026-12-06 — AFAIU Rebrand, Full-Screen Monochrome Grid Theme & Center-Outward Intro Animation
+- **What changed:**
+  - **Rebrand to AFAIU ("As Far As I Understand"):** Updated `apps/mobile/app.json` (`"name": "AFAIU"`), Date Dial header (`AFAIU`), Home update banner, Settings copy, and `AfaiuApp` in `App.tsx`, while preserving `omega_local.db` and SecureStore keys so existing user lessons and API keys remain intact.
+  - **Full-Screen Monochrome Grid Theme:** Created `apps/mobile/src/components/visuals/GridBackground.tsx` (radial-faded monochrome SVG grid with subtle single-cell tap pulse on Home and Date Dial) and applied it globally behind every screen, replacing `BackgroundPaths`.
+  - **Launch Intro Animation:** Created `apps/mobile/src/components/visuals/IntroGridOverlay.tsx` — concentric grid cells light up from center and ripple outward, while `"As Far"` (left) collapses inward to the right and `"I Understand"` (right) collapses inward to the left, meeting at center to reveal **`AFAIU`** before smoothly dissolving into Home (tap anywhere to skip).
+- **Verification:** `npm test` (14/14 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3649 modules bundled cleanly).
+
+## 2026-12-06 — Jura Intro Typography, Longer Pacing & Dead-Center Collapse
+- **What changed:**
+  - Installed `expo-font` and `@expo-google-fonts/jura` and loaded `Jura` weights in `apps/mobile/App.tsx`.
+  - Updated `apps/mobile/src/components/visuals/IntroGridOverlay.tsx` to render `"As Far As I Understand"` (`Jura_500Medium`) and **`A F A I U`** (`Jura_700Bold`), extended the intro to ~3.4s, pinned `"As"` to exact screen center via equal `flex: 1` side columns so left & right collapse straight into the geometric center, and centered **`A F A I U`** with symmetric `gap: 10` (zero trailing `letterSpacing` offset).
+- **Verification:** `npm test` (14/14 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,671 modules + 5 Jura font assets bundled cleanly).

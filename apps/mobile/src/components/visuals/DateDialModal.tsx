@@ -30,6 +30,7 @@ interface DateDialModalProps {
   onSelectDate: (date: Date) => void;
   onStartReviewForDate?: (dateKey: string) => void;
   onClose: () => void;
+  onGridTap?: (x: number, y: number) => void;
 }
 
 const ARC_RADIUS = 225;
@@ -179,6 +180,7 @@ export function DateDialModal({
   onSelectDate,
   onStartReviewForDate,
   onClose,
+  onGridTap,
 }: DateDialModalProps) {
   const { height: screenHeight } = Dimensions.get("window");
   const dialHeight = Math.min(540, Math.max(430, screenHeight * 0.62));
@@ -294,14 +296,17 @@ export function DateDialModal({
     <Animated.View
       {...panResponder.panHandlers}
       collapsable={false}
+      onTouchStart={(e) =>
+        onGridTap?.(e.nativeEvent.pageX, e.nativeEvent.pageY)
+      }
       entering={FadeIn.duration(180)}
-      style={{ flex: 1, backgroundColor: "#000000" }}
-      className="flex-1 bg-background justify-between pt-4 pb-6"
+      style={{ flex: 1, backgroundColor: "transparent" }}
+      className="flex-1 bg-transparent justify-between pt-4 pb-6"
     >
         <View className="flex-row items-center justify-between px-6">
           <View>
             <Text className="text-sm font-bold tracking-[4px] text-foreground uppercase">
-              OMEGA
+              AFAIU
             </Text>
             <Text className="text-xs text-muted-foreground mt-0.5">
               {`${MONTHS_LONG[focusedDate.getMonth()]} ${focusedDate.getFullYear()}`}

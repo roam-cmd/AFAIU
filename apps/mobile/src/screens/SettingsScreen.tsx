@@ -124,7 +124,7 @@ export function SettingsScreen({
   const connectedCount = Object.values(config.connected).filter(Boolean).length;
 
   return (
-    <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-background">
+    <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ padding: 20, paddingBottom: 48 }}
@@ -164,10 +164,10 @@ export function SettingsScreen({
           </View>
           <Text className="text-xs text-muted-foreground leading-5">
             {connectedCount >= 2
-              ? `Primary: ${getProviderLabel(config.primary)}. If it hits a rate limit or error, Omega automatically falls back to your other connected agent${connectedCount > 2 ? "s" : ""}.`
+              ? `Primary: ${getProviderLabel(config.primary)}. If it hits a rate limit or error, AFAIU automatically falls back to your other connected agent${connectedCount > 2 ? "s" : ""}.`
               : connectedCount === 1
                 ? `Primary: ${getProviderLabel(config.primary)}. Connect a second agent below to enable automatic fallback.`
-                : "All keys stay privately on your phone. Without a key, Omega still works 100% offline."}
+                : "All keys stay privately on your phone. Without a key, AFAIU still works 100% offline."}
           </Text>
         </Card>
 

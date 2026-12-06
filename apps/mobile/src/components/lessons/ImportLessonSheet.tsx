@@ -260,7 +260,7 @@ export function ImportLessonSheet({
   );
 
   return (
-    <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-background">
+    <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ padding: 20, paddingBottom: 48 }}

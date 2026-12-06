@@ -5,7 +5,6 @@ import { Check, Plus } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
-import { BackgroundPaths } from "@/components/visuals/BackgroundPaths";
 import type { ConceptWithProgress } from "@/db/conceptRepository";
 
 interface SectionDetailScreenProps {
@@ -31,13 +30,12 @@ export function SectionDetailScreen({
     concepts.length > 0 ? Math.round((completedCount / concepts.length) * 100) : 0;
 
   return (
-    <Animated.View entering={FadeInRight.duration(220)} className="flex-1 bg-background">
+    <Animated.View entering={FadeInRight.duration(220)} className="flex-1 bg-transparent">
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 48 }}
       >
         <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
-          <BackgroundPaths height={210} lineCount={14} />
           <View className="flex-row items-center justify-between mb-4">
             <Button variant="outline" size="sm" onPress={onBack}>
               Back

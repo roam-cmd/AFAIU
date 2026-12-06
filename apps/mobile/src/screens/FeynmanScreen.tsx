@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
-import { BackgroundPaths } from "@/components/visuals/BackgroundPaths";
 import { BuildingBlocksFlowCanvas } from "@/components/visuals/BuildingBlocksFlowCanvas";
 import type { ConceptWithProgress } from "@/db/conceptRepository";
 import {
@@ -214,7 +213,7 @@ export function FeynmanScreen({
         : "Step 1 · Quick recall check before teaching.";
 
   return (
-    <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-background">
+    <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -227,7 +226,6 @@ export function FeynmanScreen({
           keyboardShouldPersistTaps="handled"
         >
           <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
-            <BackgroundPaths height={190} lineCount={12} />
             <View className="flex-row items-center justify-between mb-4">
               <Button variant="outline" size="sm" onPress={onRequestClose}>
                 Exit
