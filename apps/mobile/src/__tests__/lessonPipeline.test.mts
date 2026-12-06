@@ -1,0 +1,422 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  ConceptSeedPackSchema,
+  UserImportConceptSchema,
+  buildLessonPromptTemplate,
+  extractJsonObject,
+  looksLikeLessonJsonPayload,
+  normalizeFlexibleLessonJson,
+} from "../schemas/lesson.ts";
+import { buildProviderFallbackOrder } from "../services/aiProviderOrder.ts";
+import {
+  parseQuickMarkdownToConcept,
+  slugify,
+} from "../services/markdownParser.ts";
+import {
+  buildSmartLayers,
+  computeCanvasLayout,
+} from "../components/visuals/flowLayout.ts";
+import {
+  buildAdaptiveWarmUp,
+  calculateNextReview,
+  evaluateOfflineFeynman,
+  extractBuildingBlocks,
+  isReviewDue,
+  shuffleBuildingBlocks,
+} from "../services/feynmanEngine.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const seedPath = path.resolve(__dirname, "../../assets/seed/concepts.json");
+
+test("bundled seed pack strictly conforms to ConceptSeedPackSchema and internal invariants", () => {
+  const raw = JSON.parse(fs.readFileSync(seedPath, "utf8"));
+  const concepts = ConceptSeedPackSchema.parse(raw);
+
+  assert.ok(concepts.length >= 13, "expected all 13 Tier 1 concepts");
+
+  const slugs = new Set<string>();
+  for (const concept of concepts) {
+    assert.ok(!slugs.has(concept.slug), `duplicate slug: ${concept.slug}`);
+    slugs.add(concept.slug);
+
+    for (const block of concept.blocks) {
+      if (block.type === "flow_diagram") {
+        const nodeIds = new Set(block.nodes.map((n) => n.id));
+        for (const edge of block.edges) {
+          assert.ok(nodeIds.has(edge.from), `missing edge.from: ${edge.from}`);
+          assert.ok(nodeIds.has(edge.to), `missing edge.to: ${edge.to}`);
+        }
+      }
+      if (block.type === "predict_output") {
+        assert.ok(
+          block.correctIndex >= 0 && block.correctIndex < block.options.length,
+          `invalid correctIndex in ${concept.slug}`
+        );
+      }
+    }
+  }
+});
+
+test("extractJsonObject unwraps markdown json fences, unescapes ChatGPT \\[ \\] brackets, and rejects plain Markdown", () => {
+  const fenced = 'Here is your lesson:\n```json\n{"title":"Cloud","category":"Cloud","tagline":"Servers on demand.","blocks":[]}\n```';
+  const extracted = extractJsonObject(fenced);
+  assert.equal(JSON.parse(extracted).title, "Cloud");
+
+  const chatGptEscaped =
+    '{"title":"Cloud","category":"Tier 2","tagline":"Cloud basics.","blocks":\\[ { "type": "step_timeline", "heading": "Flow", "steps": \\[ { "title": "Req", "detail": "Sends GET" }, { "title": "Res", "detail": "Returns JSON", "code": "{ \\\\"id\\\\": 1, \\\\"name\\\\": \\\\"Keyboard\\\\" }" } \\] } \\]}';
+  const cleaned = extractJsonObject(chatGptEscaped);
+  const parsedEscaped = UserImportConceptSchema.parse(JSON.parse(cleaned));
+  assert.equal(parsedEscaped.title, "Cloud");
+  assert.equal(parsedEscaped.blocks[0].type, "step_timeline");
+
+  assert.throws(
+    () => extractJsonObject("# What is the Cloud?\n![img](https://images.openai.com/x)"),
+    /No JSON object found/
+  );
+});
+
+test("buildLessonPromptTemplate includes user sections and supports enhance vs exact modes", () => {
+  const enhancePrompt = buildLessonPromptTemplate(["Tier 1 · Linux", "Cloud Computing"], "enhance");
+  assert.ok(enhancePrompt.includes("Tier 1 · Linux"));
+  assert.ok(enhancePrompt.includes("Cloud Computing"));
+  assert.ok(enhancePrompt.includes("AI ENHANCE MODE"));
+
+  const exactPrompt = buildLessonPromptTemplate(["Tier 1 · Linux"], "exact");
+  assert.ok(exactPrompt.includes("STRICT FIDELITY MODE"));
+});
+
+test("UserImportConceptSchema rejects malformed payloads", () => {
+  const result = UserImportConceptSchema.safeParse({
+    title: "Broken Concept",
+    tagline: "Missing blocks",
+    blocks: [],
+  });
+  assert.equal(result.success, false);
+});
+
+test("parseQuickMarkdownToConcept converts ChatGPT markdown with images & headings cleanly", () => {
+  const chatGptReply = `# What is the Cloud?
+![diagram](https://images.openai.com/static-rsc-4/example)
+## Core Idea
+The cloud is simply someone else's computers rented on demand over the internet.
+- Pay only for what you use instead of buying physical servers.`;
+
+  const parsed = parseQuickMarkdownToConcept("", "Cloud Computing", chatGptReply);
+  const validated = UserImportConceptSchema.parse(parsed);
+  assert.equal(validated.title, "What is the Cloud?");
+  assert.equal(validated.category, "Cloud Computing");
+  assert.equal(validated.slug, slugify("What is the Cloud?"));
+  assert.equal(validated.blocks[0].type, "micro_cards");
+  if (validated.blocks[0].type === "micro_cards") {
+    assert.ok(
+      validated.blocks[0].cards.every((c) => !c.summary.includes("images.openai.com"))
+    );
+  }
+});
+
+test("parseQuickMarkdownToConcept converts command -> effect notes into cards and command_builder", () => {
+  const parsed = parseQuickMarkdownToConcept(
+    "tmux Basics",
+    "Linux",
+    "- `tmux new -s dev` -> Creates a named tmux session\n- `tmux attach -t dev` -> Reattaches to dev"
+  );
+
+  const validated = UserImportConceptSchema.parse(parsed);
+  assert.equal(validated.slug, slugify("tmux Basics"));
+  assert.equal(validated.blocks.length, 2);
+  assert.equal(validated.blocks[0].type, "micro_cards");
+  assert.equal(validated.blocks[1].type, "command_builder");
+});
+
+test("parseQuickMarkdownToConcept groups bullets under headings and extracts flows and quizzes", () => {
+  const richNote = `# Understanding Cloud Hosting
+## 1\\. First, what is cloud hosting?
+Imagine you developed an app with three layers.
+- Frontend: What users see.
+- Backend: Processes requests.
+- Database: Stores accounts.
+
+## Request Flow
+Client -> Load Balancer -> API Server -> PostgreSQL
+
+## Quiz
+Which layer stores user accounts?
+A) Frontend
+B) Database
+C) DNS
+Answer: B - The database persists structured data.`;
+
+  const parsed = parseQuickMarkdownToConcept("", "Cloud", richNote);
+  const validated = UserImportConceptSchema.parse(parsed);
+  assert.equal(validated.title, "Understanding Cloud Hosting");
+  const cardsBlock = validated.blocks.find((b) => b.type === "micro_cards");
+  assert.ok(cardsBlock && cardsBlock.type === "micro_cards");
+  assert.equal(cardsBlock.cards[0].title, "1. First, what is cloud hosting?");
+  assert.equal(cardsBlock.cards[0].bullets?.length, 3);
+  assert.ok(validated.blocks.some((b) => b.type === "flow_diagram"));
+  const quizBlock = validated.blocks.find((b) => b.type === "predict_output");
+  assert.ok(quizBlock && quizBlock.type === "predict_output");
+  assert.equal(quizBlock.correctIndex, 1);
+});
+
+test("parseQuickMarkdownToConcept extracts tables, vertical ASCII diagrams, flashcards, and quizzes", () => {
+  const chatGptReply = `# Cloud Hosting Architecture
+## Core Components
+- **Frontend**: What users see and interact with in the browser.
+- **Backend**: Processes requests and talks to the database.
+- **Database**: Stores user accounts and transactions reliably.
+
+## Traffic Flow
+\`\`\`text
+User Browser
+    ↓
+Load Balancer
+    ↓
+FastAPI Backend
+    ↓
+PostgreSQL
+\`\`\`
+
+## Local vs Cloud
+| Feature | Personal PC | Cloud Server |
+| --- | --- | --- |
+| Uptime | Stops when off | 99.9% always on |
+| Scaling | Fixed hardware | Elastic capacity |
+
+## Quiz
+1. Which layer handles business logic?
+- **A)** Frontend
+- **B)** Backend
+- **C)** DNS
+**Answer:** B - The backend processes API requests and logic.`;
+
+  const parsed = parseQuickMarkdownToConcept("", "Cloud", chatGptReply);
+  const validated = UserImportConceptSchema.parse(parsed);
+  assert.ok(validated.blocks.some((b) => b.type === "flow_diagram"), "expected vertical flow diagram");
+  assert.ok(validated.blocks.some((b) => b.type === "comparison_table"), "expected comparison table");
+  assert.ok(validated.blocks.some((b) => b.type === "flashcards"), "expected auto flashcards");
+  const quiz = validated.blocks.find((b) => b.type === "predict_output");
+  assert.ok(quiz && quiz.type === "predict_output", "expected quiz");
+  assert.equal(quiz.correctIndex, 1);
+});
+
+test("UserImportConceptSchema validates step_timeline, architecture_card, and quiz_card blocks", () => {
+  const richLesson = {
+    title: "Cloud Hosting Fundamentals",
+    category: "Cloud Computing",
+    tagline: "How mobile apps talk to cloud APIs and databases.",
+    blocks: [
+      {
+        type: "architecture_card",
+        heading: "Horizontal Scaling",
+        layers: [
+          { nodes: [{ title: "Load Balancer", subtitle: "Distributes requests" }] },
+          {
+            connectorLabel: "Routes traffic",
+            nodes: [
+              { title: "Server 1", subtitle: "FastAPI" },
+              { title: "Server 2", subtitle: "FastAPI" },
+              { title: "Server 3", subtitle: "FastAPI" },
+            ],
+          },
+          { nodes: [{ title: "Shared PostgreSQL", subtitle: "Managed DB" }] },
+        ],
+      },
+      {
+        type: "step_timeline",
+        heading: "Request Lifecycle",
+        steps: [
+          {
+            title: "App requests products",
+            detail: "Sends HTTPS request to FastAPI.",
+            codeLabel: "EXAMPLE REQUEST",
+            code: "GET https://api.example.com/products",
+          },
+          {
+            title: "API returns JSON",
+            detail: "PostgreSQL rows are serialized and returned.",
+          },
+        ],
+      },
+      {
+        type: "quiz_card",
+        heading: "Cloud Hosting Fundamentals",
+        questions: [
+          {
+            question: "What is horizontal scaling?",
+            options: [
+              "Increasing RAM on one server",
+              "Adding more servers to handle demand",
+              "Increasing APK size",
+            ],
+            correctIndex: 1,
+            explanation: "Horizontal scaling adds server instances behind a load balancer.",
+          },
+        ],
+      },
+    ],
+  };
+
+  const validated = UserImportConceptSchema.parse(richLesson);
+  assert.equal(validated.blocks.length, 3);
+});
+
+test("buildSmartLayers and computeCanvasLayout handle fan-out, fan-in, and cycles safely", () => {
+  const nodes = [
+    { id: "lb", title: "Load Balancer" },
+    { id: "s1", title: "Server 1" },
+    { id: "s2", title: "Server 2" },
+    { id: "s3", title: "Server 3" },
+    { id: "db", title: "PostgreSQL" },
+  ];
+  const edges = [
+    { from: "lb", to: "s1" },
+    { from: "lb", to: "s2" },
+    { from: "lb", to: "s3" },
+    { from: "s1", to: "db" },
+    { from: "s2", to: "db" },
+    { from: "s3", to: "db" },
+  ];
+
+  const layers = buildSmartLayers(nodes, edges);
+  assert.equal(layers.length, 3);
+  assert.equal(layers[0].length, 1);
+  assert.equal(layers[1].length, 3);
+  assert.equal(layers[2].length, 1);
+
+  const layout = computeCanvasLayout(layers, edges, 340);
+  assert.equal(layout.nodes.length, 5);
+  assert.equal(layout.edges.length, 6);
+  assert.ok(layout.totalHeight > 120);
+
+  // Cycle safety
+  const cyclic = buildSmartLayers(
+    [{ id: "a", title: "A" }, { id: "b", title: "B" }],
+    [{ from: "a", to: "b" }, { from: "b", to: "a" }]
+  );
+  assert.equal(cyclic.flat().length, 2);
+});
+
+test("feynmanEngine schedules SM-2 intervals, extracts building blocks, and checks offline coverage", () => {
+  const baseDate = new Date("2026-12-06T00:00:00.000Z");
+  const forgot = calculateNextReview({ intervalDays: 7, easeFactor: 2.5, repetitions: 2 }, "forgot", baseDate);
+  assert.equal(forgot.intervalDays, 1);
+  assert.equal(forgot.repetitions, 0);
+
+  const nailed1 = calculateNextReview({ intervalDays: 0, easeFactor: 2.5, repetitions: 0 }, "nailed", baseDate);
+  assert.equal(nailed1.intervalDays, 4);
+  // Early re-practice on the same day must NOT inflate the interval
+  assert.equal(isReviewDue(nailed1.nextReviewAt, baseDate), false);
+  const earlyRepeat = calculateNextReview(nailed1, "nailed", baseDate);
+  assert.equal(earlyRepeat.intervalDays, 4);
+  assert.equal(earlyRepeat.nextReviewAt, nailed1.nextReviewAt);
+  // When actually due (+4 days later), interval advances to 7 days
+  const dueDate = new Date("2026-12-10T00:00:00.000Z");
+  assert.equal(isReviewDue(nailed1.nextReviewAt, dueDate), true);
+  const nailed2 = calculateNextReview(nailed1, "nailed", dueDate);
+  assert.equal(nailed2.intervalDays, 7);
+
+  const raw = JSON.parse(fs.readFileSync(seedPath, "utf8"));
+  const concepts = ConceptSeedPackSchema.parse(raw);
+  const sshConcept = concepts.find((c) => c.slug.includes("c76"))!;
+  const blocks = extractBuildingBlocks(sshConcept);
+  assert.ok(blocks.length >= 2);
+  const shuffled = shuffleBuildingBlocks(blocks);
+  assert.equal(shuffled.length, blocks.length);
+
+  // Smart adaptive warm-up: c1 (chmod +x) has no flow -> should pick command_builder, not generic card titles
+  const chmodConcept = concepts.find((c) => c.slug.includes("c1-"))!;
+  const chmodWarmUp = buildAdaptiveWarmUp(chmodConcept);
+  assert.equal(chmodWarmUp?.kind, "command");
+  const sshWarmUp = buildAdaptiveWarmUp(sshConcept);
+  assert.equal(sshWarmUp?.kind, "blocks");
+
+  const report = evaluateOfflineFeynman(
+    sshConcept,
+    "SSH uses a local private key locked with chmod 400 to sign a server challenge."
+  );
+  assert.ok(report.covered.length >= 1);
+  assert.ok(report.mentalModel.length > 0);
+});
+
+test("normalizeFlexibleLessonJson adapts alternative AI JSON shapes into strict lesson schema", () => {
+  const flexible = {
+    topic: "Cloud Hosting",
+    section: "Cloud",
+    description: "Run apps on remote managed servers.",
+    cards: [
+      { heading: "Layers", body: "Three main tiers.", points: ["Frontend", "Backend", "DB"] },
+    ],
+    diagram: {
+      nodes: ["Browser", "API", "Postgres"],
+    },
+    quiz: [
+      {
+        question: "What handles logic?",
+        choices: ["CSS", "Backend", "DNS"],
+        answer: "Backend",
+      },
+    ],
+  };
+
+  const normalized = normalizeFlexibleLessonJson(flexible);
+  assert.equal(normalized.title, "Cloud Hosting");
+  assert.equal(normalized.category, "Cloud");
+  assert.equal(normalized.blocks.length, 3);
+});
+
+test("looksLikeLessonJsonPayload ignores prose with embedded JSON snippets and detects real lesson JSON", () => {
+  const chatGptNotesWithSnippet = `When a client requests /products, the server returns JSON:
+
+\`\`\`json
+{"id": 1, "name": "Keyboard", "price": 1500}
+\`\`\`
+
+This lets mobile apps render product lists easily.`;
+  assert.equal(looksLikeLessonJsonPayload(chatGptNotesWithSnippet), false);
+
+  const standaloneDataJson = `{"id": 1, "name": "Keyboard", "price": 1500}`;
+  assert.equal(looksLikeLessonJsonPayload(standaloneDataJson), false);
+
+  const realLessonJson = JSON.stringify({
+    title: "REST APIs",
+    category: "Backend",
+    tagline: "HTTP methods and JSON responses.",
+    blocks: [{ type: "micro_cards", heading: "Core", cards: [{ title: "GET", summary: "Reads data." }] }],
+  });
+  assert.equal(looksLikeLessonJsonPayload(realLessonJson), true);
+  assert.equal(looksLikeLessonJsonPayload(`\`\`\`json\n${realLessonJson}\n\`\`\``), true);
+});
+
+test("buildProviderFallbackOrder puts primary first and falls back across connected agents only", () => {
+  assert.deepEqual(
+    buildProviderFallbackOrder("claude", {
+      gemini: "g-key",
+      openai: "o-key",
+      claude: "c-key",
+    }),
+    ["claude", "gemini", "openai"]
+  );
+
+  assert.deepEqual(
+    buildProviderFallbackOrder("openai", {
+      gemini: "g-key",
+      openai: null,
+      claude: "c-key",
+    }),
+    ["gemini", "claude"]
+  );
+
+  assert.deepEqual(
+    buildProviderFallbackOrder("gemini", {
+      gemini: "",
+      openai: null,
+      claude: null,
+    }),
+    []
+  );
+});

@@ -1,0 +1,50 @@
+{
+  "componentsDir": "src/components/ui",
+  "utilPath": "src/lib/utils.ts",
+  "theme": "default",
+  "style": "uniwind",
+  "tsx": true,
+  "sdkGeneration": "v5",
+  "installed": {
+    "tabs": {
+      "version": "0.9.0",
+      "hash": "63595405",
+      "addedAt": "2026-12-04T07:12:51.084Z"
+    },
+    "separator": {
+      "version": "0.9.0",
+      "hash": "288090ab",
+      "addedAt": "2026-12-04T07:12:51.084Z"
+    },
+    "input": {
+      "version": "0.9.0",
+      "hash": "58a24cd9",
+      "addedAt": "2026-12-04T07:12:51.084Z"
+    },
+    "theme-provider": {
+      "version": "0.9.0",
+      "hash": "42502531",
+      "addedAt": "2026-12-04T07:12:51.084Z"
+    },
+    "text": {
+      "version": "0.9.0",
+      "hash": "e1729b9b",
+      "addedAt": "2026-12-04T07:12:51.084Z"
+    },
+    "badge": {
+      "version": "0.9.0",
+      "hash": "3d0961be",
+      "addedAt": "2026-12-04T07:12:51.084Z"
+    },
+    "card": {
+      "version": "0.9.0",
+      "hash": "01af7b1d",
+      "addedAt": "2026-12-04T07:12:51.084Z"
+    },
+    "button": {
+      "version": "0.9.0",
+      "hash": "73e8c13a",
+      "addedAt": "2026-12-04T07:12:51.084Z"
+    }
+  }
+}

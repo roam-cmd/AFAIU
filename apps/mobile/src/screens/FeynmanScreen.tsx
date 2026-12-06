@@ -1,0 +1,795 @@
+import React, { useMemo, useRef, useState } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+} from "react-native";
+import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Text } from "@/components/ui/text";
+import { BackgroundPaths } from "@/components/visuals/BackgroundPaths";
+import { BuildingBlocksFlowCanvas } from "@/components/visuals/BuildingBlocksFlowCanvas";
+import type { ConceptWithProgress } from "@/db/conceptRepository";
+import {
+  evaluateFeynmanFollowUpWithAi,
+  spotFeynmanGapsWithAi,
+  type AiFeynmanFeedback,
+} from "@/services/aiLessonService";
+import {
+  buildAdaptiveWarmUp,
+  calculateNextReview,
+  evaluateOfflineFeynman,
+  isReviewDue,
+  type MasteryRating,
+  type OfflineFeynmanReport,
+} from "@/services/feynmanEngine";
+
+interface FeynmanScreenProps {
+  concept: ConceptWithProgress;
+  hasAiKey: boolean;
+  queuePosition?: { current: number; total: number } | null;
+  onDirtyChange: (isDirty: boolean) => void;
+  onCompleteReview: (payload: {
+    conceptId: string;
+    nextReviewAt: string;
+    intervalDays: number;
+    easeFactor: number;
+    repetitions: number;
+    feynmanNote: string;
+    markCompleted: boolean;
+  }) => Promise<void>;
+  onRequestClose: () => void;
+}
+
+const MAX_FOLLOW_UP_ROUNDS = 2;
+
+export function FeynmanScreen({
+  concept,
+  hasAiKey,
+  queuePosition,
+  onDirtyChange,
+  onCompleteReview,
+  onRequestClose,
+}: FeynmanScreenProps) {
+  const warmUp = useMemo(() => buildAdaptiveWarmUp(concept), [concept]);
+
+  const [step, setStep] = useState<"warmup" | "teach" | "check">(
+    warmUp ? "warmup" : "teach"
+  );
+
+  // Adaptive Warm-Up state
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
+  const [pickedTokenIndices, setPickedTokenIndices] = useState<number[]>([]);
+  const [pickedQuizIdx, setPickedQuizIdx] = useState<number | null>(null);
+  const [warmUpChecked, setWarmUpChecked] = useState(false);
+
+  // Step 2: Teach It Simply (always starts blank for genuine no-peeking recall)
+  const [explanation, setExplanation] = useState("");
+
+  // Step 3: Offline + Optional AI Gap Spotter + Close-the-Gap Reply
+  const [offlineReport, setOfflineReport] = useState<OfflineFeynmanReport | null>(null);
+  const [aiFeedback, setAiFeedback] = useState<AiFeynmanFeedback | null>(null);
+  const [followUpReply, setFollowUpReply] = useState("");
+  const [followUpRounds, setFollowUpRounds] = useState(0);
+  const [loadingAi, setLoadingAi] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savingRating, setSavingRating] = useState(false);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const toggleBlock = (id: string) => {
+    setWarmUpChecked(false);
+    setPickedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleCommandToken = (idx: number) => {
+    setWarmUpChecked(false);
+    setPickedTokenIndices((prev) =>
+      prev.includes(idx) ? prev.filter((item) => item !== idx) : [...prev, idx]
+    );
+  };
+
+  const handleExplanationChange = (text: string) => {
+    setExplanation(text);
+    onDirtyChange(text.trim().length > 0);
+  };
+
+  const handleRunOfflineCheck = () => {
+    const report = evaluateOfflineFeynman(concept, explanation);
+    setOfflineReport(report);
+    setAiFeedback(null);
+    setFollowUpReply("");
+    setFollowUpRounds(0);
+    setAiError(null);
+    setStep("check");
+  };
+
+  const handleRunAiGapCheck = async () => {
+    setLoadingAi(true);
+    setAiError(null);
+    try {
+      const feedback = await spotFeynmanGapsWithAi({
+        conceptTitle: concept.title,
+        referenceSummary: offlineReport?.mentalModel ?? concept.tagline,
+        userExplanation: explanation.trim(),
+      });
+      setAiFeedback(feedback);
+      setFollowUpRounds(0);
+      setFollowUpReply("");
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not run AI gap check.");
+    } finally {
+      setLoadingAi(false);
+    }
+  };
+
+  const handleSubmitFollowUp = async () => {
+    if (!aiFeedback || !followUpReply.trim()) return;
+    setLoadingAi(true);
+    setAiError(null);
+    try {
+      const updated = await evaluateFeynmanFollowUpWithAi({
+        conceptTitle: concept.title,
+        referenceSummary: offlineReport?.mentalModel ?? concept.tagline,
+        previousExplanation: explanation.trim(),
+        followUpQuestion: aiFeedback.followUpQuestion,
+        userFollowUpAnswer: followUpReply.trim(),
+      });
+      setAiFeedback(updated);
+      setFollowUpRounds((prev) => prev + 1);
+      setFollowUpReply("");
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not check follow-up answer.");
+    } finally {
+      setLoadingAi(false);
+    }
+  };
+
+  const handleRate = async (rating: MasteryRating) => {
+    setSavingRating(true);
+    setSaveError(null);
+    try {
+      const scheduled = calculateNextReview(
+        {
+          intervalDays: concept.intervalDays,
+          easeFactor: concept.easeFactor,
+          repetitions: concept.repetitions,
+          nextReviewAt: concept.nextReviewAt,
+        },
+        rating
+      );
+      onDirtyChange(false);
+      await onCompleteReview({
+        conceptId: concept.id,
+        nextReviewAt: scheduled.nextReviewAt,
+        intervalDays: scheduled.intervalDays,
+        easeFactor: scheduled.easeFactor,
+        repetitions: scheduled.repetitions,
+        feynmanNote: explanation.trim(),
+        markCompleted: rating === "nailed",
+      });
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : "Could not save review schedule."
+      );
+    } finally {
+      setSavingRating(false);
+    }
+  };
+
+  const isEarlyPractice = Boolean(concept.nextReviewAt) && !isReviewDue(concept.nextReviewAt);
+  const existingDueLabel = concept.nextReviewAt
+    ? new Date(concept.nextReviewAt).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+      })
+    : null;
+
+  const previewForgot = calculateNextReview(concept, "forgot");
+  const previewShaky = calculateNextReview(concept, "shaky");
+  const previewNailed = calculateNextReview(concept, "nailed");
+
+  // Highlight the rating button matching the AI Clarity score (so 1/5 never highlights Nailed It)
+  const recommendedRating: MasteryRating =
+    aiFeedback !== null
+      ? aiFeedback.clarityScore <= 2
+        ? "forgot"
+        : aiFeedback.clarityScore === 3
+          ? "shaky"
+          : "nailed"
+      : "nailed";
+
+  const warmUpSubtitle =
+    warmUp?.kind === "blocks"
+      ? "Step 1 · Snap the core building blocks in order."
+      : warmUp?.kind === "command"
+        ? "Step 1 · Assemble the command from memory."
+        : "Step 1 · Quick recall check before teaching.";
+
+  return (
+    <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-background">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 24}
+      >
+        <ScrollView
+          ref={scrollRef}
+          className="flex-1"
+          contentContainerStyle={{ paddingBottom: 140 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
+            <BackgroundPaths height={190} lineCount={12} />
+            <View className="flex-row items-center justify-between mb-4">
+              <Button variant="outline" size="sm" onPress={onRequestClose}>
+                Exit
+              </Button>
+              <View className="flex-row items-center gap-2">
+                {queuePosition ? (
+                  <Badge variant="default">
+                    {`REVIEW ${queuePosition.current}/${queuePosition.total}`}
+                  </Badge>
+                ) : null}
+                <Badge variant="outline">FEYNMAN MODE</Badge>
+              </View>
+            </View>
+            <Text variant="h3" className="text-foreground">
+              {concept.title}
+            </Text>
+            <Text variant="muted" className="mt-1">
+              {step === "warmup"
+                ? warmUpSubtitle
+                : step === "teach"
+                  ? "Step 2 · Explain this simply in 2–3 sentences."
+                  : "Step 3 · Spot any gaps & schedule your next review."}
+            </Text>
+          </View>
+
+          <View className="px-5 pt-5 gap-4">
+            {/* STEP 1: ADAPTIVE WARM-UP */}
+            {step === "warmup" && warmUp ? (
+              <Animated.View entering={FadeInDown.duration(200)} className="gap-3">
+                {warmUp.kind === "blocks" ? (() => {
+                  const isComplete = pickedIds.length === warmUp.items.length;
+                  const isCorrect =
+                    isComplete &&
+                    pickedIds.every((id, idx) => id === warmUp.items[idx]?.id);
+                  return (
+                    <Card className="p-4 border-border bg-card gap-3">
+                      <Text className="text-xs uppercase tracking-widest text-muted-foreground">
+                        Building Blocks Warm-Up
+                      </Text>
+                      <Text className="text-sm text-foreground leading-5">
+                        Tap nodes below to wire them into the flow in order. Tap any placed node to remove it.
+                      </Text>
+
+                      <BuildingBlocksFlowCanvas
+                        expectedItems={warmUp.items}
+                        pickedIds={pickedIds}
+                        checked={warmUpChecked}
+                        onRemovePicked={toggleBlock}
+                      />
+
+                      <View className="flex-row flex-wrap gap-2">
+                        {warmUp.shuffled.map((item) => {
+                          const used = pickedIds.includes(item.id);
+                          return (
+                            <Pressable
+                              key={`pool-${item.id}`}
+                              disabled={used}
+                              onPress={() => toggleBlock(item.id)}
+                              className={`rounded-lg border px-3 py-2.5 flex-row items-center gap-2 ${
+                                used
+                                  ? "border-border bg-background opacity-25"
+                                  : "border-border bg-secondary active:opacity-80"
+                              }`}
+                            >
+                              <View className="w-2 h-2 rounded-full border border-foreground/60" />
+                              <Text className="text-xs font-semibold text-foreground">
+                                {item.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+
+                      {warmUpChecked ? (
+                        <Card className="p-3 border-foreground bg-background">
+                          <Text className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                            {isCorrect
+                              ? "Spot on — sequence locked in!"
+                              : "Close — review the order or continue to teach it"}
+                          </Text>
+                        </Card>
+                      ) : null}
+
+                      <View className="flex-row gap-2 pt-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="flex-1"
+                          onPress={() => {
+                            setPickedIds([]);
+                            setWarmUpChecked(false);
+                          }}
+                        >
+                          Reset
+                        </Button>
+                        {!warmUpChecked ? (
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="flex-1"
+                            disabled={!isComplete}
+                            onPress={() => setWarmUpChecked(true)}
+                          >
+                            Check Order
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="flex-1"
+                            onPress={() => setStep("teach")}
+                          >
+                            Next: Teach It
+                          </Button>
+                        )}
+                      </View>
+                    </Card>
+                  );
+                })() : warmUp.kind === "command" ? (() => {
+                  const assembled = pickedTokenIndices.map((i) => warmUp.tokens[i]);
+                  const isComplete = assembled.length === warmUp.expectedOrder.length;
+                  const isCorrect =
+                    isComplete &&
+                    assembled.every((t, idx) => t === warmUp.expectedOrder[idx]);
+                  return (
+                    <Card className="p-4 border-border bg-card gap-3">
+                      <Text className="text-xs uppercase tracking-widest text-muted-foreground">
+                        Command Warm-Up
+                      </Text>
+                      <Text className="text-sm text-foreground leading-5">
+                        {warmUp.prompt}
+                      </Text>
+
+                      <View className="min-h-14 rounded-md border border-border bg-background p-3 flex-row flex-wrap items-center gap-2">
+                        {assembled.length === 0 ? (
+                          <Text
+                            style={{ fontFamily: "monospace" }}
+                            className="text-xs text-muted-foreground"
+                          >
+                            Tap tokens in order...
+                          </Text>
+                        ) : (
+                          pickedTokenIndices.map((tokIdx) => (
+                            <Pressable
+                              key={`cmd-sel-${tokIdx}`}
+                              onPress={() => toggleCommandToken(tokIdx)}
+                              className="rounded border border-foreground bg-foreground px-2.5 py-1.5"
+                            >
+                              <Text
+                                style={{ fontFamily: "monospace" }}
+                                className="text-xs font-semibold text-background"
+                              >
+                                {warmUp.tokens[tokIdx]}
+                              </Text>
+                            </Pressable>
+                          ))
+                        )}
+                      </View>
+
+                      <View className="flex-row flex-wrap gap-2">
+                        {warmUp.tokens.map((token, idx) => {
+                          const used = pickedTokenIndices.includes(idx);
+                          return (
+                            <Pressable
+                              key={`cmd-pool-${idx}`}
+                              disabled={used}
+                              onPress={() => toggleCommandToken(idx)}
+                              className={`rounded-md border px-3 py-2 min-h-11 justify-center ${
+                                used
+                                  ? "border-border bg-background opacity-30"
+                                  : "border-border bg-secondary"
+                              }`}
+                            >
+                              <Text
+                                style={{ fontFamily: "monospace" }}
+                                className="text-xs text-foreground"
+                              >
+                                {token}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+
+                      {warmUpChecked ? (
+                        <Card className="p-3 border-foreground bg-background gap-1">
+                          <Text className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                            {isCorrect ? "Correct!" : "Not quite — check below"}
+                          </Text>
+                          <Text className="text-xs text-muted-foreground leading-5">
+                            {warmUp.explanation}
+                          </Text>
+                        </Card>
+                      ) : null}
+
+                      <View className="flex-row gap-2 pt-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="flex-1"
+                          onPress={() => {
+                            setPickedTokenIndices([]);
+                            setWarmUpChecked(false);
+                          }}
+                        >
+                          Reset
+                        </Button>
+                        {!warmUpChecked ? (
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="flex-1"
+                            disabled={!isComplete}
+                            onPress={() => setWarmUpChecked(true)}
+                          >
+                            Check Command
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="flex-1"
+                            onPress={() => setStep("teach")}
+                          >
+                            Next: Teach It
+                          </Button>
+                        )}
+                      </View>
+                    </Card>
+                  );
+                })() : (
+                  <Card className="p-4 border-border bg-card gap-3">
+                    <Text className="text-xs uppercase tracking-widest text-muted-foreground">
+                      Recall Warm-Up
+                    </Text>
+                    <Text className="text-sm font-semibold text-foreground leading-5">
+                      {warmUp.question}
+                    </Text>
+                    <View className="gap-2">
+                      {warmUp.options.map((opt, idx) => {
+                        const selected = pickedQuizIdx === idx;
+                        return (
+                          <Pressable
+                            key={`wu-q-${idx}`}
+                            onPress={() => setPickedQuizIdx(idx)}
+                            className={`rounded-md border px-3.5 py-3 min-h-11 justify-center ${
+                              selected
+                                ? "border-foreground bg-foreground"
+                                : "border-border bg-background"
+                            }`}
+                          >
+                            <Text
+                              className={`text-sm ${
+                                selected ? "text-background font-semibold" : "text-foreground"
+                              }`}
+                            >
+                              {opt}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    {pickedQuizIdx !== null ? (
+                      <Card className="p-3 border-foreground bg-background gap-1">
+                        <Text className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                          {pickedQuizIdx === warmUp.correctIndex ? "Correct!" : "Review"}
+                        </Text>
+                        <Text className="text-xs text-muted-foreground leading-5">
+                          {warmUp.explanation}
+                        </Text>
+                      </Card>
+                    ) : null}
+                    <Button
+                      variant="default"
+                      size="sm"
+                      disabled={pickedQuizIdx === null}
+                      onPress={() => setStep("teach")}
+                    >
+                      Next: Teach It
+                    </Button>
+                  </Card>
+                )}
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => setStep("teach")}
+                >
+                  Skip warm-up → Go straight to Teach
+                </Button>
+              </Animated.View>
+            ) : null}
+
+            {/* STEP 2: TEACH IT SIMPLY */}
+            {step === "teach" ? (
+              <Animated.View entering={FadeInDown.duration(200)} className="gap-3">
+                <Card className="p-4 border-border bg-card gap-3">
+                  <Text className="text-xs uppercase tracking-widest text-muted-foreground">
+                    Teach It Simply (No Peeking)
+                  </Text>
+                  <Text className="text-sm text-muted-foreground leading-5">
+                    Explain <Text className="font-semibold text-foreground">{concept.title}</Text> in
+                    2–3 plain sentences like you&apos;re teaching a friend. You can also use your keyboard mic.
+                  </Text>
+
+                  <Input
+                    multiline
+                    numberOfLines={6}
+                    value={explanation}
+                    onChangeText={handleExplanationChange}
+                    onFocus={() => {
+                      setTimeout(() => {
+                        scrollRef.current?.scrollToEnd({ animated: true });
+                      }, 180);
+                    }}
+                    placeholder="In simple words, this works by..."
+                    textAlignVertical="top"
+                    className="min-h-36 py-3"
+                  />
+
+                  <Button
+                    variant="default"
+                    disabled={explanation.trim().length < 6}
+                    onPress={handleRunOfflineCheck}
+                  >
+                    Check My Explanation
+                  </Button>
+                </Card>
+              </Animated.View>
+            ) : null}
+
+            {/* STEP 3: OFFLINE & AI GAP CHECK + FOLLOW-UP REPLY + RATING */}
+            {step === "check" && offlineReport ? (
+              <Animated.View entering={FadeInDown.duration(200)} className="gap-4">
+                <Card className="p-4 border-border bg-card gap-3">
+                  <Text className="text-xs uppercase tracking-widest text-muted-foreground">
+                    Offline Gap Check
+                  </Text>
+
+                  {offlineReport.covered.length > 0 ? (
+                    <View className="gap-1.5">
+                      <Text className="text-xs font-semibold text-foreground">
+                        Mentioned
+                      </Text>
+                      <View className="flex-row flex-wrap gap-1.5">
+                        {offlineReport.covered.map((term) => (
+                          <Badge key={`cov-${term}`} variant="default">
+                            {`✓ ${term}`}
+                          </Badge>
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {offlineReport.missed.length > 0 ? (
+                    <View className="gap-1.5">
+                      <Text className="text-xs font-semibold text-muted-foreground">
+                        Possibly Missed
+                      </Text>
+                      <View className="flex-row flex-wrap gap-1.5">
+                        {offlineReport.missed.map((term) => (
+                          <Badge key={`miss-${term}`} variant="outline">
+                            {`○ ${term}`}
+                          </Badge>
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+
+                  <View className="rounded-md border border-border bg-background p-3 gap-1.5">
+                    <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                      Your Explanation
+                    </Text>
+                    <Text className="text-sm text-foreground leading-5">
+                      {explanation.trim()}
+                    </Text>
+                  </View>
+
+                  <View className="rounded-md border border-border bg-background p-3 gap-1.5">
+                    <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                      Core Mental Model
+                    </Text>
+                    <Text className="text-sm text-muted-foreground leading-5">
+                      {offlineReport.mentalModel}
+                    </Text>
+                  </View>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onPress={() => setStep("teach")}
+                  >
+                    Edit & Refine My Explanation
+                  </Button>
+                </Card>
+
+                {/* Optional AI Gap Spotter + Interactive Close-the-Gap Reply */}
+                {hasAiKey ? (
+                  <Card className="p-4 border-border bg-card gap-3">
+                    <View className="flex-row items-center justify-between gap-2">
+                      <Text className="text-xs uppercase tracking-widest text-muted-foreground">
+                        {aiFeedback?.providerLabel
+                          ? `AI Gap Spotter · ${aiFeedback.providerLabel}${aiFeedback.usedFallback ? " (fallback)" : ""}`
+                          : "AI Gap Spotter"}
+                      </Text>
+                      {aiFeedback ? (
+                        <Badge variant="default">
+                          {aiFeedback.gapClosed
+                            ? `✓ Gap Closed (${aiFeedback.clarityScore}/5)`
+                            : `Clarity ${aiFeedback.clarityScore}/5`}
+                        </Badge>
+                      ) : null}
+                    </View>
+
+                    {aiError ? (
+                      <Text className="text-xs text-foreground">{aiError}</Text>
+                    ) : null}
+
+                    {aiFeedback ? (
+                      <View className="gap-2.5">
+                        <View className="rounded-md border border-border bg-background p-3">
+                          <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                            What Clicked
+                          </Text>
+                          <Text className="text-sm text-foreground mt-1 leading-5">
+                            {aiFeedback.whatClicked}
+                          </Text>
+                        </View>
+                        <View className="rounded-md border border-border bg-background p-3">
+                          <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                            Gap to Close
+                          </Text>
+                          <Text className="text-sm text-foreground mt-1 leading-5">
+                            {aiFeedback.missingGap}
+                          </Text>
+                        </View>
+
+                        {aiFeedback.miniExplanation ? (
+                          <View className="rounded-md border border-foreground bg-background p-3.5 gap-2.5">
+                            <View>
+                              <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                                Quick Explanation
+                              </Text>
+                              <Text className="text-sm text-foreground mt-1 leading-5">
+                                {aiFeedback.miniExplanation}
+                              </Text>
+                            </View>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onPress={() => {
+                                setAiFeedback(null);
+                                setFollowUpReply("");
+                                setStep("teach");
+                              }}
+                            >
+                              Try Explaining It Now
+                            </Button>
+                          </View>
+                        ) : null}
+
+                        {!aiFeedback.gapClosed &&
+                        aiFeedback.followUpQuestion &&
+                        followUpRounds < MAX_FOLLOW_UP_ROUNDS ? (
+                          <View className="rounded-md border border-foreground bg-background p-3.5 gap-3">
+                            <View>
+                              <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                                {`Beginner Follow-Up (${followUpRounds + 1}/${MAX_FOLLOW_UP_ROUNDS})`}
+                              </Text>
+                              <Text className="text-sm font-semibold text-foreground mt-1 leading-5">
+                                {aiFeedback.followUpQuestion}
+                              </Text>
+                            </View>
+
+                            <Input
+                              multiline
+                              numberOfLines={3}
+                              value={followUpReply}
+                              onChangeText={setFollowUpReply}
+                              onFocus={() => {
+                                setTimeout(() => {
+                                  scrollRef.current?.scrollToEnd({ animated: true });
+                                }, 180);
+                              }}
+                              placeholder="Type your quick 1–2 sentence answer..."
+                              textAlignVertical="top"
+                              className="min-h-20 py-2.5"
+                            />
+
+                            <Button
+                              variant="default"
+                              size="sm"
+                              loading={loadingAi}
+                              disabled={followUpReply.trim().length < 4}
+                              onPress={() => void handleSubmitFollowUp()}
+                            >
+                              Answer & Re-Check Clarity
+                            </Button>
+                          </View>
+                        ) : null}
+                      </View>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={loadingAi}
+                        onPress={() => void handleRunAiGapCheck()}
+                      >
+                        Run Deep AI Gap Check
+                      </Button>
+                    )}
+                  </Card>
+                ) : null}
+
+                {/* Step 4: Spaced Repetition Rating */}
+                <Card className="p-4 border-foreground bg-card gap-3">
+                  <Text className="text-xs uppercase tracking-widest text-muted-foreground">
+                    How Well Did You Know This?
+                  </Text>
+                  <Text className="text-xs text-muted-foreground leading-5">
+                    {isEarlyPractice && existingDueLabel
+                      ? `Already scheduled for ${existingDueLabel} — practicing early won't inflate your schedule.`
+                      : "Schedules your next review automatically on the Date Dial."}
+                  </Text>
+
+                  {saveError ? (
+                    <Text className="text-xs text-foreground">{saveError}</Text>
+                  ) : null}
+
+                  <View className="gap-2">
+                    <Button
+                      variant={recommendedRating === "forgot" ? "default" : "outline"}
+                      loading={savingRating}
+                      onPress={() => void handleRate("forgot")}
+                    >
+                      {`Forgot — Review Tomorrow (+${previewForgot.intervalDays}d)`}
+                    </Button>
+                    <Button
+                      variant={recommendedRating === "shaky" ? "default" : "secondary"}
+                      loading={savingRating}
+                      onPress={() => void handleRate("shaky")}
+                    >
+                      {isEarlyPractice && existingDueLabel
+                        ? `Shaky — Keep ${existingDueLabel} Schedule`
+                        : `Shaky — Review in ${previewShaky.intervalDays} Days`}
+                    </Button>
+                    <Button
+                      variant={recommendedRating === "nailed" ? "default" : "outline"}
+                      loading={savingRating}
+                      onPress={() => void handleRate("nailed")}
+                    >
+                      {isEarlyPractice && existingDueLabel
+                        ? `Nailed It — Keep ${existingDueLabel} Schedule`
+                        : `Nailed It — Review in ${previewNailed.intervalDays} Days`}
+                    </Button>
+                  </View>
+                </Card>
+              </Animated.View>
+            ) : null}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Animated.View>
+  );
+}

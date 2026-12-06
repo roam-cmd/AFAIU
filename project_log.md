@@ -127,3 +127,122 @@
   - `cd apps/mobile && npx expo export --platform android` — passed (1449 modules bundled to Hermes `.hbc`).
 - **Next steps:**
   - Check the canvas on Expo Go across Tier 1 lessons (`#78`, `#80`, `#120`) and the imported Cloud lesson; then decide between retention features (spaced repetition / quick drill) or syncing Tiers 2–7.
+
+## 2026-12-06 — Monochrome Home Redesign, Unified Add Lesson, Swipe Animations & UX Safeguards
+- **What changed:**
+  - Redesigned `apps/mobile/src/screens/HomeScreen.tsx` in pure monochrome black & white matching the mockup: minimal header (`+` / `⋮`), Reanimated swipeable 5-day Date Strip backed by real SQLite completion dates, always-visible Search, left completed-concepts rail (`X done / Y total`), and notched monochrome Section cards with progress bars & `⋮` quick menus (**Add Lesson Here**, **Rename Section**, **Delete Section & Lessons**).
+  - Added `apps/mobile/src/screens/SectionDetailScreen.tsx` for browsing lessons inside a section with staggered entrance animations.
+  - Added `renameSection()` and `deleteSectionAndLessons()` (sync-ready soft-delete) in `apps/mobile/src/db/conceptRepository.ts`.
+  - Replaced the 2-tab `ImportLessonSheet.tsx` with a single unified auto-detecting screen (1 paste box, Paste/Clear bar, shared **Simplify & Visualize** vs **Keep Exact Words** style toggle, collapsible free ChatGPT/Gemini prompt helper, plain-language copy).
+  - Updated `SettingsScreen.tsx` and `App.tsx` with plain-language copy, preserved Add Lesson draft when visiting AI Settings, unsaved-work confirmation modals on both `Close` and Android hardware `Back`, confirmed API key removal, and Reanimated horizontal swipe gestures on `FlashcardsView` (`LessonRenderer.tsx`).
+- **Verification:**
+  - `cd apps/mobile && npm test` — passed (11/11 tests).
+  - `cd apps/mobile && npm run typecheck` — passed (0 errors).
+  - `cd apps/mobile && npx expo export --platform android` — passed (3641 modules bundled to Hermes `.hbc`).
+- **Next steps:**
+  - Preview the new Home, Section detail, unified Add Lesson, and swipe animations on Expo Go, then plan the Feynman Technique & spaced-repetition schedule attached to the top Date Strip.
+
+## 2026-12-06 — WOVE-Style Radial Arc Date Dial & Compact Home Header
+- **What changed:**
+  - Built `apps/mobile/src/components/visuals/DateDialModal.tsx`: full-screen monochrome radial arc date dial inspired by WOVE with SVG arc + ticks, vertical drag/swipe Reanimated spring physics, focused center date readout with daily completion count, and `Jump to Today` / `Select` actions.
+  - Updated `apps/mobile/src/screens/HomeScreen.tsx` to remove the inline 5-day date strip and daily banner, replacing them with a compact clickable date pill (`Dec 06 · Sun ⌄`) in the top header that opens `DateDialModal`.
+- **Verification:**
+  - `cd apps/mobile && npm test` — passed (11/11 tests).
+  - `cd apps/mobile && npm run typecheck` — passed (0 errors).
+- **Next steps:**
+  - Align on Feynman Technique + study methods (Building Blocks, Mind Palace / Journey, Spaced Repetition) before implementing the learning engine.
+
+## 2026-12-06 — Spaced Repetition (SM-2), Feynman Technique Mode, Roulette Date Dial & Seamless SVG Folder Cards
+- **What changed:**
+  - Built `apps/mobile/src/services/feynmanEngine.ts` (SM-2 spaced repetition scheduler `calculateNextReview`, causal `extractBuildingBlocks` + deterministic shuffle, and `evaluateOfflineFeynman` keyword coverage + mental model comparison) and added optional `spotFeynmanGapsWithAi()` (~200 tokens) in `aiLessonService.ts`.
+  - Added safe idempotent SQLite migrations for `lesson_progress` (`next_review_at`, `interval_days`, `ease_factor`, `repetitions`, `feynman_note`) and `saveFeynmanReview()` in `apps/mobile/src/db/conceptRepository.ts`.
+  - Built `apps/mobile/src/screens/FeynmanScreen.tsx` (Building Blocks warm-up -> Teach It Simply -> Offline/AI Gap Check -> SM-2 Rating) wired into `LessonDetailScreen.tsx` (**Practice with Feynman**) and `App.tsx` (both single-lesson and Date Dial due-review queues with unsaved-draft Back guards).
+  - Upgraded `apps/mobile/src/components/visuals/DateDialModal.tsx` to native roulette momentum scrolling (`Animated.FlatList` + UI-thread `useAnimatedScrollHandler` arc interpolation) displaying Spaced Repetition due-review counts and a **Start Feynman Review** button.
+  - Built `apps/mobile/src/components/visuals/FolderCard.tsx` (unified seamless SVG folder silhouette with smooth concave tab curve, rotated 45° diamond icon badge, and spring press-slide micro-animation) wired into `HomeScreen.tsx`.
+- **Verification:**
+  - `cd apps/mobile && npm test` — passed (12/12 tests).
+  - `cd apps/mobile && npm run typecheck` — passed (0 errors).
+  - `cd apps/mobile && npx expo export --platform android` — passed (3645 modules bundled to Hermes `.hbc`).
+- **Next steps:**
+  - Reload Expo Go to test flicking the roulette Date Dial, the seamless folder cards, and running a full Feynman session (offline or with your Gemini key) to see due reviews populate on future dates.
+
+## 2026-12-06 — Circular Roulette Orbit, Keyboard Avoidance & SQLite `lesson_progress` Migration Fix
+- **What changed:**
+  - Fixed `DateDialModal.tsx` to compute exact circular orbit math (`sqrt(R² - dy²) - R` and `asin(dy / R)`) on the UI thread so dates hug and curve smoothly around the left SVG circle arc as you flick.
+  - Wrapped `FeynmanScreen.tsx` in `KeyboardAvoidingView` + auto-scroll on input focus and added error handling around rating saves.
+  - Added an automatic SQLite table rebuild migration in `conceptRepository.ts` when `lesson_progress.completed_at` has a legacy `NOT NULL` constraint so **Forgot** and **Shaky** SM-2 ratings save cleanly.
+- **Verification:**
+  - `cd apps/mobile && npm test` — passed (12/12 tests).
+  - `cd apps/mobile && npm run typecheck` — passed (0 errors).
+
+## 2026-12-06 — Exact 25° Polar Roulette Dial, Smart Adaptive Warm-Up & "Close the Gap" Follow-Up Loop
+- **What changed:**
+  - Updated `apps/mobile/src/components/visuals/DateDialModal.tsx` to use exact 25° polar arc placement (`translateX` + `translateY` compensation, `ITEM_HEIGHT = 104`, `ARC_RADIUS = 225`) so every date hugs its tick dot along the left circle while keeping smooth native roulette momentum.
+  - Added `buildAdaptiveWarmUp()` in `apps/mobile/src/services/feynmanEngine.ts` (Building Blocks only for genuine flows/timelines/architectures/terminal sims -> else Command Builder -> else 1-question Recall Check -> else straight to Teach It Simply).
+  - Added `evaluateFeynmanFollowUpWithAi()` in `apps/mobile/src/services/aiLessonService.ts` and wired a 1–2 round **"Close the Gap"** reply box directly beneath the Beginner Follow-Up Question in `FeynmanScreen.tsx` (re-scores Clarity and shows `✓ Gap Closed` when resolved).
+- **Verification:**
+  - `cd apps/mobile && npm test` — passed (12/12 tests).
+  - `cd apps/mobile && npm run typecheck` — passed (0 errors).
+  - `cd apps/mobile && npx expo export --platform android` — passed (3645 modules bundled to Hermes `.hbc`).
+- **Next steps:**
+  - Reload Expo Go to test the 25° polar roulette Date Dial, the `#1 chmod +x` Command Builder warm-up, and answering the AI's Beginner Follow-Up Question.
+
+## 2026-12-06 — Anki-Style Early-Review Guard, Teach-the-Gap Explanations & Smart Rating Highlight
+- **What changed:**
+  - Added `isReviewDue()` and an Anki-style early-review guard inside `calculateNextReview()` (`apps/mobile/src/services/feynmanEngine.ts`) so practicing a lesson before its scheduled due date preserves `nextReviewAt` / `intervalDays` (while still allowing **Forgot** to reset to Tomorrow).
+  - Updated `spotFeynmanGapsWithAi()` and `evaluateFeynmanFollowUpWithAi()` (`apps/mobile/src/services/aiLessonService.ts`) to return a concise plain-English `miniExplanation` whenever the user says *"I don't know"* or scores `Clarity <= 2/5`.
+  - Updated `FeynmanScreen.tsx` to display the **Quick Explanation** + **Try Explaining It Now** button, show early-practice schedule notices (`Keep Dec 10 Schedule`), and dynamically highlight the matching rating button based on Clarity score (`<= 2` highlights **Forgot**).
+- **Verification:**
+  - `cd apps/mobile && npm test` — passed (12/12 tests, including early-review non-inflation assertion).
+  - `cd apps/mobile && npm run typecheck` — passed (0 errors).
+
+## 2026-12-06 — Blank-Slate Feynman Recall & Glitch-Free Polar `withDecay` Roulette Date Dial
+- **What changed:**
+  - Updated `FeynmanScreen.tsx` so **Teach It Simply** always starts with an empty text box (`""`) instead of pre-filling the previous saved explanation.
+  - Replaced the `FlatList`-based `DateDialModal.tsx` with 7 fixed polar slots positioned directly on the 25° circle arc (`ARC_RADIUS = 225`, `ARC_CENTER_X = -115`) driven by a single continuous Reanimated `wheelPos` using `withDecay` (true roulette inertia) followed by `withSpring` snap—eliminating fast-flick recycling glitches and cramped spacing.
+- **Verification:**
+  - `cd apps/mobile && npm test` — passed (12/12 tests).
+  - `cd apps/mobile && npm run typecheck` — passed (0 errors).
+
+## 2026-12-06 — Full-Screen Roulette Touch Scroll, Section Descriptions & Monochrome Filing-Cabinet Home UI
+- **What changed:**
+  - Moved `panResponder.panHandlers` to the full-screen container in `apps/mobile/src/components/visuals/DateDialModal.tsx` so swiping anywhere on the screen spins the roulette dial while keeping the exact 25° polar arc physics.
+  - Added `description` to `SectionSchema` (`lesson.ts`) and a safe idempotent SQLite migration (`ALTER TABLE sections ADD COLUMN description`) in `conceptRepository.ts`, plus Name + Description inputs in `HomeScreen.tsx`'s Create/Edit Folder modal.
+  - Built `apps/mobile/src/components/visuals/FolderCabinet.tsx`: monochrome filing-cabinet stack with staggered Left/Right/Center SVG folder tabs, subtle perspective width taper, bottom drawer plate (`LIBRARY / NN FOLDERS`), and a smooth Reanimated spring pull-up preview card showing progress, description, `⋮` actions, and **`Open Folder →`**.
+  - Updated `HomeScreen.tsx` to use a toggleable Search icon in the top header so the filing cabinet fills the screen cleanly.
+- **Verification:**
+  - `cd apps/mobile && npm test` — passed (12/12 tests).
+  - `cd apps/mobile && npm run typecheck` — passed (0 errors).
+  - `cd apps/mobile && npx expo export --platform android` — passed (3645 modules bundled to Hermes `.hbc`).
+- **Next steps:**
+  - Reload Expo Go to test full-screen swiping on the Date Dial, tapping through the monochrome filing cabinet, and adding/editing folder descriptions.
+
+## 2026-12-06 — Zero-Modal White Cards, Multi-Provider AI Fallback, Flush Tabs, Full-Screen Date Swipe & JSON Detection Fix
+- **What changed:**
+  - **Flush Edge Folder Tabs:** Updated `buildCabinetFolderPath()` in `apps/mobile/src/components/visuals/FolderCabinet.tsx` so left-aligned tabs start flush at `x = 0` and right-aligned tabs end flush at `x = w`.
+  - **Full-Screen Date Picker Swipe (No Modal):** Moved `DateDialModal` into the main screen router (`mode === "dateDial"`) and switched its `PanResponder` to capture-phase (`onMoveShouldSetPanResponderCapture`) on the full-screen canvas so swiping anywhere on the screen spins the wheel while preserving button taps.
+  - **Multi-Provider AI + Automatic Fallback:** Added **Gemini**, **ChatGPT (OpenAI)**, and **Claude (Anthropic)** support in `apps/mobile/src/services/aiLessonService.ts`, `apps/mobile/src/services/aiProviderOrder.ts`, and `apps/mobile/src/screens/SettingsScreen.tsx` with per-provider key storage, Primary selection, connection tests, automatic fallback across connected agents, and active-provider labels in Import and Feynman results.
+  - **Zero Modals & Zero Native Alerts:** Removed every `Alert.alert(...)` and `<Modal>` across `App.tsx`, `HomeScreen.tsx`, `LessonDetailScreen.tsx`, `ImportLessonSheet.tsx`, `SettingsScreen.tsx`, and `DateDialModal.tsx`, replacing them with crisp high-contrast white inline cards (`src/components/ui/inline-confirm-card.tsx`).
+  - **Return to Home on Completion:** Marking a lesson complete, finishing a Feynman review, or deleting a lesson now navigates directly back to the Home folder cabinet.
+  - **False JSON Detection Fix:** Added `looksLikeLessonJsonPayload()` in `apps/mobile/src/schemas/lesson.ts` so normal ChatGPT notes containing an example ```` ```json ```` snippet stay in Notes mode (keeping `Simplify & Visualize`, `Keep Exact Words`, `Create Visual Lesson`, and `Save Offline Without AI` visible), plus a manual `Use as Notes` / `Use as JSON` toggle.
+- **Verification:**
+  - Confirmed zero `Alert.alert` and zero `<Modal` usages in `apps/mobile/App.tsx` and `apps/mobile/src/`.
+  - `cd apps/mobile && npm test`: 14/14 passed (added tests for `looksLikeLessonJsonPayload` and `buildProviderFallbackOrder`).
+  - `cd apps/mobile && npm run typecheck`: 0 errors.
+  - `cd apps/mobile && npx expo export --platform android`: 3647 modules bundled cleanly to Hermes `.hbc`.
+- **Next steps:** Test all 7 improvements in Expo Go on device and continue iterating on UX or Phase 2 cloud sync as needed.
+
+## 2026-12-06 — UI Polish, Settings Render Fix, Independent Button Spinners & 503 Model Fallback
+- **What changed:**
+  - **Compressed Folder Stack:** Removed the duplicate folder name label on the folder lip in `apps/mobile/src/components/visuals/FolderCabinet.tsx`, keeping only the right-aligned `completed/total` count and tightening `STRIP_HEIGHT` (`54`) and stack overlap (`-20`).
+  - **Independent Import Spinners:** Replaced the shared `submitting` boolean in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` with `activeAction` (`"ai" | "offline" | "json" | "saveDraft" | null`) so only the clicked button shows a loading spinner while sibling buttons stay cleanly disabled.
+  - **Settings Render Error Fix:** Moved `onDirtyChange` sync in `apps/mobile/src/screens/SettingsScreen.tsx` out of the `setInputs` updater into a `useEffect` (fixes `Cannot update a component (OmegaApp) while rendering SettingsScreen`).
+  - **Card Overflow Wrap Fix:** Added `flex-wrap` to the Paste/Clear/Badge action strip in `ImportLessonSheet.tsx` and provider header rows in `SettingsScreen.tsx` so buttons never overflow card borders.
+  - **503 / 429 Intra-Provider Model Fallback:** Updated `apps/mobile/src/services/aiLessonService.ts` so transient `503`/`429`/`5xx` errors automatically fall back to the next candidate model (e.g., `gemini-3.5-flash` -> `gemini-3.5-flash-lite` -> `gemini-2.5-flash`) before falling back to the next AI provider.
+- **Verification:** `npm test` (14/14 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3647 modules bundled cleanly).
+
+## 2026-12-06 — React Flow Building Blocks Warm-Up & Seamless Folder Stack
+- **What changed:**
+  - **React Flow Building Blocks Warm-Up:** Added `apps/mobile/src/components/visuals/BuildingBlocksFlowCanvas.tsx` and wired it into `apps/mobile/src/screens/FeynmanScreen.tsx` with a native SVG dot-grid canvas, circular top/bottom handle ports, animated marching Bezier connectors, interactive dashed step slots, tap-to-wire node chips, tap-to-remove placed nodes, and per-node `✓`/`✕` validation feedback.
+  - **Seamless Folder Stack (Zero Gap):** Adjusted `STRIP_HEIGHT` (`64`), overlap (`-32`), and bottom drawer plate overlap (`-24`) in `apps/mobile/src/components/visuals/FolderCabinet.tsx` so every folder body tucks cleanly behind the next folder's shoulder with zero black gap.
+- **Verification:** `npm test` (14/14 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3648 modules bundled cleanly).
