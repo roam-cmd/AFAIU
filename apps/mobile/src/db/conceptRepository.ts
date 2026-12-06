@@ -11,6 +11,7 @@ import {
   type Section,
 } from "@/schemas/lesson";
 import { slugify } from "@/services/markdownParser";
+import type { JourneyEdge } from "@/services/journeyGraph";
 
 const DB_NAME = "omega_local.db";
 
@@ -103,6 +104,15 @@ export async function initDatabase(): Promise<void> {
       updated_at TEXT NOT NULL,
       FOREIGN KEY (concept_id) REFERENCES concepts(id)
     );
+    CREATE TABLE IF NOT EXISTS journey_graphs (
+      scope TEXT PRIMARY KEY NOT NULL,
+      signature TEXT NOT NULL,
+      edges_json TEXT NOT NULL,
+      provider_label TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_concepts_deleted_cat ON concepts(deleted_at, category);
+    CREATE INDEX IF NOT EXISTS idx_progress_next_review ON lesson_progress(next_review_at);
   `);
 
   // Safe idempotent migration for sections.description
@@ -567,4 +577,47 @@ export async function toggleConceptCompleted(
       conceptId,
     ]);
   }
+}
+
+export async function getCachedJourneyGraph(
+  scope: string,
+  signature: string
+): Promise<{ edges: JourneyEdge[]; providerLabel: string } | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{
+    signature: string;
+    edges_json: string;
+    provider_label: string;
+  }>(
+    `SELECT signature, edges_json, provider_label FROM journey_graphs WHERE scope = ?`,
+    [scope]
+  );
+  if (!row || row.signature !== signature) return null;
+  try {
+    const parsed = JSON.parse(row.edges_json) as JourneyEdge[];
+    if (!Array.isArray(parsed)) return null;
+    return { edges: parsed, providerLabel: row.provider_label };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCachedJourneyGraph(
+  scope: string,
+  signature: string,
+  edges: JourneyEdge[],
+  providerLabel: string
+): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `INSERT INTO journey_graphs (scope, signature, edges_json, provider_label, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(scope) DO UPDATE SET
+       signature = excluded.signature,
+       edges_json = excluded.edges_json,
+       provider_label = excluded.provider_label,
+       updated_at = excluded.updated_at`,
+    [scope, signature, JSON.stringify(edges), providerLabel, now]
+  );
 }

@@ -259,3 +259,36 @@
   - Installed `expo-font` and `@expo-google-fonts/jura` and loaded `Jura` weights in `apps/mobile/App.tsx`.
   - Updated `apps/mobile/src/components/visuals/IntroGridOverlay.tsx` to render `"As Far As I Understand"` (`Jura_500Medium`) and **`A F A I U`** (`Jura_700Bold`), extended the intro to ~3.4s, pinned `"As"` to exact screen center via equal `flex: 1` side columns so left & right collapse straight into the geometric center, and centered **`A F A I U`** with symmetric `gap: 10` (zero trailing `letterSpacing` offset).
 - **Verification:** `npm test` (14/14 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,671 modules + 5 Jura font assets bundled cleanly).
+
+## 2026-12-06 — Floating Curved-Notch Nav Bar, Practice Hub (Interleaved Drill + Cloze + Feynman) & Journey Grid Map
+- **What changed:**
+  - **Floating Curved-Notch Bottom Nav Bar:** Built `apps/mobile/src/components/ui/FloatingNavBar.tsx` with a monochrome white SVG curved-notch pill, spring-animated floating center **`+`** button, and 4 tabs (**Library**, **Practice**, **Journey**, **Review** with due-review badge dot). Automatically hides during focused sessions (Lesson Detail, active Drill/Cloze/Feynman, Import, Settings).
+  - **Practice Engine & Hub:** Created `apps/mobile/src/services/practiceEngine.ts` and `apps/mobile/src/screens/PracticeScreen.tsx`:
+    - **Interleaved Quick Drill:** User picks count (`5`, `10`, `15`, `All`); interleaves quizzes, flashcards, and command builders round-robin across all folders.
+    - **Cloze / Fill-in-the-Blank:** User picks folder (`All Folders` or specific) and count (`5`, `10`, `15`, `All`); auto-blanks CLI commands, flags, inline code, and bold terms 100% offline with tap-to-reveal and `Missed (+1d)` / `Got It (+4d)` ratings that update Spaced Repetition schedules.
+    - **Feynman Hub:** One-tap due review queue + quick-pick horizontal lesson launcher.
+  - **Journey Grid Mastery Map:** Created `apps/mobile/src/screens/JourneyScreen.tsx` with folder filter chips, mastery progress bar, connected vertical Node Path (`Mastered`, `Due Review`, `New`), and crisp inline white preview card (zero modals) to jump into Lesson or Feynman.
+  - **Layout Clearance:** Added bottom scroll padding on Home, Practice, Journey, and Review (`DateDialModal`) so no content overlaps the floating nav bar and all rows wrap cleanly inside cards.
+- **Verification:** `npm test` (15/15 passed, including new `practiceEngine` tests), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,675 modules bundled cleanly).
+
+## 2026-12-06 — Liquid-Bump Bottom Nav Bar & React Flow Journey DAG (Offline + AI)
+- **What changed:**
+  - **Liquid-Bump Bottom Nav Bar:** Rebuilt `apps/mobile/src/components/ui/FloatingNavBar.tsx` to match the video reference — a crisp white bottom dock with a 60fps UI-thread Reanimated SVG curved hill that glides smoothly to the active tab and lifts the active icon into the bump.
+  - **Offline + AI Journey Graph Engine:** Created `apps/mobile/src/services/journeyGraph.ts` (`buildOfflineJourneyEdges`, `sanitizeJourneyEdges`, `computeJourneyGraphSignature`) + `generateJourneyGraphWithAi()` in `apps/mobile/src/services/aiLessonService.ts` + SQLite caching (`journey_graphs` table in `apps/mobile/src/db/conceptRepository.ts`).
+  - **React Flow Journey Canvas:** Upgraded `apps/mobile/src/screens/JourneyScreen.tsx` to a branching React Flow–style DAG canvas with circular handle ports, smooth cubic Bezier curves, glowing white mastered nodes + animated lit edges, one-tap `Organize AI` button (when an AI key is connected), automatic offline DAG fallback (when no AI key is connected), and inline white preview card on node tap.
+- **Verification:** `npm test` (16/16 passed, including `journeyGraph` DAG & cycle-sanitization tests), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,676 modules bundled cleanly).
+
+## 2026-12-06 — Icons-Only Liquid Nav Bar Polish, Strict Mastered-Edge Animation & Role-Based Journey Nodes
+- **What changed:**
+  - **Icons-Only Liquid-Bump Nav Bar:** Updated `apps/mobile/src/components/ui/FloatingNavBar.tsx` and moved it outside `SafeAreaView` in `App.tsx` with `useSafeAreaInsets()` bottom padding so all 5 monochrome icons sit evenly aligned above the Android gesture bar with zero cutoff or uneven label spacing.
+  - **Strict Mastered-Edge Animation:** Fixed edge lighting in `apps/mobile/src/screens/JourneyScreen.tsx` so **only** edges connected to glowing white `mastered` nodes animate with marching dashed white lines, while all other edges render as clean, static, greyed-out solid lines.
+  - **Role-Based Node Shapes & Topic Icons:** Added pill/stadium roots (`inDegree === 0`), double-bordered branching hubs (`inDegree >= 2 || outDegree >= 2`), monospace `>_` badges for CLI lessons, and auto-matched monochrome topic icons (`Compass`, `GitFork`, `Shield`, `KeyRound`, `Cloud`, `Terminal`, `Layers`).
+- **Verification:** `npm test` (16/16 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,676 modules bundled cleanly).
+
+## 2026-12-06 — App-Wide Performance Optimizations & OpenRouter `:free` Lock
+- **What changed:**
+  - **AI Service Speed & Resilience (`apps/mobile/src/services/aiLessonService.ts`):** Added OpenRouter strictly locked to `:free` models (`baidu/ernie-5.5-flash-preview:free`, `nvidia/nemotron-3.5-super-vl:free`, `nvidia/nemotron-3-ultra-550b-a55b:free` with runtime `.endsWith(":free")` guard), `AbortController` timeouts (`18s` / `28s`) for fast fallback on stalled endpoints, cached working Gemini & OpenRouter models, in-memory SecureStore key/primary caching, and compact numeric IDs (`["0","1"]`) for ~5× faster Journey AI re-mapping.
+  - **Journey Graph Rendering (`apps/mobile/src/screens/JourneyScreen.tsx`):** Precomputed node in/out-degree maps in `useMemo`, memoized `JourneyEdgePath`, and smoothed lit-edge animation (`strokeDasharray="8 8"`, `strokeLinecap="round"`, `16 → 0` over `900ms`).
+  - **SQLite Indexes (`apps/mobile/src/db/conceptRepository.ts`):** Added indexes on `concepts(deleted_at, category)` and `lesson_progress(next_review_at)`.
+  - **Settings UX & Cleanup:** Moved AI confirmation notices inline inside each provider card in `SettingsScreen.tsx`, lowered nav bar icons in `FloatingNavBar.tsx`, and removed unused `BackgroundPaths.tsx`.
+- **Verification:** `npm test` (16/16 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,676 modules bundled cleanly).

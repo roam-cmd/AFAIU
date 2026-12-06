@@ -11,6 +11,10 @@ import {
   buildProviderFallbackOrder,
   type AiProviderId,
 } from "@/services/aiProviderOrder";
+import {
+  sanitizeJourneyEdges,
+  type JourneyEdge,
+} from "@/services/journeyGraph";
 
 export { buildProviderFallbackOrder, type AiProviderId };
 
@@ -40,12 +44,19 @@ export const AI_PROVIDERS: AiProviderInfo[] = [
     shortLabel: "Claude",
     placeholder: "Paste your Claude key (sk-ant-...)...",
   },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    shortLabel: "OpenRouter",
+    placeholder: "Paste your OpenRouter key (sk-or-...)...",
+  },
 ];
 
 const PROVIDER_STORAGE_KEYS: Record<AiProviderId, string> = {
   gemini: "omega_byok_gemini_api_key",
   openai: "omega_byok_openai_api_key",
   claude: "omega_byok_claude_api_key",
+  openrouter: "omega_byok_openrouter_api_key",
 };
 
 const PRIMARY_PROVIDER_STORAGE = "omega_byok_primary_provider";
@@ -68,7 +79,35 @@ const PREFERRED_CLAUDE_MODELS = [
   "claude-3-5-sonnet-latest",
 ];
 
+const PREFERRED_OPENROUTER_MODELS = [
+  "baidu/ernie-5.5-flash-preview:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+];
+
 let cachedWorkingGeminiModel: string | null = null;
+let cachedWorkingOpenRouterModel: string | null = null;
+let cachedKeys: Record<AiProviderId, string | null> | null = null;
+let cachedPrimary: AiProviderId | null = null;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 18000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface AiConfigSummary {
   primary: AiProviderId;
@@ -115,9 +154,9 @@ export async function saveProviderKey(
   provider: AiProviderId,
   apiKey: string
 ): Promise<void> {
-  if (provider === "gemini") {
-    cachedWorkingGeminiModel = null;
-  }
+  cachedKeys = null;
+  if (provider === "gemini") cachedWorkingGeminiModel = null;
+  if (provider === "openrouter") cachedWorkingOpenRouterModel = null;
   const trimmed = apiKey.trim();
   if (!trimmed) {
     await SecureStore.deleteItemAsync(PROVIDER_STORAGE_KEYS[provider]);
@@ -134,16 +173,23 @@ export async function saveProviderKey(
 }
 
 export async function clearProviderKey(provider: AiProviderId): Promise<void> {
-  if (provider === "gemini") {
-    cachedWorkingGeminiModel = null;
-  }
+  cachedKeys = null;
+  if (provider === "gemini") cachedWorkingGeminiModel = null;
+  if (provider === "openrouter") cachedWorkingOpenRouterModel = null;
   await SecureStore.deleteItemAsync(PROVIDER_STORAGE_KEYS[provider]);
 }
 
 export async function getPrimaryProvider(): Promise<AiProviderId> {
+  if (cachedPrimary) return cachedPrimary;
   try {
     const stored = await SecureStore.getItemAsync(PRIMARY_PROVIDER_STORAGE);
-    if (stored === "gemini" || stored === "openai" || stored === "claude") {
+    if (
+      stored === "gemini" ||
+      stored === "openai" ||
+      stored === "claude" ||
+      stored === "openrouter"
+    ) {
+      cachedPrimary = stored;
       return stored;
     }
     return "gemini";
@@ -153,18 +199,22 @@ export async function getPrimaryProvider(): Promise<AiProviderId> {
 }
 
 export async function setPrimaryProvider(provider: AiProviderId): Promise<void> {
+  cachedPrimary = provider;
   await SecureStore.setItemAsync(PRIMARY_PROVIDER_STORAGE, provider);
 }
 
 export async function getAllStoredProviderKeys(): Promise<
   Record<AiProviderId, string | null>
 > {
-  const [gemini, openai, claude] = await Promise.all([
+  if (cachedKeys) return cachedKeys;
+  const [gemini, openai, claude, openrouter] = await Promise.all([
     getProviderKey("gemini"),
     getProviderKey("openai"),
     getProviderKey("claude"),
+    getProviderKey("openrouter"),
   ]);
-  return { gemini, openai, claude };
+  cachedKeys = { gemini, openai, claude, openrouter };
+  return cachedKeys;
 }
 
 export async function getAiConfigSummary(): Promise<AiConfigSummary> {
@@ -176,8 +226,13 @@ export async function getAiConfigSummary(): Promise<AiConfigSummary> {
     gemini: Boolean(keys.gemini),
     openai: Boolean(keys.openai),
     claude: Boolean(keys.claude),
+    openrouter: Boolean(keys.openrouter),
   };
-  const anyConnected = connected.gemini || connected.openai || connected.claude;
+  const anyConnected =
+    connected.gemini ||
+    connected.openai ||
+    connected.claude ||
+    connected.openrouter;
   const order = buildProviderFallbackOrder(storedPrimary, keys);
   const primary = order[0] ?? storedPrimary;
   return { primary, connected, anyConnected };
@@ -253,30 +308,37 @@ async function listRankedGeminiModels(apiKey: string): Promise<string[]> {
 async function callGeminiJson(
   prompt: string,
   apiKey: string,
-  temperature: number
+  temperature: number,
+  timeoutMs: number
 ): Promise<string> {
-  const ranked = await listRankedGeminiModels(apiKey);
-  const candidates = cachedWorkingGeminiModel
-    ? [
-        cachedWorkingGeminiModel,
-        ...ranked.filter((m) => m !== cachedWorkingGeminiModel),
-      ]
-    : ranked;
-
-  let lastError = "Gemini request failed.";
-  for (const model of candidates.slice(0, 5)) {
+  // Fast path: if we already have a working model cached, try it immediately
+  // without paying an extra /v1beta/models round-trip.
+  const tryModel = async (model: string): Promise<{ ok: true; text: string } | { ok: false; retryable: boolean; error: string }> => {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature,
-          responseMimeType: "application/json",
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(
+        endpoint,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature,
+              responseMimeType: "application/json",
+            },
+          }),
         },
-      }),
-    });
+        timeoutMs
+      );
+    } catch (err) {
+      return {
+        ok: false,
+        retryable: true,
+        error: err instanceof Error ? err.message : "Network error",
+      };
+    }
 
     if (!response.ok) {
       let detail = "";
@@ -284,30 +346,53 @@ async function callGeminiJson(
         const errBody = (await response.json()) as { error?: { message?: string } };
         detail = errBody.error?.message ? ` — ${errBody.error.message}` : "";
       } catch {}
-      lastError = `failed (${response.status} on ${model})${detail}`;
-      if (
+      const retryable =
         response.status === 404 ||
         response.status === 429 ||
         response.status === 500 ||
         response.status === 502 ||
         response.status === 503 ||
-        response.status === 504
-      ) {
-        if (response.status === 404 && cachedWorkingGeminiModel === model) {
-          cachedWorkingGeminiModel = null;
-        }
-        continue;
-      }
-      throw new Error(lastError);
+        response.status === 504;
+      return {
+        ok: false,
+        retryable,
+        error: `failed (${response.status} on ${model})${detail}`,
+      };
     }
 
-    cachedWorkingGeminiModel = model;
     const payload = (await response.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
     const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) throw new Error("Gemini returned an empty response.");
-    return rawText;
+    if (!rawText) {
+      return { ok: false, retryable: true, error: "Gemini returned an empty response." };
+    }
+    return { ok: true, text: rawText };
+  };
+
+  let lastError = "Gemini request failed.";
+  const tried = new Set<string>();
+
+  if (cachedWorkingGeminiModel) {
+    tried.add(cachedWorkingGeminiModel);
+    const fast = await tryModel(cachedWorkingGeminiModel);
+    if (fast.ok) return fast.text;
+    lastError = fast.error;
+    if (!fast.retryable) throw new Error(lastError);
+    cachedWorkingGeminiModel = null;
+  }
+
+  const ranked = await listRankedGeminiModels(apiKey);
+  for (const model of ranked.slice(0, 5)) {
+    if (tried.has(model)) continue;
+    tried.add(model);
+    const res = await tryModel(model);
+    if (res.ok) {
+      cachedWorkingGeminiModel = model;
+      return res.text;
+    }
+    lastError = res.error;
+    if (!res.retryable) throw new Error(lastError);
   }
 
   throw new Error(lastError);
@@ -316,31 +401,35 @@ async function callGeminiJson(
 async function callOpenAiJson(
   prompt: string,
   apiKey: string,
-  temperature: number
+  temperature: number,
+  timeoutMs: number
 ): Promise<string> {
   let lastError = "ChatGPT request failed.";
 
   for (const model of PREFERRED_OPENAI_MODELS) {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey.trim()}`,
+    const response = await fetchWithTimeout(
+      "https://api.openai.com/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey.trim()}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature,
+          messages: [
+            {
+              role: "system",
+              content:
+                "Return ONLY a single valid JSON object matching the user's schema. Never wrap in markdown or prose.",
+            },
+            { role: "user", content: prompt },
+          ],
+        }),
       },
-      body: JSON.stringify({
-        model,
-        temperature,
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "system",
-            content:
-              "Return ONLY a single valid JSON object matching the user's schema. Never wrap in markdown or prose.",
-          },
-          { role: "user", content: prompt },
-        ],
-      }),
-    });
+      timeoutMs
+    );
 
     if (!response.ok) {
       let detail = "";
@@ -350,6 +439,8 @@ async function callOpenAiJson(
       } catch {}
       lastError = `failed (${response.status} on ${model})${detail}`;
       if (
+        response.status === 400 ||
+        response.status === 402 ||
         response.status === 404 ||
         response.status === 429 ||
         response.status === 500 ||
@@ -376,27 +467,32 @@ async function callOpenAiJson(
 async function callClaudeJson(
   prompt: string,
   apiKey: string,
-  temperature: number
+  temperature: number,
+  timeoutMs: number
 ): Promise<string> {
   let lastError = "Claude request failed.";
 
   for (const model of PREFERRED_CLAUDE_MODELS) {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey.trim(),
-        "anthropic-version": "2023-06-01",
+    const response = await fetchWithTimeout(
+      "https://api.anthropic.com/v1/messages",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": apiKey.trim(),
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 4096,
+          temperature,
+          system:
+            "Return ONLY a single valid JSON object matching the user's schema. Never include markdown fences or extra commentary.",
+          messages: [{ role: "user", content: prompt }],
+        }),
       },
-      body: JSON.stringify({
-        model,
-        max_tokens: 4096,
-        temperature,
-        system:
-          "Return ONLY a single valid JSON object matching the user's schema. Never include markdown fences or extra commentary.",
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
+      timeoutMs
+    );
 
     if (!response.ok) {
       let detail = "";
@@ -423,6 +519,96 @@ async function callClaudeJson(
     };
     const rawText = payload.content?.find((c) => c.type === "text")?.text;
     if (!rawText) throw new Error("Claude returned an empty response.");
+    return rawText;
+  }
+
+  throw new Error(lastError);
+}
+
+async function callOpenRouterJson(
+  prompt: string,
+  apiKey: string,
+  temperature: number,
+  timeoutMs: number
+): Promise<string> {
+  let lastError = "OpenRouter request failed.";
+  const candidates = cachedWorkingOpenRouterModel
+    ? [
+        cachedWorkingOpenRouterModel,
+        ...PREFERRED_OPENROUTER_MODELS.filter(
+          (m) => m !== cachedWorkingOpenRouterModel
+        ),
+      ]
+    : PREFERRED_OPENROUTER_MODELS;
+
+  for (const model of candidates) {
+    if (!model.endsWith(":free")) continue;
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(
+        "https://openrouter.ai/api/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey.trim()}`,
+            "HTTP-Referer": "https://afaiu.app",
+            "X-Title": "AFAIU",
+          },
+          body: JSON.stringify({
+            model,
+            temperature,
+            messages: [
+              {
+                role: "system",
+                content:
+                  "Return ONLY a single valid JSON object matching the user's schema. Never wrap in markdown or prose.",
+              },
+              { role: "user", content: prompt },
+            ],
+          }),
+        },
+        timeoutMs
+      );
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : "OpenRouter timed out";
+      if (cachedWorkingOpenRouterModel === model) {
+        cachedWorkingOpenRouterModel = null;
+      }
+      continue;
+    }
+
+    if (!response.ok) {
+      let detail = "";
+      try {
+        const errBody = (await response.json()) as { error?: { message?: string } };
+        detail = errBody.error?.message ? ` — ${errBody.error.message}` : "";
+      } catch {}
+      lastError = `failed (${response.status} on ${model})${detail}`;
+      if (
+        response.status === 400 ||
+        response.status === 402 ||
+        response.status === 404 ||
+        response.status === 429 ||
+        response.status === 500 ||
+        response.status === 502 ||
+        response.status === 503 ||
+        response.status === 504
+      ) {
+        if (cachedWorkingOpenRouterModel === model) {
+          cachedWorkingOpenRouterModel = null;
+        }
+        continue;
+      }
+      throw new Error(lastError);
+    }
+
+    cachedWorkingOpenRouterModel = model;
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const rawText = payload.choices?.[0]?.message?.content;
+    if (!rawText) throw new Error("OpenRouter returned an empty response.");
     return rawText;
   }
 
@@ -459,6 +645,21 @@ export async function testProviderConnection(
     return PREFERRED_OPENAI_MODELS[0];
   }
 
+  if (provider === "openrouter") {
+    const response = await fetch("https://openrouter.ai/api/v1/auth/key", {
+      headers: { Authorization: `Bearer ${trimmed}` },
+    });
+    if (!response.ok) {
+      let detail = "";
+      try {
+        const errBody = (await response.json()) as { error?: { message?: string } };
+        detail = errBody.error?.message ? `: ${errBody.error.message}` : "";
+      } catch {}
+      throw new Error(`OpenRouter key check failed (${response.status})${detail}`);
+    }
+    return PREFERRED_OPENROUTER_MODELS[0];
+  }
+
   const response = await fetch("https://api.anthropic.com/v1/models", {
     headers: {
       "x-api-key": trimmed,
@@ -478,7 +679,8 @@ export async function testProviderConnection(
 
 async function runJsonPromptWithFallback(
   prompt: string,
-  temperature: number
+  temperature: number,
+  timeoutMs = 18000
 ): Promise<{
   rawText: string;
   provider: AiProviderId;
@@ -493,7 +695,7 @@ async function runJsonPromptWithFallback(
 
   if (order.length === 0) {
     throw new Error(
-      "Connect at least one AI key (Gemini, ChatGPT, or Claude) in AI Settings first."
+      "Connect at least one AI key (Gemini, ChatGPT, Claude, or OpenRouter) in AI Settings first."
     );
   }
 
@@ -507,10 +709,12 @@ async function runJsonPromptWithFallback(
     try {
       const rawText =
         provider === "gemini"
-          ? await callGeminiJson(prompt, apiKey, temperature)
+          ? await callGeminiJson(prompt, apiKey, temperature, timeoutMs)
           : provider === "openai"
-            ? await callOpenAiJson(prompt, apiKey, temperature)
-            : await callClaudeJson(prompt, apiKey, temperature);
+            ? await callOpenAiJson(prompt, apiKey, temperature, timeoutMs)
+            : provider === "openrouter"
+              ? await callOpenRouterJson(prompt, apiKey, temperature, timeoutMs)
+              : await callClaudeJson(prompt, apiKey, temperature, timeoutMs);
 
       return {
         rawText,
@@ -538,7 +742,7 @@ export async function generateLessonWithAi(
 ): Promise<AiGeneratedLessonResult> {
   const prompt = `${buildLessonPromptTemplate(existingSections, mode)}\n${rawNotes.trim()}`;
   const { rawText, provider, providerLabel, usedFallback } =
-    await runJsonPromptWithFallback(prompt, mode === "exact" ? 0.1 : 0.25);
+    await runJsonPromptWithFallback(prompt, mode === "exact" ? 0.1 : 0.25, 28000);
 
   const extracted = extractJsonObject(rawText);
   const decoded: unknown = JSON.parse(extracted);
@@ -666,4 +870,83 @@ Return ONLY a compact JSON object (no markdown fences):
     providerLabel,
     usedFallback,
   };
+}
+
+export async function generateJourneyGraphWithAi(params: {
+  scopeLabel: string;
+  existingEdges?: JourneyEdge[];
+  concepts: Array<{
+    id: string;
+    title: string;
+    category: string;
+    tagline: string;
+  }>;
+}): Promise<{
+  edges: JourneyEdge[];
+  providerLabel: string;
+  usedFallback: boolean;
+}> {
+  // Map long UUIDs -> short "0", "1", "2" tokens so AI output is ~5x smaller & faster
+  const idToShort = new Map<string, string>();
+  const shortToId = new Map<string, string>();
+  params.concepts.forEach((c, idx) => {
+    const s = String(idx);
+    idToShort.set(c.id, s);
+    shortToId.set(s, c.id);
+  });
+
+  const listText = params.concepts
+    .map((c, idx) => `${idx}: ${c.title} [${c.category}] — ${c.tagline}`)
+    .join("\n");
+
+  const compactExisting = (params.existingEdges ?? [])
+    .map((e) => {
+      const f = idToShort.get(e.from);
+      const t = idToShort.get(e.to);
+      return f && t ? [f, t] : null;
+    })
+    .filter((pair): pair is [string, string] => pair !== null);
+
+  const existingSection =
+    compactExisting.length > 0
+      ? `\nExisting edges (keep stable, only wire new nodes): ${JSON.stringify(compactExisting)}\n`
+      : "";
+
+  const prompt = `Organize these "${params.scopeLabel}" concepts into a prerequisite DAG (tree, fan-in, fan-out, or parallel tracks).
+Concepts:
+${listText}
+${existingSection}
+Return ONLY compact JSON using the numeric IDs above (no cycles, max 2 parents per node):
+{"edges":[["0","1"],["1","2"]]}`;
+
+  const { rawText, providerLabel, usedFallback } =
+    await runJsonPromptWithFallback(prompt, 0);
+
+  const parsed = JSON.parse(extractJsonObject(rawText)) as {
+    edges?: Array<unknown>;
+  };
+
+  const expanded: Array<{ from?: unknown; to?: unknown; label?: unknown }> = [];
+  if (Array.isArray(parsed.edges)) {
+    for (const item of parsed.edges) {
+      if (Array.isArray(item) && item.length >= 2) {
+        expanded.push({
+          from: shortToId.get(String(item[0])) ?? String(item[0]),
+          to: shortToId.get(String(item[1])) ?? String(item[1]),
+        });
+      } else if (item && typeof item === "object") {
+        const rec = item as { from?: unknown; to?: unknown; label?: unknown };
+        expanded.push({
+          from: shortToId.get(String(rec.from)) ?? rec.from,
+          to: shortToId.get(String(rec.to)) ?? rec.to,
+          label: rec.label,
+        });
+      }
+    }
+  }
+
+  const validIds = new Set(params.concepts.map((c) => c.id));
+  const edges = sanitizeJourneyEdges(expanded, validIds);
+
+  return { edges, providerLabel, usedFallback };
 }

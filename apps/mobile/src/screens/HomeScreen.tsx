@@ -234,7 +234,7 @@ export function HomeScreen({
     >
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 48 }}
+        contentContainerStyle={{ paddingBottom: 124 }}
         keyboardShouldPersistTaps="handled"
       >
         {/* Minimal Monochrome Header with Date Pill + Toggleable Search */}

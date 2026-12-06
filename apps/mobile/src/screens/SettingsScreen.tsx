@@ -33,18 +33,32 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const [config, setConfig] = useState<AiConfigSummary>({
     primary: "gemini",
-    connected: { gemini: false, openai: false, claude: false },
+    connected: { gemini: false, openai: false, claude: false, openrouter: false },
     anyConnected: false,
   });
   const [inputs, setInputs] = useState<Record<AiProviderId, string>>({
     gemini: "",
     openai: "",
     claude: "",
+    openrouter: "",
   });
   const [busyProvider, setBusyProvider] = useState<AiProviderId | null>(null);
   const [testingProvider, setTestingProvider] = useState<AiProviderId | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<AiProviderId | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [providerNotices, setProviderNotices] = useState<
+    Partial<Record<AiProviderId, string>>
+  >({});
+
+  const setProviderNotice = (provider: AiProviderId, message: string | null) => {
+    setProviderNotices((prev) => {
+      if (message === null) {
+        const next = { ...prev };
+        delete next[provider];
+        return next;
+      }
+      return { ...prev, [provider]: message };
+    });
+  };
 
   const refreshConfig = async () => {
     const next = await getAiConfigSummary();
@@ -69,12 +83,15 @@ export function SettingsScreen({
     const val = inputs[provider].trim();
     if (!val) return;
     setBusyProvider(provider);
-    setNotice(null);
+    setProviderNotice(provider, null);
     try {
       await saveProviderKey(provider, val);
       setInputs((prev) => ({ ...prev, [provider]: "" }));
       await refreshConfig();
-      setNotice(`${getProviderLabel(provider)} key saved privately on your phone.`);
+      setProviderNotice(
+        provider,
+        `${getProviderLabel(provider)} key saved privately on your phone.`
+      );
     } finally {
       setBusyProvider(null);
     }
@@ -82,12 +99,12 @@ export function SettingsScreen({
 
   const handleRemove = async (provider: AiProviderId) => {
     setBusyProvider(provider);
-    setNotice(null);
+    setProviderNotice(provider, null);
     try {
       await clearProviderKey(provider);
       setConfirmRemove(null);
       await refreshConfig();
-      setNotice(`${getProviderLabel(provider)} key removed.`);
+      setProviderNotice(provider, `${getProviderLabel(provider)} key removed.`);
     } finally {
       setBusyProvider(null);
     }
@@ -96,24 +113,32 @@ export function SettingsScreen({
   const handleSetPrimary = async (provider: AiProviderId) => {
     await setPrimaryProvider(provider);
     await refreshConfig();
-    setNotice(
+    setProviderNotice(
+      provider,
       `${getProviderLabel(provider)} is now your primary agent. Other connected agents will auto-fallback if it fails.`
     );
   };
 
   const handleTest = async (provider: AiProviderId) => {
     setTestingProvider(provider);
-    setNotice(null);
+    setProviderNotice(provider, null);
     try {
       const key = inputs[provider].trim() || (await getProviderKey(provider));
       if (!key) {
-        setNotice(`Enter or save a ${getProviderLabel(provider)} key first.`);
+        setProviderNotice(
+          provider,
+          `Enter or save a ${getProviderLabel(provider)} key first.`
+        );
         return;
       }
       const model = await testProviderConnection(provider, key);
-      setNotice(`${getProviderLabel(provider)} connected — active model: ${model}`);
+      setProviderNotice(
+        provider,
+        `${getProviderLabel(provider)} connected — active model: ${model}`
+      );
     } catch (err) {
-      setNotice(
+      setProviderNotice(
+        provider,
         err instanceof Error ? err.message : "Could not connect with that key."
       );
     } finally {
@@ -136,21 +161,13 @@ export function SettingsScreen({
               AI Agents
             </Text>
             <Text variant="muted" className="mt-0.5">
-              Connect Gemini, ChatGPT, or Claude with automatic fallback.
+              Connect Gemini, ChatGPT, Claude, or OpenRouter with automatic fallback.
             </Text>
           </View>
           <Button variant="outline" size="sm" onPress={onRequestClose}>
             Close
           </Button>
         </View>
-
-        {notice ? (
-          <View className="rounded-xl bg-foreground p-3.5 mb-4 border border-foreground">
-            <Text className="text-xs font-medium text-background leading-5">
-              {notice}
-            </Text>
-          </View>
-        ) : null}
 
         {/* Fallback Status Summary */}
         <Card className="p-4 mb-4 border-border bg-card gap-2">
@@ -261,6 +278,14 @@ export function SettingsScreen({
                         </Text>
                       </Pressable>
                     ) : null}
+                  </View>
+                ) : null}
+
+                {providerNotices[provider.id] ? (
+                  <View className="rounded-lg bg-foreground px-3.5 py-2.5 border border-foreground">
+                    <Text className="text-xs font-medium text-background leading-5">
+                      {providerNotices[provider.id]}
+                    </Text>
                   </View>
                 ) : null}
               </Card>

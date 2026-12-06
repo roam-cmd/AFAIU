@@ -301,7 +301,7 @@ export function DateDialModal({
       }
       entering={FadeIn.duration(180)}
       style={{ flex: 1, backgroundColor: "transparent" }}
-      className="flex-1 bg-transparent justify-between pt-4 pb-6"
+      className="flex-1 bg-transparent justify-between pt-4 pb-28"
     >
         <View className="flex-row items-center justify-between px-6">
           <View>
