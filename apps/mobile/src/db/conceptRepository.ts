@@ -1,8 +1,6 @@
 import * as SQLite from "expo-sqlite";
-import seedData from "../../assets/seed/concepts.json";
 import {
   ConceptSchema,
-  ConceptSeedPackSchema,
   SectionSchema,
   extractJsonObject,
   normalizeFlexibleLessonJson,
@@ -10,6 +8,11 @@ import {
   type LessonBlock,
   type Section,
 } from "@/schemas/lesson";
+import {
+  WELCOME_SECTION_DESCRIPTION,
+  WELCOME_SECTION_NAME,
+  buildWelcomeConcept,
+} from "@/db/welcomeLesson";
 import { slugify } from "@/services/markdownParser";
 import type { JourneyEdge } from "@/services/journeyGraph";
 
@@ -169,7 +172,7 @@ export async function initDatabase(): Promise<void> {
     }
   }
 
-  await seedConceptsIdempotent();
+  await seedStarterLessonIfFreshInstall();
 }
 
 export async function ensureSection(
@@ -246,82 +249,34 @@ export async function listSections(): Promise<Section[]> {
   );
 }
 
-export async function seedConceptsIdempotent(): Promise<void> {
+async function seedStarterLessonIfFreshInstall(): Promise<void> {
   const db = await getDb();
-  const parsedSeed = ConceptSeedPackSchema.parse(seedData);
-  const activeSeedSlugs = new Set(parsedSeed.map((c) => c.slug));
-
-  const existingRows = await db.getAllAsync<{
-    slug: string;
-    is_custom_override: number;
-  }>("SELECT slug, is_custom_override FROM concepts WHERE deleted_at IS NULL");
-
-  for (const row of existingRows) {
-    if (row.is_custom_override === 0 && !activeSeedSlugs.has(row.slug)) {
-      await db.runAsync(
-        "UPDATE concepts SET deleted_at = ? WHERE slug = ? AND is_custom_override = 0",
-        [new Date().toISOString(), row.slug]
-      );
-    }
+  const countRow = await db.getFirstAsync<{ count: number }>(
+    "SELECT COUNT(*) as count FROM concepts"
+  );
+  if ((countRow?.count ?? 0) > 0) {
+    return;
   }
 
-  for (const concept of parsedSeed) {
-    const defaultDesc =
-      concept.category === "Tier 1 · Linux"
-        ? "Linux permissions, shell scripting, SSH keys, UFW firewalls, and systemd foundations."
-        : "";
-    await ensureSection(concept.category, defaultDesc);
+  const welcome = buildWelcomeConcept();
+  await ensureSection(WELCOME_SECTION_NAME, WELCOME_SECTION_DESCRIPTION);
 
-    const existing = await db.getFirstAsync<{
-      id: string;
-      source_hash: string;
-      is_custom_override: number;
-    }>(
-      "SELECT id, source_hash, is_custom_override FROM concepts WHERE slug = ?",
-      [concept.slug]
-    );
-
-    if (existing) {
-      if (existing.is_custom_override === 1) {
-        continue;
-      }
-      if (existing.source_hash === concept.sourceHash) {
-        continue;
-      }
-      await db.runAsync(
-        `UPDATE concepts
-         SET title = ?, category = ?, tagline = ?, source_hash = ?, updated_at = ?, deleted_at = NULL, blocks_json = ?
-         WHERE slug = ?`,
-        [
-          concept.title,
-          concept.category,
-          concept.tagline,
-          concept.sourceHash,
-          concept.updatedAt,
-          JSON.stringify(concept.blocks),
-          concept.slug,
-        ]
-      );
-      continue;
-    }
-
-    await db.runAsync(
-      `INSERT INTO concepts (id, slug, title, category, tagline, source_hash, is_custom_override, updated_at, deleted_at, blocks_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        concept.id,
-        concept.slug,
-        concept.title,
-        concept.category,
-        concept.tagline,
-        concept.sourceHash,
-        concept.isCustomOverride ? 1 : 0,
-        concept.updatedAt,
-        concept.deletedAt,
-        JSON.stringify(concept.blocks),
-      ]
-    );
-  }
+  await db.runAsync(
+    `INSERT OR IGNORE INTO concepts (id, slug, title, category, tagline, source_hash, is_custom_override, updated_at, deleted_at, blocks_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      welcome.id,
+      welcome.slug,
+      welcome.title,
+      welcome.category,
+      welcome.tagline,
+      welcome.sourceHash,
+      0,
+      welcome.updatedAt,
+      null,
+      JSON.stringify(welcome.blocks),
+    ]
+  );
 }
 
 function rowToConcept(row: ConceptRow): ConceptWithProgress {

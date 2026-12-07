@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "AFAIU",
-    "slug": "project-omega",
+    "slug": "afaiu",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -11,6 +11,7 @@
       "policy": "appVersion"
     },
     "updates": {
+      "url": "https://u.expo.dev/21574cd4-9736-4fde-ae6b-17859ecde5d4",
       "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0
     },
@@ -18,7 +19,7 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.projectomega.mobile",
+      "package": "com.afaiu.mobile",
       "backgroundColor": "#000000",
       "adaptiveIcon": {
         "backgroundColor": "#000000",
@@ -35,6 +36,18 @@
       "expo-sqlite",
       "expo-secure-store",
       "expo-font"
-    ]
+    ],
+    "extra": {
+      "releaseLabel": "v1.0.0",
+      "releaseNotes": [
+        "Initial AFAIU release with offline visual lessons, Feynman Mode, Quick Drills, and Cloze recall.",
+        "Interactive Journey mastery map and polar Spaced Repetition Date Dial.",
+        "Optional multi-provider AI formatting and Cloud Account multi-device sync."
+      ],
+      "eas": {
+        "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"
+      }
+    },
+    "owner": "roam-cmd"
   }
 }

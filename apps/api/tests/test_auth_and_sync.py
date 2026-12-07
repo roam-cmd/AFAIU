@@ -1,0 +1,182 @@
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
+
+from app.core.database import get_session
+from app.main import app as fastapi_app
+import app.models.entities  # noqa: F401
+
+
+@pytest.fixture(name="client")
+def client_fixture():
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    SQLModel.metadata.create_all(test_engine)
+
+    def get_test_session():
+        with Session(test_engine) as session:
+            yield session
+
+    fastapi_app.dependency_overrides[get_session] = get_test_session
+    with TestClient(fastapi_app) as test_client:
+        yield test_client
+    fastapi_app.dependency_overrides.clear()
+
+
+def test_health_check(client: TestClient):
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json()["status"] == "ok"
+
+
+def test_register_password_constraints_and_auth_flow(client: TestClient):
+    # Weak passwords rejected
+    weak_passwords = [
+        "short1!",
+        "alllowercase1!",
+        "ALLUPPERCASE1!",
+        "NoNumbersHere!",
+        "NoSpecial1234",
+    ]
+    for pwd in weak_passwords:
+        res = client.post(
+            "/auth/register",
+            json={"email": "learner@example.com", "password": pwd},
+        )
+        assert res.status_code == 422, f"Expected 422 for weak password {pwd}"
+
+    # Strong password succeeds
+    reg = client.post(
+        "/auth/register",
+        json={"email": "Learner@Example.com", "password": "StrongPass1!"},
+    )
+    assert reg.status_code == 201
+    body = reg.json()
+    assert body["user"]["email"] == "learner@example.com"
+    assert body["access_token"]
+    assert body["refresh_token"]
+
+    # Duplicate email returns 409
+    dup = client.post(
+        "/auth/register",
+        json={"email": "learner@example.com", "password": "StrongPass1!"},
+    )
+    assert dup.status_code == 409
+
+    # Login succeeds
+    login = client.post(
+        "/auth/login",
+        json={"email": "learner@example.com", "password": "StrongPass1!"},
+    )
+    assert login.status_code == 200
+    tokens = login.json()
+
+    # /auth/me requires Bearer token
+    me = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+    )
+    assert me.status_code == 200
+    assert me.json()["email"] == "learner@example.com"
+
+    # Refresh rotates tokens
+    ref = client.post(
+        "/auth/refresh",
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert ref.status_code == 200
+    assert ref.json()["access_token"]
+
+
+def test_delta_sync_last_write_wins(client: TestClient):
+    reg = client.post(
+        "/auth/register",
+        json={"email": "syncuser@example.com", "password": "SyncUser1!"},
+    )
+    token = reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Device A pushes initial section, concept, progress, and journey graph
+    device_a_payload = {
+        "sections": [
+            {
+                "id": "sec-1",
+                "name": "Cloud Computing",
+                "description": "AWS & Docker",
+                "sort_order": 0,
+                "updated_at": "2026-12-07T10:00:00Z",
+                "deleted_at": None,
+            }
+        ],
+        "concepts": [
+            {
+                "id": "con-1",
+                "slug": "docker-basics",
+                "title": "Docker Basics",
+                "category": "Cloud Computing",
+                "tagline": "Containers package apps.",
+                "source_hash": "hash1",
+                "is_custom_override": True,
+                "blocks": [
+                    {
+                        "type": "micro_cards",
+                        "heading": "Core",
+                        "cards": [{"title": "Image", "summary": "Read-only template."}],
+                    }
+                ],
+                "updated_at": "2026-12-07T10:00:00Z",
+                "deleted_at": None,
+            }
+        ],
+        "progress": [
+            {
+                "concept_id": "con-1",
+                "completed_at": "2026-12-07T10:00:00Z",
+                "next_review_at": "2026-12-11T10:00:00Z",
+                "interval_days": 4,
+                "ease_factor": 2.5,
+                "repetitions": 1,
+                "feynman_note": "Containers isolate dependencies.",
+                "updated_at": "2026-12-07T10:00:00Z",
+            }
+        ],
+        "journey_graphs": [
+            {
+                "scope": "Cloud Computing",
+                "signature": "con-1:Cloud Computing",
+                "edges": [],
+                "provider_label": "Gemini",
+                "updated_at": "2026-12-07T10:00:00Z",
+            }
+        ],
+    }
+
+    res_a = client.post("/sync", json=device_a_payload, headers=headers)
+    assert res_a.status_code == 200
+    assert res_a.json()["stats"]["concepts_merged"] == 1
+
+    # Device B pulls and updates concept title with newer timestamp
+    device_b_payload = {
+        "sections": [],
+        "concepts": [
+            {
+                **device_a_payload["concepts"][0],
+                "title": "Docker Containers 101",
+                "updated_at": "2026-12-07T11:00:00Z",
+            }
+        ],
+        "progress": [],
+        "journey_graphs": [],
+    }
+    res_b = client.post("/sync", json=device_b_payload, headers=headers)
+    assert res_b.status_code == 200
+    assert res_b.json()["concepts"][0]["title"] == "Docker Containers 101"
+
+    # Stale update from Device A must NOT overwrite Device B's newer title
+    res_stale = client.post("/sync", json=device_a_payload, headers=headers)
+    assert res_stale.status_code == 200
+    assert res_stale.json()["concepts"][0]["title"] == "Docker Containers 101"
