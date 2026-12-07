@@ -563,6 +563,14 @@ function AfaiuApp() {
       ) : mode === "settings" ? (
         <SettingsScreen
           onAiKeyChanged={setHasAiKey}
+          onLibrarySynced={async () => {
+            const [refreshedConcepts, refreshedSections] = await Promise.all([
+              listConcepts(),
+              listSections(),
+            ]);
+            setConcepts(refreshedConcepts);
+            setSections(refreshedSections);
+          }}
           onDirtyChange={setSettingsDirty}
           onRequestClose={requestCloseSettings}
         />
