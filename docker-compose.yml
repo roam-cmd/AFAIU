@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: afaiu-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-afaiu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-afaiu_local_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-afaiu}
+    ports:
+      - "5432:5432"
+    volumes:
+      - afaiu_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-afaiu} -d ${POSTGRES_DB:-afaiu}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: afaiu-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      DATABASE_URL: ${DATABASE_URL:-postgresql://afaiu:afaiu_local_dev@db:5432/afaiu}
+      JWT_SECRET: ${JWT_SECRET:-local-dev-only-jwt-secret-change-in-production-32ch}
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+
+volumes:
+  afaiu_pgdata:
