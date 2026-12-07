@@ -1,0 +1,81 @@
+from datetime import datetime, timezone
+from typing import Any
+from uuid import uuid4
+from sqlalchemy import Column, JSON
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlmodel import Field, SQLModel
+
+JSONBVariant = JSON().with_variant(JSONB(), "postgresql")
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class User(SQLModel, table=True):
+    __tablename__ = "users"
+
+    id: str = Field(default_factory=lambda: str(uuid4()), primary_key=True)
+    email: str = Field(index=True, unique=True, max_length=255)
+    password_hash: str
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+
+class SyncedSection(SQLModel, table=True):
+    __tablename__ = "synced_sections"
+
+    user_id: str = Field(foreign_key="users.id", primary_key=True)
+    id: str = Field(primary_key=True, max_length=128)
+    name: str = Field(max_length=255)
+    description: str = Field(default="")
+    sort_order: int = Field(default=0)
+    updated_at: str = Field(index=True)
+    deleted_at: str | None = Field(default=None)
+
+
+class SyncedConcept(SQLModel, table=True):
+    __tablename__ = "synced_concepts"
+
+    user_id: str = Field(foreign_key="users.id", primary_key=True)
+    id: str = Field(primary_key=True, max_length=128)
+    slug: str = Field(max_length=255)
+    title: str = Field(max_length=512)
+    category: str = Field(max_length=255)
+    tagline: str = Field(default="")
+    source_hash: str = Field(default="")
+    is_custom_override: bool = Field(default=False)
+    blocks_json: list[dict[str, Any]] = Field(
+        default_factory=list,
+        sa_column=Column(JSONBVariant, nullable=False),
+    )
+    updated_at: str = Field(index=True)
+    deleted_at: str | None = Field(default=None)
+
+
+class SyncedProgress(SQLModel, table=True):
+    __tablename__ = "synced_progress"
+
+    user_id: str = Field(foreign_key="users.id", primary_key=True)
+    concept_id: str = Field(primary_key=True, max_length=128)
+    completed_at: str | None = Field(default=None)
+    next_review_at: str | None = Field(default=None)
+    interval_days: int = Field(default=0)
+    ease_factor: float = Field(default=2.5)
+    repetitions: int = Field(default=0)
+    feynman_note: str | None = Field(default=None)
+    updated_at: str = Field(index=True)
+
+
+class SyncedJourneyGraph(SQLModel, table=True):
+    __tablename__ = "synced_journey_graphs"
+
+    user_id: str = Field(foreign_key="users.id", primary_key=True)
+    scope: str = Field(primary_key=True, max_length=255)
+    signature: str
+    edges_json: list[dict[str, Any]] = Field(
+        default_factory=list,
+        sa_column=Column(JSONBVariant, nullable=False),
+    )
+    provider_label: str = Field(default="")
+    updated_at: str = Field(index=True)

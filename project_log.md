@@ -292,3 +292,18 @@
   - **SQLite Indexes (`apps/mobile/src/db/conceptRepository.ts`):** Added indexes on `concepts(deleted_at, category)` and `lesson_progress(next_review_at)`.
   - **Settings UX & Cleanup:** Moved AI confirmation notices inline inside each provider card in `SettingsScreen.tsx`, lowered nav bar icons in `FloatingNavBar.tsx`, and removed unused `BackgroundPaths.tsx`.
 - **Verification:** `npm test` (16/16 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,676 modules bundled cleanly).
+
+## 2026-12-07 — Phase 2 Cloud Account & Multi-Device Sync (FastAPI + Neon PostgreSQL + Render + Mobile UI)
+- **What changed:**
+  - **Backend API (`apps/api/`):** Built N-tier FastAPI + SQLModel service (`app/core/`, `app/models/entities.py`, `app/schemas/`, `app/repositories/`, `app/services/`, `app/routers/`, `app/main.py`):
+    - Stateless JWT Auth (`/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/me`) with Argon2 password hashing (`pwdlib`), `slowapi` rate limiting, and strict registration password rules (8+ chars, 1 uppercase, 1 lowercase, 1 number, 1 special char).
+    - Full Delta Sync (`/sync`) merging Folders (`sections`), Lessons (`concepts` with JSONB blocks, `is_custom_override`, `deleted_at`), Progress & Spaced Repetition (`lesson_progress`), and AI Journey Graphs (`journey_graphs`) using Last-Write-Wins by `updated_at`.
+    - Ready for free **Neon PostgreSQL** + **Render** deploy (`Dockerfile`, `render.yaml`, `apps/api/.env.example`, `/health`).
+  - **Mobile Cloud Sync (`apps/mobile/`):**
+    - Added `exportSyncSnapshot()` and `applySyncSnapshot()` in `src/db/conceptRepository.ts`.
+    - Created `src/services/cloudSyncService.ts` (reads `EXPO_PUBLIC_API_URL`, stores JWTs in `expo-secure-store`, auto-refreshes expired tokens, shows `"Waking up server..."` on Render cold starts) and `src/services/passwordPolicy.ts`.
+    - Added monochrome **Cloud Account & Multi-Device Sync (Optional)** card to `src/screens/SettingsScreen.tsx` matching AFAIU's black & white Grid theme (Sign In / Register toggle, live 5-rule password checklist, display-only `Server: ...` line, `Sync Now`, `Sign Out` with inline white confirm card, and auto-sync right after Sign In).
+- **Verification:**
+  - Backend: `cd apps/api && uv run pytest -v` (3/3 passed).
+  - Mobile: `cd apps/mobile && npm test` (17/17 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,678 modules bundled cleanly).
+- **Next steps:** Deploy `apps/api` to Render with your Neon `DATABASE_URL`, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env`, and test multi-device sync on phone.
