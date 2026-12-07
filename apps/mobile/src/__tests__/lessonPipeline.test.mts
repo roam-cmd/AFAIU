@@ -20,6 +20,7 @@ import {
   buildOfflineJourneyEdges,
   sanitizeJourneyEdges,
 } from "../services/journeyGraph.ts";
+import { evaluatePasswordStrength } from "../services/passwordPolicy.ts";
 import {
   parseQuickMarkdownToConcept,
   slugify,
@@ -490,4 +491,13 @@ test("journeyGraph builds acyclic offline DAGs and sanitizes AI edges against cy
     { from: "a", to: "b", label: undefined },
     { from: "b", to: "c", label: undefined },
   ]);
+});
+
+test("evaluatePasswordStrength enforces 8+ chars, upper, lower, number, and special char", () => {
+  assert.equal(evaluatePasswordStrength("Short1!").valid, false);
+  assert.equal(evaluatePasswordStrength("alllowercase1!").valid, false);
+  assert.equal(evaluatePasswordStrength("ALLUPPERCASE1!").valid, false);
+  assert.equal(evaluatePasswordStrength("NoNumbersHere!").valid, false);
+  assert.equal(evaluatePasswordStrength("NoSpecial1234").valid, false);
+  assert.equal(evaluatePasswordStrength("StrongPass1!").valid, true);
 });

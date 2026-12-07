@@ -621,3 +621,272 @@ export async function saveCachedJourneyGraph(
     [scope, signature, JSON.stringify(edges), providerLabel, now]
   );
 }
+
+export interface SyncSectionRecord {
+  id: string;
+  name: string;
+  description: string;
+  sort_order: number;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface SyncConceptRecord {
+  id: string;
+  slug: string;
+  title: string;
+  category: string;
+  tagline: string;
+  source_hash: string;
+  is_custom_override: boolean;
+  blocks: LessonBlock[];
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface SyncProgressRecord {
+  concept_id: string;
+  completed_at: string | null;
+  next_review_at: string | null;
+  interval_days: number;
+  ease_factor: number;
+  repetitions: number;
+  feynman_note: string | null;
+  updated_at: string;
+}
+
+export interface SyncJourneyGraphRecord {
+  scope: string;
+  signature: string;
+  edges: JourneyEdge[];
+  provider_label: string;
+  updated_at: string;
+}
+
+export interface SyncSnapshotPayload {
+  sections: SyncSectionRecord[];
+  concepts: SyncConceptRecord[];
+  progress: SyncProgressRecord[];
+  journey_graphs: SyncJourneyGraphRecord[];
+}
+
+export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
+  const db = await getDb();
+
+  const sectionRows = await db.getAllAsync<SectionRow>(
+    `SELECT id, name, description, sort_order, updated_at, deleted_at FROM sections`
+  );
+  const conceptRows = await db.getAllAsync<{
+    id: string;
+    slug: string;
+    title: string;
+    category: string;
+    tagline: string;
+    source_hash: string;
+    is_custom_override: number;
+    blocks_json: string;
+    updated_at: string;
+    deleted_at: string | null;
+  }>(
+    `SELECT id, slug, title, category, tagline, source_hash, is_custom_override, blocks_json, updated_at, deleted_at FROM concepts`
+  );
+  const progressRows = await db.getAllAsync<{
+    concept_id: string;
+    completed_at: string | null;
+    next_review_at: string | null;
+    interval_days: number;
+    ease_factor: number;
+    repetitions: number;
+    feynman_note: string | null;
+    updated_at: string;
+  }>(
+    `SELECT concept_id, completed_at, next_review_at, interval_days, ease_factor, repetitions, feynman_note, updated_at FROM lesson_progress`
+  );
+  const graphRows = await db.getAllAsync<{
+    scope: string;
+    signature: string;
+    edges_json: string;
+    provider_label: string;
+    updated_at: string;
+  }>(
+    `SELECT scope, signature, edges_json, provider_label, updated_at FROM journey_graphs`
+  );
+
+  return {
+    sections: sectionRows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description ?? "",
+      sort_order: r.sort_order,
+      updated_at: r.updated_at,
+      deleted_at: r.deleted_at,
+    })),
+    concepts: conceptRows.map((r) => {
+      let blocks: LessonBlock[] = [];
+      try {
+        blocks = JSON.parse(r.blocks_json) as LessonBlock[];
+      } catch {}
+      return {
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        category: r.category,
+        tagline: r.tagline,
+        source_hash: r.source_hash,
+        is_custom_override: r.is_custom_override === 1,
+        blocks,
+        updated_at: r.updated_at,
+        deleted_at: r.deleted_at,
+      };
+    }),
+    progress: progressRows,
+    journey_graphs: graphRows.map((r) => {
+      let edges: JourneyEdge[] = [];
+      try {
+        edges = JSON.parse(r.edges_json) as JourneyEdge[];
+      } catch {}
+      return {
+        scope: r.scope,
+        signature: r.signature,
+        edges,
+        provider_label: r.provider_label,
+        updated_at: r.updated_at,
+      };
+    }),
+  };
+}
+
+function isIncomingNewer(incomingIso: string, existingIso: string): boolean {
+  const inc = Date.parse(incomingIso);
+  const ext = Date.parse(existingIso);
+  if (Number.isNaN(inc)) return false;
+  if (Number.isNaN(ext)) return true;
+  return inc >= ext;
+}
+
+export async function applySyncSnapshot(
+  snapshot: SyncSnapshotPayload
+): Promise<void> {
+  const db = await getDb();
+
+  await db.withTransactionAsync(async () => {
+    for (const sec of snapshot.sections) {
+      const existing = await db.getFirstAsync<{ updated_at: string }>(
+        `SELECT updated_at FROM sections WHERE id = ?`,
+        [sec.id]
+      );
+      if (!existing) {
+        await db.runAsync(
+          `INSERT OR REPLACE INTO sections (id, name, description, sort_order, updated_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [sec.id, sec.name, sec.description, sec.sort_order, sec.updated_at, sec.deleted_at]
+        );
+      } else if (isIncomingNewer(sec.updated_at, existing.updated_at)) {
+        await db.runAsync(
+          `UPDATE sections SET name = ?, description = ?, sort_order = ?, updated_at = ?, deleted_at = ?
+           WHERE id = ?`,
+          [sec.name, sec.description, sec.sort_order, sec.updated_at, sec.deleted_at, sec.id]
+        );
+      }
+    }
+
+    for (const c of snapshot.concepts) {
+      const existing = await db.getFirstAsync<{ updated_at: string }>(
+        `SELECT updated_at FROM concepts WHERE id = ?`,
+        [c.id]
+      );
+      const blocksStr = JSON.stringify(c.blocks);
+      if (!existing) {
+        await db.runAsync(
+          `INSERT OR REPLACE INTO concepts (
+             id, slug, title, category, tagline, source_hash,
+             is_custom_override, updated_at, deleted_at, blocks_json
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            c.id,
+            c.slug,
+            c.title,
+            c.category,
+            c.tagline,
+            c.source_hash,
+            c.is_custom_override ? 1 : 0,
+            c.updated_at,
+            c.deleted_at,
+            blocksStr,
+          ]
+        );
+      } else if (isIncomingNewer(c.updated_at, existing.updated_at)) {
+        await db.runAsync(
+          `UPDATE concepts SET
+             slug = ?, title = ?, category = ?, tagline = ?, source_hash = ?,
+             is_custom_override = ?, updated_at = ?, deleted_at = ?, blocks_json = ?
+           WHERE id = ?`,
+          [
+            c.slug,
+            c.title,
+            c.category,
+            c.tagline,
+            c.source_hash,
+            c.is_custom_override ? 1 : 0,
+            c.updated_at,
+            c.deleted_at,
+            blocksStr,
+            c.id,
+          ]
+        );
+      }
+    }
+
+    for (const p of snapshot.progress) {
+      const existing = await db.getFirstAsync<{ updated_at: string }>(
+        `SELECT updated_at FROM lesson_progress WHERE concept_id = ?`,
+        [p.concept_id]
+      );
+      if (!existing || isIncomingNewer(p.updated_at, existing.updated_at)) {
+        await db.runAsync(
+          `INSERT INTO lesson_progress (
+             concept_id, completed_at, next_review_at, interval_days,
+             ease_factor, repetitions, feynman_note, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(concept_id) DO UPDATE SET
+             completed_at = excluded.completed_at,
+             next_review_at = excluded.next_review_at,
+             interval_days = excluded.interval_days,
+             ease_factor = excluded.ease_factor,
+             repetitions = excluded.repetitions,
+             feynman_note = excluded.feynman_note,
+             updated_at = excluded.updated_at`,
+          [
+            p.concept_id,
+            p.completed_at,
+            p.next_review_at,
+            p.interval_days,
+            p.ease_factor,
+            p.repetitions,
+            p.feynman_note,
+            p.updated_at,
+          ]
+        );
+      }
+    }
+
+    for (const g of snapshot.journey_graphs) {
+      const existing = await db.getFirstAsync<{ updated_at: string }>(
+        `SELECT updated_at FROM journey_graphs WHERE scope = ?`,
+        [g.scope]
+      );
+      if (!existing || isIncomingNewer(g.updated_at, existing.updated_at)) {
+        await db.runAsync(
+          `INSERT INTO journey_graphs (scope, signature, edges_json, provider_label, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(scope) DO UPDATE SET
+             signature = excluded.signature,
+             edges_json = excluded.edges_json,
+             provider_label = excluded.provider_label,
+             updated_at = excluded.updated_at`,
+          [g.scope, g.signature, JSON.stringify(g.edges), g.provider_label, g.updated_at]
+        );
+      }
+    }
+  });
+}

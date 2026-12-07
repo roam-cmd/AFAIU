@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInRight } from "react-native-reanimated";
 import { Badge } from "@/components/ui/badge";
@@ -19,18 +19,46 @@ import {
   type AiConfigSummary,
   type AiProviderId,
 } from "@/services/aiLessonService";
+import {
+  formatLastSynced,
+  getCloudServerUrl,
+  getCloudSession,
+  loginCloudAccount,
+  registerCloudAccount,
+  signOutCloudAccount,
+  syncNow,
+  type CloudSessionState,
+} from "@/services/cloudSyncService";
+import { evaluatePasswordStrength } from "@/services/passwordPolicy";
 
 interface SettingsScreenProps {
   onAiKeyChanged: (hasKey: boolean) => void;
+  onLibrarySynced: () => Promise<void>;
   onDirtyChange: (isDirty: boolean) => void;
   onRequestClose: () => void;
 }
 
 export function SettingsScreen({
   onAiKeyChanged,
+  onLibrarySynced,
   onDirtyChange,
   onRequestClose,
 }: SettingsScreenProps) {
+  // Cloud Account & Multi-Device Sync state
+  const [cloud, setCloud] = useState<CloudSessionState>({
+    signedIn: false,
+    email: null,
+    lastSyncedAt: null,
+    serverUrl: getCloudServerUrl(),
+  });
+  const [authTab, setAuthTab] = useState<"login" | "register">("login");
+  const [emailInput, setEmailInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+
+  // AI Providers state
   const [config, setConfig] = useState<AiConfigSummary>({
     primary: "gemini",
     connected: { gemini: false, openai: false, claude: false, openrouter: false },
@@ -49,6 +77,11 @@ export function SettingsScreen({
     Partial<Record<AiProviderId, string>>
   >({});
 
+  const passwordChecks = useMemo(
+    () => evaluatePasswordStrength(passwordInput),
+    [passwordInput]
+  );
+
   const setProviderNotice = (provider: AiProviderId, message: string | null) => {
     setProviderNotices((prev) => {
       if (message === null) {
@@ -61,9 +94,13 @@ export function SettingsScreen({
   };
 
   const refreshConfig = async () => {
-    const next = await getAiConfigSummary();
-    setConfig(next);
-    onAiKeyChanged(next.anyConnected);
+    const [nextAi, nextCloud] = await Promise.all([
+      getAiConfigSummary(),
+      getCloudSession(),
+    ]);
+    setConfig(nextAi);
+    setCloud(nextCloud);
+    onAiKeyChanged(nextAi.anyConnected);
   };
 
   useEffect(() => {
@@ -74,6 +111,72 @@ export function SettingsScreen({
     const anyTyped = Object.values(inputs).some((v) => v.trim().length > 0);
     onDirtyChange(anyTyped);
   }, [inputs, onDirtyChange]);
+
+  const handleAuthSubmit = async () => {
+    const trimmedEmail = emailInput.trim();
+    if (!trimmedEmail || !passwordInput) return;
+    if (authTab === "register" && !passwordChecks.valid) {
+      setCloudNotice("Meet all password requirements before registering.");
+      return;
+    }
+
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      const nextSession =
+        authTab === "register"
+          ? await registerCloudAccount(trimmedEmail, passwordInput, setCloudNotice)
+          : await loginCloudAccount(trimmedEmail, passwordInput, setCloudNotice);
+      setCloud(nextSession);
+      setEmailInput("");
+      setPasswordInput("");
+      await onLibrarySynced();
+      setCloudNotice(
+        authTab === "register"
+          ? "Account created & library synced."
+          : "Signed in & library synced."
+      );
+    } catch (err) {
+      setCloudNotice(
+        err instanceof Error ? err.message : "Could not reach cloud sync server."
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      const result = await syncNow(setCloudNotice);
+      const nextSession = await getCloudSession();
+      setCloud(nextSession);
+      await onLibrarySynced();
+      setCloudNotice(
+        `Synced ${result.sectionsCount} folder${result.sectionsCount === 1 ? "" : "s"} & ${result.conceptsCount} lesson${result.conceptsCount === 1 ? "" : "s"}.`
+      );
+    } catch (err) {
+      setCloudNotice(
+        err instanceof Error ? err.message : "Cloud sync failed."
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleConfirmSignOut = async () => {
+    setCloudBusy(true);
+    try {
+      await signOutCloudAccount();
+      setConfirmSignOut(false);
+      const nextSession = await getCloudSession();
+      setCloud(nextSession);
+      setCloudNotice("Signed out. Your local library stays on this phone.");
+    } finally {
+      setCloudBusy(false);
+    }
+  };
 
   const updateInput = (provider: AiProviderId, value: string) => {
     setInputs((prev) => ({ ...prev, [provider]: value }));
@@ -158,15 +261,206 @@ export function SettingsScreen({
         <View className="flex-row items-center justify-between mb-5">
           <View className="flex-1 pr-3">
             <Text variant="h3" className="text-foreground">
-              AI Agents
+              Settings
             </Text>
             <Text variant="muted" className="mt-0.5">
-              Connect Gemini, ChatGPT, Claude, or OpenRouter with automatic fallback.
+              Cloud sync & on-device AI agents.
             </Text>
           </View>
           <Button variant="outline" size="sm" onPress={onRequestClose}>
             Close
           </Button>
+        </View>
+
+        {/* Cloud Account & Multi-Device Sync (Monochrome AFAIU Theme) */}
+        <View className="mb-6 gap-2.5">
+          <Text className="text-base font-bold text-foreground">
+            Cloud Account & Multi-Device Sync (Optional)
+          </Text>
+
+          <Card className="p-4 border-border bg-card gap-3.5">
+            {cloud.signedIn ? (
+              <>
+                <View className="gap-1.5">
+                  <Text className="text-base font-bold text-foreground">
+                    {`Signed in as ${cloud.email}`}
+                  </Text>
+                  <Text
+                    style={{ fontFamily: "monospace" }}
+                    className="text-xs text-muted-foreground"
+                  >
+                    {`Server: ${cloud.serverUrl}`}
+                  </Text>
+                  <Text className="text-xs text-muted-foreground">
+                    {`Last synced: ${formatLastSynced(cloud.lastSyncedAt)}`}
+                  </Text>
+                  <Text className="text-xs text-muted-foreground leading-5 mt-0.5">
+                    Your AI API keys stay strictly on this phone and are never synced.
+                  </Text>
+                </View>
+
+                {confirmSignOut ? (
+                  <InlineConfirmCard
+                    title="Sign out of Cloud Sync?"
+                    message="Your local folders and lessons remain on this phone. You can sign back in anytime."
+                    confirmLabel="Sign Out"
+                    loading={cloudBusy}
+                    onCancel={() => setConfirmSignOut(false)}
+                    onConfirm={() => void handleConfirmSignOut()}
+                  />
+                ) : (
+                  <View className="flex-row gap-2.5">
+                    <Button
+                      variant="default"
+                      className="flex-1"
+                      loading={cloudBusy}
+                      onPress={() => void handleSyncNow()}
+                    >
+                      Sync Now
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="flex-1"
+                      disabled={cloudBusy}
+                      onPress={() => setConfirmSignOut(true)}
+                    >
+                      Sign Out
+                    </Button>
+                  </View>
+                )}
+              </>
+            ) : (
+              <>
+                {/* Sign In / Register Toggle */}
+                <View className="flex-row rounded-lg border border-border bg-background p-1 gap-1">
+                  <Pressable
+                    onPress={() => {
+                      setAuthTab("login");
+                      setCloudNotice(null);
+                    }}
+                    className={`flex-1 rounded-md py-2 items-center ${
+                      authTab === "login" ? "bg-foreground" : "bg-transparent"
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-semibold ${
+                        authTab === "login" ? "text-background" : "text-muted-foreground"
+                      }`}
+                    >
+                      Sign In
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setAuthTab("register");
+                      setCloudNotice(null);
+                    }}
+                    className={`flex-1 rounded-md py-2 items-center ${
+                      authTab === "register" ? "bg-foreground" : "bg-transparent"
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-semibold ${
+                        authTab === "register" ? "text-background" : "text-muted-foreground"
+                      }`}
+                    >
+                      Register
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <Input
+                  value={emailInput}
+                  onChangeText={setEmailInput}
+                  placeholder="Email address"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+
+                <Input
+                  value={passwordInput}
+                  onChangeText={setPasswordInput}
+                  placeholder="Password"
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+
+                {authTab === "register" ? (
+                  <View className="flex-row flex-wrap gap-1.5">
+                    {[
+                      { ok: passwordChecks.hasMinLength, label: "8+ chars" },
+                      { ok: passwordChecks.hasUpper, label: "1 uppercase" },
+                      { ok: passwordChecks.hasLower, label: "1 lowercase" },
+                      { ok: passwordChecks.hasNumber, label: "1 number" },
+                      { ok: passwordChecks.hasSpecial, label: "1 special" },
+                    ].map((rule) => (
+                      <View
+                        key={rule.label}
+                        className={`rounded-full border px-2.5 py-1 ${
+                          rule.ok
+                            ? "border-foreground bg-foreground"
+                            : "border-border bg-background"
+                        }`}
+                      >
+                        <Text
+                          className={`text-[10px] font-semibold ${
+                            rule.ok ? "text-background" : "text-muted-foreground"
+                          }`}
+                        >
+                          {`${rule.ok ? "✓" : "○"} ${rule.label}`}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                <View className="gap-1">
+                  <Text
+                    style={{ fontFamily: "monospace" }}
+                    className="text-[11px] text-muted-foreground"
+                  >
+                    {`Server: ${cloud.serverUrl}`}
+                  </Text>
+                  <Text className="text-[11px] text-muted-foreground leading-4">
+                    Your AI API keys stay strictly on this phone and are never synced.
+                  </Text>
+                </View>
+
+                <Button
+                  variant="default"
+                  loading={cloudBusy}
+                  disabled={
+                    !emailInput.trim() ||
+                    !passwordInput ||
+                    (authTab === "register" && !passwordChecks.valid)
+                  }
+                  onPress={() => void handleAuthSubmit()}
+                >
+                  {authTab === "register" ? "Create Account & Sync" : "Sign In & Sync"}
+                </Button>
+              </>
+            )}
+
+            {cloudNotice ? (
+              <View className="rounded-lg bg-foreground px-3.5 py-2.5 border border-foreground">
+                <Text className="text-xs font-medium text-background leading-5">
+                  {cloudNotice}
+                </Text>
+              </View>
+            ) : null}
+          </Card>
+        </View>
+
+        {/* AI Agents Section */}
+        <View className="mb-3">
+          <Text className="text-base font-bold text-foreground">
+            AI Agents (On-Device Only)
+          </Text>
+          <Text className="text-xs text-muted-foreground mt-0.5">
+            Connect Gemini, ChatGPT, Claude, or OpenRouter with automatic fallback.
+          </Text>
         </View>
 
         {/* Fallback Status Summary */}
