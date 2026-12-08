@@ -114,6 +114,10 @@ export async function initDatabase(): Promise<void> {
       provider_label TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY NOT NULL,
+      value TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS idx_concepts_deleted_cat ON concepts(deleted_at, category);
     CREATE INDEX IF NOT EXISTS idx_progress_next_review ON lesson_progress(next_review_at);
   `);
@@ -717,6 +721,24 @@ function isIncomingNewer(incomingIso: string, existingIso: string): boolean {
   if (Number.isNaN(inc)) return false;
   if (Number.isNaN(ext)) return true;
   return inc >= ext;
+}
+
+export async function getAppMeta(key: string): Promise<string | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    `SELECT value FROM app_meta WHERE key = ?`,
+    [key]
+  );
+  return row?.value ?? null;
+}
+
+export async function setAppMeta(key: string, value: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    `INSERT INTO app_meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [key, value]
+  );
 }
 
 export async function applySyncSnapshot(

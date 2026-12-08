@@ -1,4 +1,4 @@
-import { ConceptSchema, type Concept } from "@/schemas/lesson";
+import type { Concept } from "../schemas/lesson";
 
 export const WELCOME_SECTION_NAME = "Getting Started";
 export const WELCOME_SECTION_DESCRIPTION =
@@ -6,7 +6,7 @@ export const WELCOME_SECTION_DESCRIPTION =
 
 export function buildWelcomeConcept(): Concept {
   const now = new Date().toISOString();
-  return ConceptSchema.parse({
+  return {
     id: "00000000-0000-4000-8000-000000000001",
     slug: "how-afaiu-works",
     title: "How AFAIU Works",
@@ -46,23 +46,23 @@ export function buildWelcomeConcept(): Concept {
         nodes: [
           {
             id: "paste",
-            title: "Paste Notes",
-            detail: "Start from any topic, lecture note, or AI explanation.",
+            label: "Paste Notes",
+            sublabel: "Start from any topic, lecture note, or AI explanation.",
           },
           {
             id: "visual",
-            title: "Visual Lesson",
-            detail: "Broken into short cards, diagrams, tables, and quizzes.",
+            label: "Visual Lesson",
+            sublabel: "Broken into short cards, diagrams, tables, and quizzes.",
           },
           {
             id: "feynman",
-            title: "Teach It Simply",
-            detail: "Explain it in plain words with zero peeking to expose gaps.",
+            label: "Teach It Simply",
+            sublabel: "Explain it in plain words with zero peeking to expose gaps.",
           },
           {
             id: "mastery",
-            title: "Spaced Mastery",
-            detail: "Scheduled on the Review Dial and lit up on your Journey map.",
+            label: "Spaced Mastery",
+            sublabel: "Scheduled on the Review Dial and lit up on your Journey map.",
           },
         ],
         edges: [
@@ -89,5 +89,5 @@ export function buildWelcomeConcept(): Concept {
         ],
       },
     ],
-  });
+  };
 }

@@ -17,6 +17,9 @@
   </p>
 </div>
 
+> [!WARNING]
+> **Early-Stage Disclaimer:** AFAIU is under active personal development and has **not been thoroughly tested** across all Android devices, OS versions, or edge cases yet. Expect occasional bugs or breaking changes—avoid relying on it as your sole backup for mission-critical study notes or exam material.
+
 ---
 
 ## About

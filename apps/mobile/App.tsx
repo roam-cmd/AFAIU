@@ -30,6 +30,7 @@ import { FeynmanScreen } from "@/screens/FeynmanScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { JourneyScreen } from "@/screens/JourneyScreen";
 import { LessonDetailScreen } from "@/screens/LessonDetailScreen";
+import { OnboardingTutorialScreen } from "@/screens/OnboardingTutorialScreen";
 import { PracticeScreen } from "@/screens/PracticeScreen";
 import { SectionDetailScreen } from "@/screens/SectionDetailScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
@@ -37,11 +38,13 @@ import { calculateNextReview, isReviewDue } from "@/services/feynmanEngine";
 import {
   deleteSectionAndLessons,
   ensureSection,
+  getAppMeta,
   initDatabase,
   listConcepts,
   listSections,
   renameSection,
   saveFeynmanReview,
+  setAppMeta,
   softDeleteConcept,
   toggleConceptCompleted,
   type ConceptWithProgress,
@@ -55,6 +58,7 @@ import {
 
 type ScreenMode =
   | "home"
+  | "tutorial"
   | "practice"
   | "journey"
   | "dateDial"
@@ -132,14 +136,19 @@ function AfaiuApp() {
     try {
       setError(null);
       await initDatabase();
-      const [conceptRows, sectionRows, aiConnected] = await Promise.all([
-        listConcepts(),
-        listSections(),
-        hasAnyAiKey(),
-      ]);
+      const [conceptRows, sectionRows, aiConnected, onboardingDone] =
+        await Promise.all([
+          listConcepts(),
+          listSections(),
+          hasAnyAiKey(),
+          getAppMeta("onboarding_completed"),
+        ]);
       setConcepts(conceptRows);
       setSections(sectionRows);
       setHasAiKey(aiConnected);
+      if (onboardingDone !== "1") {
+        setMode("tutorial");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load your library.");
     } finally {
@@ -272,6 +281,11 @@ function AfaiuApp() {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (pendingConfirm) {
         setPendingConfirm(null);
+        return true;
+      }
+      if (mode === "tutorial") {
+        void setAppMeta("onboarding_completed", "1");
+        setMode("home");
         return true;
       }
       if (mode === "dateDial" || mode === "journey") {
@@ -489,7 +503,14 @@ function AfaiuApp() {
         </View>
       ) : null}
 
-      {mode === "dateDial" ? (
+      {mode === "tutorial" ? (
+        <OnboardingTutorialScreen
+          onFinish={() => {
+            void setAppMeta("onboarding_completed", "1");
+            setMode("home");
+          }}
+        />
+      ) : mode === "dateDial" ? (
         <DateDialModal
           selectedDate={selectedDate}
           completionsByDate={completionsByDate}
@@ -663,6 +684,10 @@ function AfaiuApp() {
             setPendingConfirm(null);
             setSettingsReturnTo("home");
             setMode("settings");
+          }}
+          onOpenTutorial={() => {
+            setPendingConfirm(null);
+            setMode("tutorial");
           }}
           onGridTap={handleGridTap}
         />

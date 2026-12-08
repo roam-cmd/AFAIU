@@ -326,3 +326,10 @@
   - Removed auto-seeding of the 13 `Tier 1 · Linux` lessons from `apps/mobile/src/db/conceptRepository.ts`.
   - Added `apps/mobile/src/db/welcomeLesson.ts` seeding a single deletable **"Getting Started → How AFAIU Works"** walkthrough lesson (micro-cards, interactive flow diagram, and quick check) strictly on brand-new installs (`COUNT(*) === 0`, so deleting it keeps it deleted permanently).
 - **Verification:** `npm test` (17/17 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,678 modules bundled cleanly).
+
+## 2026-12-08 — In-App First-Launch Interactive Tutorial & README Early-Stage Disclaimer
+- **What changed:**
+  - Added `> [!WARNING]` Early-Stage Disclaimer and a full 11-step User Tutorial to root `README.md`.
+  - Created `apps/mobile/src/screens/OnboardingTutorialScreen.tsx` — a 7-step monochrome Grid interactive walkthrough (Welcome, Filing-Cabinet Library, Add Lessons `+`, Feynman Mode, Practice Hub, Journey Map & Review Dial, and Optional AI & Cloud Sync) with Jura headings, progress bar, step dots, Back/Next/Skip, and zero modals.
+  - Added `app_meta` key-value table (`getAppMeta` / `setAppMeta`) in `apps/mobile/src/db/conceptRepository.ts` and wired automatic first-launch presentation in `apps/mobile/App.tsx` (persisted once completed) plus an **App Tutorial** replay shortcut inside the Home `⋮` menu (`HomeScreen.tsx`).
+- **Verification:** `npm test` (18/18 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,679 modules bundled cleanly).

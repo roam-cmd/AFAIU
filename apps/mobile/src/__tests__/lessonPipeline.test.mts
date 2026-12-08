@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  ConceptSchema,
   ConceptSeedPackSchema,
   UserImportConceptSchema,
   buildLessonPromptTemplate,
@@ -21,6 +22,7 @@ import {
   sanitizeJourneyEdges,
 } from "../services/journeyGraph.ts";
 import { evaluatePasswordStrength } from "../services/passwordPolicy.ts";
+import { buildWelcomeConcept } from "../db/welcomeLesson.ts";
 import {
   parseQuickMarkdownToConcept,
   slugify,
@@ -500,4 +502,10 @@ test("evaluatePasswordStrength enforces 8+ chars, upper, lower, number, and spec
   assert.equal(evaluatePasswordStrength("NoNumbersHere!").valid, false);
   assert.equal(evaluatePasswordStrength("NoSpecial1234").valid, false);
   assert.equal(evaluatePasswordStrength("StrongPass1!").valid, true);
+});
+
+test("buildWelcomeConcept strictly conforms to ConceptSchema", () => {
+  const welcome = ConceptSchema.parse(buildWelcomeConcept());
+  assert.equal(welcome.slug, "how-afaiu-works");
+  assert.equal(welcome.blocks.length, 3);
 });

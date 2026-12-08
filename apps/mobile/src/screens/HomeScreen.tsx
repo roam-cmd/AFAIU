@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import {
+  BookOpen,
   Calendar,
   ChevronDown,
   FolderPlus,
@@ -55,6 +56,7 @@ interface HomeScreenProps {
   onOpenConcept: (slug: string) => void;
   onOpenImport: (defaultSection?: string) => void;
   onOpenSettings: () => void;
+  onOpenTutorial?: () => void;
   onGridTap?: (x: number, y: number) => void;
 }
 
@@ -93,6 +95,7 @@ export function HomeScreen({
   onOpenConcept,
   onOpenImport,
   onOpenSettings,
+  onOpenTutorial,
   onGridTap,
 }: HomeScreenProps) {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -333,9 +336,23 @@ export function HomeScreen({
               >
                 <KeyRound size={18} color="#000000" />
                 <Text className="text-sm font-semibold text-background">
-                  {hasAiKey ? "AI Agents (Connected)" : "AI Agents"}
+                  {hasAiKey ? "Settings & AI (Connected)" : "Settings & Cloud Sync"}
                 </Text>
               </Pressable>
+              {onOpenTutorial ? (
+                <Pressable
+                  onPress={() => {
+                    setTopMenuOpen(false);
+                    onOpenTutorial();
+                  }}
+                  className="flex-row items-center gap-3 rounded-lg px-3 py-3 active:bg-background/10"
+                >
+                  <BookOpen size={18} color="#000000" />
+                  <Text className="text-sm font-semibold text-background">
+                    App Tutorial
+                  </Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => setTopMenuOpen(false)}
                 className="mt-1 rounded-lg border border-background/20 py-2.5 items-center active:opacity-75"

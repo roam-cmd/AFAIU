@@ -38,11 +38,10 @@
       "expo-font"
     ],
     "extra": {
-      "releaseLabel": "v1.0.0",
+      "releaseLabel": "v1.0.2",
       "releaseNotes": [
-        "Initial AFAIU release with offline visual lessons, Feynman Mode, Quick Drills, and Cloze recall.",
-        "Interactive Journey mastery map and polar Spaced Repetition Date Dial.",
-        "Optional multi-provider AI formatting and Cloud Account multi-device sync."
+        "Added a 7-step interactive walkthrough on first launch covering every AFAIU feature.",
+        "Added an App Tutorial option in the Home menu so you can replay the guide anytime."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"
