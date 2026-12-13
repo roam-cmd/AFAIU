@@ -2,12 +2,16 @@ from datetime import datetime, timezone
 from sqlmodel import Session, select
 from app.models.entities import (
     SyncedConcept,
+    SyncedConceptLink,
+    SyncedFeynmanAttempt,
     SyncedJourneyGraph,
     SyncedProgress,
     SyncedSection,
 )
 from app.schemas.sync import (
+    SyncConceptLinkPayload,
     SyncConceptPayload,
+    SyncFeynmanAttemptPayload,
     SyncJourneyGraphPayload,
     SyncProgressPayload,
     SyncSectionPayload,
@@ -75,6 +79,7 @@ def merge_concepts(
                     category=item.category,
                     tagline=item.tagline,
                     source_hash=item.source_hash,
+                    sort_order=item.sort_order,
                     is_custom_override=item.is_custom_override,
                     blocks_json=item.blocks,
                     updated_at=item.updated_at,
@@ -88,6 +93,7 @@ def merge_concepts(
             existing.category = item.category
             existing.tagline = item.tagline
             existing.source_hash = item.source_hash
+            existing.sort_order = item.sort_order
             existing.is_custom_override = item.is_custom_override
             existing.blocks_json = item.blocks
             existing.updated_at = item.updated_at
@@ -188,6 +194,7 @@ def list_user_concepts(session: Session, user_id: str) -> list[SyncConceptPayloa
             category=r.category,
             tagline=r.tagline,
             source_hash=r.source_hash,
+            sort_order=r.sort_order,
             is_custom_override=r.is_custom_override,
             blocks=r.blocks_json,
             updated_at=r.updated_at,
@@ -229,6 +236,131 @@ def list_user_journey_graphs(
             edges=r.edges_json,
             provider_label=r.provider_label,
             updated_at=r.updated_at,
+        )
+        for r in rows
+    ]
+
+
+def merge_feynman_attempts(
+    session: Session, user_id: str, incoming: list[SyncFeynmanAttemptPayload]
+) -> int:
+    merged = 0
+    for item in incoming:
+        existing = session.get(SyncedFeynmanAttempt, (user_id, item.id))
+        if existing is None:
+            session.add(
+                SyncedFeynmanAttempt(
+                    user_id=user_id,
+                    id=item.id,
+                    concept_id=item.concept_id,
+                    explanation=item.explanation,
+                    self_rating=item.self_rating,
+                    ai_clarity_score=item.ai_clarity_score,
+                    offline_coverage_score=item.offline_coverage_score,
+                    ai_provider=item.ai_provider,
+                    what_clicked=item.what_clicked,
+                    missing_gap=item.missing_gap,
+                    gap_closed=item.gap_closed,
+                    is_custom_override=item.is_custom_override,
+                    created_at=item.created_at,
+                    updated_at=item.updated_at,
+                    deleted_at=item.deleted_at,
+                )
+            )
+            merged += 1
+        elif _is_newer_or_equal(item.updated_at, existing.updated_at):
+            existing.concept_id = item.concept_id
+            existing.explanation = item.explanation
+            existing.self_rating = item.self_rating
+            existing.ai_clarity_score = item.ai_clarity_score
+            existing.offline_coverage_score = item.offline_coverage_score
+            existing.ai_provider = item.ai_provider
+            existing.what_clicked = item.what_clicked
+            existing.missing_gap = item.missing_gap
+            existing.gap_closed = item.gap_closed
+            existing.is_custom_override = item.is_custom_override
+            existing.created_at = item.created_at
+            existing.updated_at = item.updated_at
+            existing.deleted_at = item.deleted_at
+            session.add(existing)
+            merged += 1
+    return merged
+
+
+def merge_concept_links(
+    session: Session, user_id: str, incoming: list[SyncConceptLinkPayload]
+) -> int:
+    merged = 0
+    for item in incoming:
+        existing = session.get(SyncedConceptLink, (user_id, item.id))
+        if existing is None:
+            session.add(
+                SyncedConceptLink(
+                    user_id=user_id,
+                    id=item.id,
+                    source_id=item.source_id,
+                    target_id=item.target_id,
+                    relation=item.relation,
+                    is_custom_override=item.is_custom_override,
+                    updated_at=item.updated_at,
+                    deleted_at=item.deleted_at,
+                )
+            )
+            merged += 1
+        elif _is_newer_or_equal(item.updated_at, existing.updated_at):
+            existing.source_id = item.source_id
+            existing.target_id = item.target_id
+            existing.relation = item.relation
+            existing.is_custom_override = item.is_custom_override
+            existing.updated_at = item.updated_at
+            existing.deleted_at = item.deleted_at
+            session.add(existing)
+            merged += 1
+    return merged
+
+
+def list_user_feynman_attempts(
+    session: Session, user_id: str
+) -> list[SyncFeynmanAttemptPayload]:
+    rows = session.exec(
+        select(SyncedFeynmanAttempt).where(SyncedFeynmanAttempt.user_id == user_id)
+    ).all()
+    return [
+        SyncFeynmanAttemptPayload(
+            id=r.id,
+            concept_id=r.concept_id,
+            explanation=r.explanation,
+            self_rating=r.self_rating,
+            ai_clarity_score=r.ai_clarity_score,
+            offline_coverage_score=r.offline_coverage_score,
+            ai_provider=r.ai_provider,
+            what_clicked=r.what_clicked,
+            missing_gap=r.missing_gap,
+            gap_closed=r.gap_closed,
+            is_custom_override=r.is_custom_override,
+            created_at=r.created_at,
+            updated_at=r.updated_at,
+            deleted_at=r.deleted_at,
+        )
+        for r in rows
+    ]
+
+
+def list_user_concept_links(
+    session: Session, user_id: str
+) -> list[SyncConceptLinkPayload]:
+    rows = session.exec(
+        select(SyncedConceptLink).where(SyncedConceptLink.user_id == user_id)
+    ).all()
+    return [
+        SyncConceptLinkPayload(
+            id=r.id,
+            source_id=r.source_id,
+            target_id=r.target_id,
+            relation=r.relation,
+            is_custom_override=r.is_custom_override,
+            updated_at=r.updated_at,
+            deleted_at=r.deleted_at,
         )
         for r in rows
     ]

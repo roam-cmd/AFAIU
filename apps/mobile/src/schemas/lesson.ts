@@ -157,10 +157,42 @@ export const ConceptSchema = z.object({
   category: z.string().min(1),
   tagline: z.string().min(1),
   sourceHash: z.string().min(1),
+  sortOrder: z.number().int().default(0),
   isCustomOverride: z.boolean().default(false),
   updatedAt: z.string().min(1),
   deletedAt: z.string().nullable().default(null),
   blocks: z.array(LessonBlockSchema).min(1),
+});
+
+export const FeynmanSelfRatingSchema = z.enum(["forgot", "shaky", "nailed"]);
+
+export const FeynmanAttemptSchema = z.object({
+  id: z.string().min(1),
+  conceptId: z.string().min(1),
+  explanation: z.string(),
+  selfRating: FeynmanSelfRatingSchema,
+  aiClarityScore: z.number().int().min(1).max(5).nullable().default(null),
+  offlineCoverageScore: z.number().int().min(1).max(5).default(3),
+  aiProvider: z.string().default(""),
+  whatClicked: z.string().default(""),
+  missingGap: z.string().default(""),
+  gapClosed: z.boolean().default(false),
+  isCustomOverride: z.boolean().default(true),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+  deletedAt: z.string().nullable().default(null),
+});
+
+export const ConceptLinkRelationSchema = z.enum(["prerequisite", "related"]);
+
+export const ConceptLinkSchema = z.object({
+  id: z.string().min(1),
+  sourceId: z.string().min(1),
+  targetId: z.string().min(1),
+  relation: ConceptLinkRelationSchema.default("prerequisite"),
+  isCustomOverride: z.boolean().default(true),
+  updatedAt: z.string().min(1),
+  deletedAt: z.string().nullable().default(null),
 });
 
 export const ConceptSeedPackSchema = z.array(ConceptSchema).min(1);
@@ -183,6 +215,10 @@ export type FlashcardItem = z.infer<typeof FlashcardItemSchema>;
 export type LessonBlock = z.infer<typeof LessonBlockSchema>;
 export type Concept = z.infer<typeof ConceptSchema>;
 export type UserImportConcept = z.infer<typeof UserImportConceptSchema>;
+export type FeynmanSelfRating = z.infer<typeof FeynmanSelfRatingSchema>;
+export type FeynmanAttempt = z.infer<typeof FeynmanAttemptSchema>;
+export type ConceptLinkRelation = z.infer<typeof ConceptLinkRelationSchema>;
+export type ConceptLink = z.infer<typeof ConceptLinkSchema>;
 
 export function extractJsonObject(raw: string): string {
   const trimmed = raw.trim();

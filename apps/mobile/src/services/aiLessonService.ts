@@ -950,3 +950,40 @@ Return ONLY compact JSON using the numeric IDs above (no cycles, max 2 parents p
 
   return { edges, providerLabel, usedFallback };
 }
+
+export async function refineLessonWithAi(params: {
+  currentLesson: {
+    title: string;
+    category: string;
+    tagline: string;
+    blocks: unknown[];
+  };
+  instruction: string;
+  existingSections: string[];
+}): Promise<{
+  concept: UserImportConcept;
+  providerLabel: string;
+  usedFallback: boolean;
+}> {
+  const schemaGuide = buildLessonPromptTemplate(params.existingSections, "enhance");
+  const prompt = `${schemaGuide}
+
+You are editing an EXISTING lesson based on the user's instruction.
+Preserve accurate facts and existing blocks unless the user asks to change, add, or remove them.
+ remember: flow_diagram nodes MUST use {"id","label","sublabel"} (never title/detail).
+
+CURRENT LESSON JSON:
+${JSON.stringify(params.currentLesson)}
+
+USER EDIT INSTRUCTION:
+${params.instruction.trim()}
+
+Return ONLY the updated single JSON object matching the exact schema (no markdown prose):`;
+
+  const { rawText, providerLabel, usedFallback } =
+    await runJsonPromptWithFallback(prompt, 0.25);
+
+  const decoded: unknown = JSON.parse(extractJsonObject(rawText));
+  const concept = normalizeFlexibleLessonJson(decoded);
+  return { concept, providerLabel, usedFallback };
+}

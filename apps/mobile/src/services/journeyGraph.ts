@@ -4,6 +4,7 @@ export interface JourneyEdge {
   from: string;
   to: string;
   label?: string;
+  pinned?: boolean;
 }
 
 const STOPWORDS = new Set([
@@ -199,7 +200,12 @@ export function buildOfflineJourneyEdges(
  * Strips invalid IDs, self-loops, and cycles from AI-generated edges.
  */
 export function sanitizeJourneyEdges(
-  rawEdges: Array<{ from?: unknown; to?: unknown; label?: unknown }>,
+  rawEdges: Array<{
+    from?: unknown;
+    to?: unknown;
+    label?: unknown;
+    pinned?: boolean;
+  }>,
   validIds: Set<string>
 ): JourneyEdge[] {
   const adj = new Map<string, Set<string>>();
@@ -240,8 +246,44 @@ export function sanitizeJourneyEdges(
         typeof raw.label === "string" && raw.label.trim()
           ? raw.label.trim()
           : undefined,
+      ...(raw.pinned ? { pinned: true } : {}),
     });
   }
 
   return result;
+}
+
+/**
+ * Merges user-created manual links first (locked priority) with offline/AI edges,
+ * guaranteeing an acyclic DAG where manual connections are always preserved.
+ */
+export function mergePinnedAndAutoJourneyEdges(
+  manualLinks: Array<{
+    sourceId: string;
+    targetId: string;
+    relation: "prerequisite" | "related";
+  }>,
+  autoEdges: JourneyEdge[],
+  validIds: Set<string>
+): JourneyEdge[] {
+  const combined: Array<{
+    from: string;
+    to: string;
+    label?: string;
+    pinned?: boolean;
+  }> = [
+    ...manualLinks.map((lnk) => ({
+      from: lnk.sourceId,
+      to: lnk.targetId,
+      label: lnk.relation === "related" ? "Related" : "Linked",
+      pinned: true,
+    })),
+    ...autoEdges.map((e) => ({
+      from: e.from,
+      to: e.to,
+      label: e.label,
+      pinned: Boolean(e.pinned),
+    })),
+  ];
+  return sanitizeJourneyEdges(combined, validIds);
 }

@@ -4,8 +4,10 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  ConceptLinkSchema,
   ConceptSchema,
   ConceptSeedPackSchema,
+  FeynmanAttemptSchema,
   UserImportConceptSchema,
   buildLessonPromptTemplate,
   extractJsonObject,
@@ -19,6 +21,7 @@ import {
 } from "../services/practiceEngine.ts";
 import {
   buildOfflineJourneyEdges,
+  mergePinnedAndAutoJourneyEdges,
   sanitizeJourneyEdges,
 } from "../services/journeyGraph.ts";
 import { evaluatePasswordStrength } from "../services/passwordPolicy.ts";
@@ -508,4 +511,47 @@ test("buildWelcomeConcept strictly conforms to ConceptSchema", () => {
   const welcome = ConceptSchema.parse(buildWelcomeConcept());
   assert.equal(welcome.slug, "how-afaiu-works");
   assert.equal(welcome.blocks.length, 3);
+});
+
+test("FeynmanAttemptSchema, ConceptLinkSchema, and mergePinnedAndAutoJourneyEdges preserve locked manual connections", () => {
+  const attempt = FeynmanAttemptSchema.parse({
+    id: "att-1",
+    conceptId: "c-1",
+    explanation: "SQLite runs embedded inside the mobile app process.",
+    selfRating: "nailed",
+    aiClarityScore: 5,
+    offlineCoverageScore: 4,
+    aiProvider: "Gemini",
+    whatClicked: "Embedded file DB distinction.",
+    missingGap: "",
+    gapClosed: true,
+    createdAt: "2026-12-13T10:00:00Z",
+    updatedAt: "2026-12-13T10:00:00Z",
+  });
+  assert.equal(attempt.aiClarityScore, 5);
+  assert.equal(attempt.isCustomOverride, true);
+
+  const link = ConceptLinkSchema.parse({
+    id: "lnk-1",
+    sourceId: "c-2",
+    targetId: "c-1",
+    relation: "prerequisite",
+    updatedAt: "2026-12-13T10:00:00Z",
+  });
+  assert.equal(link.relation, "prerequisite");
+
+  // Manual link c-2 -> c-1 must win and block conflicting auto edge c-1 -> c-2
+  const validIds = new Set(["c-1", "c-2", "c-3"]);
+  const merged = mergePinnedAndAutoJourneyEdges(
+    [{ sourceId: "c-2", targetId: "c-1", relation: "prerequisite" }],
+    [
+      { from: "c-1", to: "c-2" }, // would cycle against manual c-2 -> c-1 -> dropped!
+      { from: "c-1", to: "c-3" },
+    ],
+    validIds
+  );
+  assert.deepEqual(merged, [
+    { from: "c-2", to: "c-1", label: "Linked", pinned: true },
+    { from: "c-1", to: "c-3", label: undefined },
+  ]);
 });

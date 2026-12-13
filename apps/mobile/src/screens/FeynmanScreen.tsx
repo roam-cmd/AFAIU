@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -7,13 +7,20 @@ import {
   View,
 } from "react-native";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
+import { ChevronDown, ChevronUp, Sparkles } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { BuildingBlocksFlowCanvas } from "@/components/visuals/BuildingBlocksFlowCanvas";
-import type { ConceptWithProgress } from "@/db/conceptRepository";
+import { FeynmanHistoryFlow } from "@/components/visuals/FeynmanHistoryFlow";
+import {
+  listFeynmanAttempts,
+  type ConceptWithProgress,
+  type FeynmanAttemptInput,
+} from "@/db/conceptRepository";
+import type { FeynmanAttempt } from "@/schemas/lesson";
 import {
   evaluateFeynmanFollowUpWithAi,
   spotFeynmanGapsWithAi,
@@ -33,6 +40,7 @@ interface FeynmanScreenProps {
   hasAiKey: boolean;
   queuePosition?: { current: number; total: number } | null;
   onDirtyChange: (isDirty: boolean) => void;
+  onOpenSettings: () => void;
   onCompleteReview: (payload: {
     conceptId: string;
     nextReviewAt: string;
@@ -41,17 +49,27 @@ interface FeynmanScreenProps {
     repetitions: number;
     feynmanNote: string;
     markCompleted: boolean;
+    attempt?: FeynmanAttemptInput;
   }) => Promise<void>;
   onRequestClose: () => void;
 }
 
 const MAX_FOLLOW_UP_ROUNDS = 2;
 
+function computeOfflineCoverageScore(report: OfflineFeynmanReport | null): number {
+  if (!report) return 3;
+  const total = report.covered.length + report.missed.length;
+  if (total === 0) return 4;
+  const ratio = report.covered.length / total;
+  return Math.min(5, Math.max(1, Math.round(1 + ratio * 4)));
+}
+
 export function FeynmanScreen({
   concept,
   hasAiKey,
   queuePosition,
   onDirtyChange,
+  onOpenSettings,
   onCompleteReview,
   onRequestClose,
 }: FeynmanScreenProps) {
@@ -79,7 +97,22 @@ export function FeynmanScreen({
   const [aiError, setAiError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savingRating, setSavingRating] = useState(false);
+  const [pastAttempts, setPastAttempts] = useState<FeynmanAttempt[]>([]);
+  const [showPastHistory, setShowPastHistory] = useState(false);
+  const prevHasAiKeyRef = useRef(hasAiKey);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listFeynmanAttempts(concept.id).then((rows) => {
+      if (!cancelled) {
+        setPastAttempts(rows);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [concept.id]);
 
   const toggleBlock = (id: string) => {
     setWarmUpChecked(false);
@@ -100,6 +133,41 @@ export function FeynmanScreen({
     onDirtyChange(text.trim().length > 0);
   };
 
+  const runAiGapCheck = useCallback(
+    async (mentalModelOverride?: string) => {
+      if (!explanation.trim()) return;
+      setLoadingAi(true);
+      setAiError(null);
+      try {
+        const feedback = await spotFeynmanGapsWithAi({
+          conceptTitle: concept.title,
+          referenceSummary:
+            mentalModelOverride ?? offlineReport?.mentalModel ?? concept.tagline,
+          userExplanation: explanation.trim(),
+        });
+        setAiFeedback(feedback);
+        setFollowUpRounds(0);
+        setFollowUpReply("");
+      } catch (err) {
+        setAiError(
+          err instanceof Error ? err.message : "Could not run AI gap check."
+        );
+      } finally {
+        setLoadingAi(false);
+      }
+    },
+    [concept.title, concept.tagline, explanation, offlineReport?.mentalModel]
+  );
+
+  // If the user just connected an AI key from Settings and returned to Step 3, auto-run AI check!
+  useEffect(() => {
+    const justConnected = !prevHasAiKeyRef.current && hasAiKey;
+    prevHasAiKeyRef.current = hasAiKey;
+    if (justConnected && step === "check" && !aiFeedback && !loadingAi) {
+      void runAiGapCheck();
+    }
+  }, [hasAiKey, step, aiFeedback, loadingAi, runAiGapCheck]);
+
   const handleRunOfflineCheck = () => {
     const report = evaluateOfflineFeynman(concept, explanation);
     setOfflineReport(report);
@@ -108,24 +176,8 @@ export function FeynmanScreen({
     setFollowUpRounds(0);
     setAiError(null);
     setStep("check");
-  };
-
-  const handleRunAiGapCheck = async () => {
-    setLoadingAi(true);
-    setAiError(null);
-    try {
-      const feedback = await spotFeynmanGapsWithAi({
-        conceptTitle: concept.title,
-        referenceSummary: offlineReport?.mentalModel ?? concept.tagline,
-        userExplanation: explanation.trim(),
-      });
-      setAiFeedback(feedback);
-      setFollowUpRounds(0);
-      setFollowUpReply("");
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : "Could not run AI gap check.");
-    } finally {
-      setLoadingAi(false);
+    if (hasAiKey) {
+      void runAiGapCheck(report.mentalModel);
     }
   };
 
@@ -164,6 +216,7 @@ export function FeynmanScreen({
         },
         rating
       );
+      const offlineCoverageScore = computeOfflineCoverageScore(offlineReport);
       onDirtyChange(false);
       await onCompleteReview({
         conceptId: concept.id,
@@ -172,7 +225,17 @@ export function FeynmanScreen({
         easeFactor: scheduled.easeFactor,
         repetitions: scheduled.repetitions,
         feynmanNote: explanation.trim(),
-        markCompleted: rating === "nailed",
+        markCompleted: true,
+        attempt: {
+          explanation: explanation.trim(),
+          selfRating: rating,
+          aiClarityScore: aiFeedback?.clarityScore ?? null,
+          offlineCoverageScore,
+          aiProvider: aiFeedback?.providerLabel ?? "",
+          whatClicked: aiFeedback?.whatClicked ?? "",
+          missingGap: aiFeedback?.missingGap ?? "",
+          gapClosed: aiFeedback?.gapClosed ?? false,
+        },
       });
     } catch (err) {
       setSaveError(
@@ -622,121 +685,183 @@ export function FeynmanScreen({
                   </Button>
                 </Card>
 
-                {/* Optional AI Gap Spotter + Interactive Close-the-Gap Reply */}
-                {hasAiKey ? (
-                  <Card className="p-4 border-border bg-card gap-3">
-                    <View className="flex-row items-center justify-between gap-2">
+                {/* Always-Visible AI Gap Spotter + Interactive Close-the-Gap Reply */}
+                <Card className="p-4 border-border bg-card gap-3">
+                  <View className="flex-row flex-wrap items-center justify-between gap-2">
+                    <View className="flex-row items-center gap-1.5">
+                      <Sparkles size={13} color="#FFFFFF" />
                       <Text className="text-xs uppercase tracking-widest text-muted-foreground">
                         {aiFeedback?.providerLabel
                           ? `AI Gap Spotter · ${aiFeedback.providerLabel}${aiFeedback.usedFallback ? " (fallback)" : ""}`
                           : "AI Gap Spotter"}
                       </Text>
-                      {aiFeedback ? (
-                        <Badge variant="default">
-                          {aiFeedback.gapClosed
-                            ? `✓ Gap Closed (${aiFeedback.clarityScore}/5)`
-                            : `Clarity ${aiFeedback.clarityScore}/5`}
-                        </Badge>
-                      ) : null}
                     </View>
-
-                    {aiError ? (
-                      <Text className="text-xs text-foreground">{aiError}</Text>
-                    ) : null}
-
                     {aiFeedback ? (
-                      <View className="gap-2.5">
-                        <View className="rounded-md border border-border bg-background p-3">
-                          <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                            What Clicked
-                          </Text>
-                          <Text className="text-sm text-foreground mt-1 leading-5">
-                            {aiFeedback.whatClicked}
-                          </Text>
-                        </View>
-                        <View className="rounded-md border border-border bg-background p-3">
-                          <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                            Gap to Close
-                          </Text>
-                          <Text className="text-sm text-foreground mt-1 leading-5">
-                            {aiFeedback.missingGap}
-                          </Text>
-                        </View>
+                      <Badge variant="default">
+                        {aiFeedback.gapClosed
+                          ? `✓ Gap Closed (${aiFeedback.clarityScore}/5)`
+                          : `Clarity ${aiFeedback.clarityScore}/5`}
+                      </Badge>
+                    ) : !hasAiKey ? (
+                      <Badge variant="outline">
+                        {`Offline ${computeOfflineCoverageScore(offlineReport)}/5`}
+                      </Badge>
+                    ) : null}
+                  </View>
 
-                        {aiFeedback.miniExplanation ? (
-                          <View className="rounded-md border border-foreground bg-background p-3.5 gap-2.5">
-                            <View>
-                              <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                                Quick Explanation
-                              </Text>
-                              <Text className="text-sm text-foreground mt-1 leading-5">
-                                {aiFeedback.miniExplanation}
-                              </Text>
-                            </View>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onPress={() => {
-                                setAiFeedback(null);
-                                setFollowUpReply("");
-                                setStep("teach");
-                              }}
-                            >
-                              Try Explaining It Now
-                            </Button>
-                          </View>
-                        ) : null}
-
-                        {!aiFeedback.gapClosed &&
-                        aiFeedback.followUpQuestion &&
-                        followUpRounds < MAX_FOLLOW_UP_ROUNDS ? (
-                          <View className="rounded-md border border-foreground bg-background p-3.5 gap-3">
-                            <View>
-                              <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                                {`Beginner Follow-Up (${followUpRounds + 1}/${MAX_FOLLOW_UP_ROUNDS})`}
-                              </Text>
-                              <Text className="text-sm font-semibold text-foreground mt-1 leading-5">
-                                {aiFeedback.followUpQuestion}
-                              </Text>
-                            </View>
-
-                            <Input
-                              multiline
-                              numberOfLines={3}
-                              value={followUpReply}
-                              onChangeText={setFollowUpReply}
-                              onFocus={() => {
-                                setTimeout(() => {
-                                  scrollRef.current?.scrollToEnd({ animated: true });
-                                }, 180);
-                              }}
-                              placeholder="Type your quick 1–2 sentence answer..."
-                              textAlignVertical="top"
-                              className="min-h-20 py-2.5"
-                            />
-
-                            <Button
-                              variant="default"
-                              size="sm"
-                              loading={loadingAi}
-                              disabled={followUpReply.trim().length < 4}
-                              onPress={() => void handleSubmitFollowUp()}
-                            >
-                              Answer & Re-Check Clarity
-                            </Button>
-                          </View>
-                        ) : null}
-                      </View>
-                    ) : (
+                  {!hasAiKey ? (
+                    <View className="gap-2.5">
+                      <Text className="text-xs text-muted-foreground leading-5">
+                        No AI key connected yet. Add a Gemini, OpenAI, Claude, or free OpenRouter (:free) key to get automatic 1–5 AI clarity ratings and gap-closing follow-up questions.
+                      </Text>
                       <Button
                         variant="outline"
                         size="sm"
-                        loading={loadingAi}
-                        onPress={() => void handleRunAiGapCheck()}
+                        onPress={onOpenSettings}
                       >
-                        Run Deep AI Gap Check
+                        Add AI Key (Keeps Your Draft)
                       </Button>
-                    )}
+                    </View>
+                  ) : (
+                    <>
+                      {aiError ? (
+                        <View className="rounded-md border border-foreground bg-background p-2.5">
+                          <Text className="text-xs text-foreground leading-5">
+                            {aiError}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {loadingAi && !aiFeedback ? (
+                        <View className="rounded-md border border-border bg-background p-3 gap-2">
+                          <Text className="text-xs text-muted-foreground leading-5">
+                            Scoring clarity (1–5) and checking your explanation for gaps...
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {aiFeedback ? (
+                        <View className="gap-2.5">
+                          <View className="rounded-md border border-border bg-background p-3">
+                            <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                              What Clicked
+                            </Text>
+                            <Text className="text-sm text-foreground mt-1 leading-5">
+                              {aiFeedback.whatClicked}
+                            </Text>
+                          </View>
+                          <View className="rounded-md border border-border bg-background p-3">
+                            <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                              Gap to Close
+                            </Text>
+                            <Text className="text-sm text-foreground mt-1 leading-5">
+                              {aiFeedback.missingGap}
+                            </Text>
+                          </View>
+
+                          {aiFeedback.miniExplanation ? (
+                            <View className="rounded-md border border-foreground bg-background p-3.5 gap-2.5">
+                              <View>
+                                <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                                  Quick Explanation
+                                </Text>
+                                <Text className="text-sm text-foreground mt-1 leading-5">
+                                  {aiFeedback.miniExplanation}
+                                </Text>
+                              </View>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onPress={() => {
+                                  setAiFeedback(null);
+                                  setFollowUpReply("");
+                                  setStep("teach");
+                                }}
+                              >
+                                Try Explaining It Now
+                              </Button>
+                            </View>
+                          ) : null}
+
+                          {!aiFeedback.gapClosed &&
+                          aiFeedback.followUpQuestion &&
+                          followUpRounds < MAX_FOLLOW_UP_ROUNDS ? (
+                            <View className="rounded-md border border-foreground bg-background p-3.5 gap-3">
+                              <View>
+                                <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                                  {`Beginner Follow-Up (${followUpRounds + 1}/${MAX_FOLLOW_UP_ROUNDS})`}
+                                </Text>
+                                <Text className="text-sm font-semibold text-foreground mt-1 leading-5">
+                                  {aiFeedback.followUpQuestion}
+                                </Text>
+                              </View>
+
+                              <Input
+                                multiline
+                                numberOfLines={3}
+                                value={followUpReply}
+                                onChangeText={setFollowUpReply}
+                                onFocus={() => {
+                                  setTimeout(() => {
+                                    scrollRef.current?.scrollToEnd({ animated: true });
+                                  }, 180);
+                                }}
+                                placeholder="Type your quick 1–2 sentence answer..."
+                                textAlignVertical="top"
+                                className="min-h-20 py-2.5"
+                              />
+
+                              <Button
+                                variant="default"
+                                size="sm"
+                                loading={loadingAi}
+                                disabled={followUpReply.trim().length < 4}
+                                onPress={() => void handleSubmitFollowUp()}
+                              >
+                                Answer & Re-Check Clarity
+                              </Button>
+                            </View>
+                          ) : null}
+                        </View>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          loading={loadingAi}
+                          onPress={() => void runAiGapCheck()}
+                        >
+                          {aiError ? "Retry AI Gap Check" : "Run Deep AI Gap Check"}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </Card>
+
+                {/* Collapsible Past Explanations History + React Flow Progression (Step 3 only — zero peeking!) */}
+                {pastAttempts.length > 0 ? (
+                  <Card className="p-4 border-border bg-card gap-3">
+                    <Pressable
+                      onPress={() => setShowPastHistory((prev) => !prev)}
+                      className="flex-row items-center justify-between"
+                    >
+                      <View className="flex-1 pr-2">
+                        <Text className="text-xs uppercase tracking-widest text-muted-foreground">
+                          {`Past Explanations (${pastAttempts.length})`}
+                        </Text>
+                        <Text className="text-xs text-foreground mt-0.5">
+                          Compare today&apos;s explanation with your React Flow history
+                        </Text>
+                      </View>
+                      {showPastHistory ? (
+                        <ChevronUp size={16} color="#FFFFFF" />
+                      ) : (
+                        <ChevronDown size={16} color="#A1A1AA" />
+                      )}
+                    </Pressable>
+
+                    {showPastHistory ? (
+                      <FeynmanHistoryFlow attempts={pastAttempts} />
+                    ) : null}
                   </Card>
                 ) : null}
 

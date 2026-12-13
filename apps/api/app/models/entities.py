@@ -44,6 +44,7 @@ class SyncedConcept(SQLModel, table=True):
     category: str = Field(max_length=255)
     tagline: str = Field(default="")
     source_hash: str = Field(default="")
+    sort_order: int = Field(default=0)
     is_custom_override: bool = Field(default=False)
     blocks_json: list[dict[str, Any]] = Field(
         default_factory=list,
@@ -79,3 +80,36 @@ class SyncedJourneyGraph(SQLModel, table=True):
     )
     provider_label: str = Field(default="")
     updated_at: str = Field(index=True)
+
+
+class SyncedFeynmanAttempt(SQLModel, table=True):
+    __tablename__ = "synced_feynman_attempts"
+
+    user_id: str = Field(foreign_key="users.id", primary_key=True)
+    id: str = Field(primary_key=True, max_length=128)
+    concept_id: str = Field(index=True, max_length=128)
+    explanation: str = Field(default="")
+    self_rating: str = Field(default="shaky", max_length=32)
+    ai_clarity_score: int | None = Field(default=None)
+    offline_coverage_score: int = Field(default=3)
+    ai_provider: str = Field(default="", max_length=128)
+    what_clicked: str = Field(default="")
+    missing_gap: str = Field(default="")
+    gap_closed: bool = Field(default=False)
+    is_custom_override: bool = Field(default=True)
+    created_at: str = Field(index=True)
+    updated_at: str = Field(index=True)
+    deleted_at: str | None = Field(default=None)
+
+
+class SyncedConceptLink(SQLModel, table=True):
+    __tablename__ = "synced_concept_links"
+
+    user_id: str = Field(foreign_key="users.id", primary_key=True)
+    id: str = Field(primary_key=True, max_length=128)
+    source_id: str = Field(index=True, max_length=128)
+    target_id: str = Field(index=True, max_length=128)
+    relation: str = Field(default="prerequisite", max_length=32)
+    is_custom_override: bool = Field(default=True)
+    updated_at: str = Field(index=True)
+    deleted_at: str | None = Field(default=None)

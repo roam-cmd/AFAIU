@@ -1,10 +1,16 @@
 import * as SQLite from "expo-sqlite";
 import {
+  ConceptLinkSchema,
   ConceptSchema,
+  FeynmanAttemptSchema,
   SectionSchema,
   extractJsonObject,
   normalizeFlexibleLessonJson,
   type Concept,
+  type ConceptLink,
+  type ConceptLinkRelation,
+  type FeynmanAttempt,
+  type FeynmanSelfRating,
   type LessonBlock,
   type Section,
 } from "@/schemas/lesson";
@@ -27,6 +33,7 @@ interface ConceptRow {
   category: string;
   tagline: string;
   source_hash: string;
+  sort_order: number | null;
   is_custom_override: number;
   updated_at: string;
   deleted_at: string | null;
@@ -37,6 +44,33 @@ interface ConceptRow {
   ease_factor: number | null;
   repetitions: number | null;
   feynman_note: string | null;
+}
+
+interface FeynmanAttemptRow {
+  id: string;
+  concept_id: string;
+  explanation: string;
+  self_rating: string;
+  ai_clarity_score: number | null;
+  offline_coverage_score: number | null;
+  ai_provider: string | null;
+  what_clicked: string | null;
+  missing_gap: string | null;
+  gap_closed: number | null;
+  is_custom_override: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface ConceptLinkRow {
+  id: string;
+  source_id: string;
+  target_id: string;
+  relation: string;
+  is_custom_override: number;
+  updated_at: string;
+  deleted_at: string | null;
 }
 
 interface SectionRow {
@@ -91,6 +125,7 @@ export async function initDatabase(): Promise<void> {
       category TEXT NOT NULL,
       tagline TEXT NOT NULL,
       source_hash TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
       is_custom_override INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL,
       deleted_at TEXT,
@@ -107,6 +142,33 @@ export async function initDatabase(): Promise<void> {
       updated_at TEXT NOT NULL,
       FOREIGN KEY (concept_id) REFERENCES concepts(id)
     );
+    CREATE TABLE IF NOT EXISTS feynman_attempts (
+      id TEXT PRIMARY KEY NOT NULL,
+      concept_id TEXT NOT NULL,
+      explanation TEXT NOT NULL,
+      self_rating TEXT NOT NULL,
+      ai_clarity_score INTEGER,
+      offline_coverage_score INTEGER NOT NULL DEFAULT 3,
+      ai_provider TEXT NOT NULL DEFAULT '',
+      what_clicked TEXT NOT NULL DEFAULT '',
+      missing_gap TEXT NOT NULL DEFAULT '',
+      gap_closed INTEGER NOT NULL DEFAULT 0,
+      is_custom_override INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT,
+      FOREIGN KEY (concept_id) REFERENCES concepts(id)
+    );
+    CREATE TABLE IF NOT EXISTS concept_links (
+      id TEXT PRIMARY KEY NOT NULL,
+      source_id TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      relation TEXT NOT NULL DEFAULT 'prerequisite',
+      is_custom_override INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT,
+      UNIQUE(source_id, target_id)
+    );
     CREATE TABLE IF NOT EXISTS journey_graphs (
       scope TEXT PRIMARY KEY NOT NULL,
       signature TEXT NOT NULL,
@@ -120,6 +182,8 @@ export async function initDatabase(): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS idx_concepts_deleted_cat ON concepts(deleted_at, category);
     CREATE INDEX IF NOT EXISTS idx_progress_next_review ON lesson_progress(next_review_at);
+    CREATE INDEX IF NOT EXISTS idx_feynman_attempts_concept ON feynman_attempts(concept_id, deleted_at, created_at);
+    CREATE INDEX IF NOT EXISTS idx_concept_links_active ON concept_links(deleted_at, source_id, target_id);
   `);
 
   // Safe idempotent migration for sections.description
@@ -129,6 +193,16 @@ export async function initDatabase(): Promise<void> {
   if (!sectionCols.some((c) => c.name === "description")) {
     await db.execAsync(
       "ALTER TABLE sections ADD COLUMN description TEXT NOT NULL DEFAULT '';"
+    );
+  }
+
+  // Safe idempotent migration for concepts.sort_order
+  const conceptCols = await db.getAllAsync<{ name: string }>(
+    "PRAGMA table_info(concepts)"
+  );
+  if (!conceptCols.some((c) => c.name === "sort_order")) {
+    await db.execAsync(
+      "ALTER TABLE concepts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;"
     );
   }
 
@@ -174,6 +248,39 @@ export async function initDatabase(): Promise<void> {
     if (!colSet.has("feynman_note")) {
       await db.execAsync("ALTER TABLE lesson_progress ADD COLUMN feynman_note TEXT;");
     }
+  }
+
+  // One-time backfill of existing feynman_note explanations into feynman_attempts
+  const legacyNotes = await db.getAllAsync<{
+    concept_id: string;
+    feynman_note: string;
+    completed_at: string | null;
+    updated_at: string;
+  }>(
+    `SELECT p.concept_id, p.feynman_note, p.completed_at, p.updated_at
+     FROM lesson_progress p
+     WHERE p.feynman_note IS NOT NULL AND TRIM(p.feynman_note) != ''
+       AND NOT EXISTS (
+         SELECT 1 FROM feynman_attempts fa WHERE fa.concept_id = p.concept_id
+       )`
+  );
+  for (const row of legacyNotes) {
+    const ts = row.updated_at || new Date().toISOString();
+    await db.runAsync(
+      `INSERT INTO feynman_attempts (
+         id, concept_id, explanation, self_rating, ai_clarity_score,
+         offline_coverage_score, ai_provider, what_clicked, missing_gap,
+         gap_closed, is_custom_override, created_at, updated_at, deleted_at
+       ) VALUES (?, ?, ?, ?, NULL, 4, '', '', '', 0, 1, ?, ?, NULL)`,
+      [
+        generateId(),
+        row.concept_id,
+        row.feynman_note.trim(),
+        row.completed_at ? "nailed" : "shaky",
+        ts,
+        ts,
+      ]
+    );
   }
 
   await seedStarterLessonIfFreshInstall();
@@ -292,6 +399,7 @@ function rowToConcept(row: ConceptRow): ConceptWithProgress {
     category: row.category,
     tagline: row.tagline,
     sourceHash: row.source_hash,
+    sortOrder: row.sort_order ?? 0,
     isCustomOverride: row.is_custom_override === 1,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
@@ -421,10 +529,19 @@ export async function saveCustomConcept(input: {
   const section = await ensureSection(input.category);
   const slug = input.slug ? slugify(input.slug) : slugify(input.title);
 
-  const existing = await db.getFirstAsync<{ id: string }>(
-    "SELECT id FROM concepts WHERE slug = ?",
+  const existing = await db.getFirstAsync<{ id: string; sort_order: number | null }>(
+    "SELECT id, sort_order FROM concepts WHERE slug = ?",
     [slug]
   );
+
+  let sortOrder = existing?.sort_order ?? null;
+  if (sortOrder === null) {
+    const countRow = await db.getFirstAsync<{ count: number }>(
+      "SELECT COUNT(*) as count FROM concepts WHERE category = ? AND deleted_at IS NULL",
+      [section.name]
+    );
+    sortOrder = countRow?.count ?? 0;
+  }
 
   const id = existing?.id ?? generateId();
   const concept = ConceptSchema.parse({
@@ -434,6 +551,7 @@ export async function saveCustomConcept(input: {
     category: section.name,
     tagline: input.tagline,
     sourceHash: `custom-${now}`,
+    sortOrder,
     isCustomOverride: true,
     updatedAt: now,
     deletedAt: null,
@@ -441,8 +559,8 @@ export async function saveCustomConcept(input: {
   });
 
   await db.runAsync(
-    `INSERT INTO concepts (id, slug, title, category, tagline, source_hash, is_custom_override, updated_at, deleted_at, blocks_json)
-     VALUES (?, ?, ?, ?, ?, ?, 1, ?, NULL, ?)
+    `INSERT INTO concepts (id, slug, title, category, tagline, source_hash, sort_order, is_custom_override, updated_at, deleted_at, blocks_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, ?)
      ON CONFLICT(slug) DO UPDATE SET
        title = excluded.title,
        category = excluded.category,
@@ -459,6 +577,7 @@ export async function saveCustomConcept(input: {
       concept.category,
       concept.tagline,
       concept.sourceHash,
+      concept.sortOrder,
       concept.updatedAt,
       JSON.stringify(concept.blocks),
     ]
@@ -475,6 +594,129 @@ export async function saveCustomConcept(input: {
   };
 }
 
+export async function updateExistingConcept(
+  conceptId: string,
+  input: {
+    title: string;
+    category: string;
+    tagline: string;
+    blocks: LessonBlock[];
+  }
+): Promise<ConceptWithProgress> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const section = await ensureSection(input.category);
+
+  const existing = await db.getFirstAsync<{
+    slug: string;
+    sort_order: number | null;
+  }>("SELECT slug, sort_order FROM concepts WHERE id = ?", [conceptId]);
+
+  const baseSlug = slugify(input.title) || existing?.slug || `lesson-${Date.now()}`;
+  let candidateSlug = baseSlug;
+  let suffix = 2;
+  while (true) {
+    const collision = await db.getFirstAsync<{ id: string }>(
+      "SELECT id FROM concepts WHERE slug = ? AND id != ?",
+      [candidateSlug, conceptId]
+    );
+    if (!collision) break;
+    candidateSlug = `${baseSlug}-${suffix}`;
+    suffix += 1;
+  }
+
+  const concept = ConceptSchema.parse({
+    id: conceptId,
+    slug: candidateSlug,
+    title: input.title.trim(),
+    category: section.name,
+    tagline: input.tagline.trim(),
+    sourceHash: `edited-${now}`,
+    sortOrder: existing?.sort_order ?? 0,
+    isCustomOverride: true,
+    updatedAt: now,
+    deletedAt: null,
+    blocks: input.blocks,
+  });
+
+  await db.runAsync(
+    `UPDATE concepts SET
+       slug = ?,
+       title = ?,
+       category = ?,
+       tagline = ?,
+       source_hash = ?,
+       is_custom_override = 1,
+       updated_at = ?,
+       deleted_at = NULL,
+       blocks_json = ?
+     WHERE id = ?`,
+    [
+      concept.slug,
+      concept.title,
+      concept.category,
+      concept.tagline,
+      concept.sourceHash,
+      concept.updatedAt,
+      JSON.stringify(concept.blocks),
+      conceptId,
+    ]
+  );
+
+  const refreshed = await db.getFirstAsync<ConceptRow>(
+    `SELECT c.*,
+            p.completed_at,
+            p.next_review_at,
+            p.interval_days,
+            p.ease_factor,
+            p.repetitions,
+            p.feynman_note
+     FROM concepts c
+     LEFT JOIN lesson_progress p ON p.concept_id = c.id
+     WHERE c.id = ?`,
+    [conceptId]
+  );
+
+  if (refreshed) {
+    return rowToConcept(refreshed);
+  }
+
+  return {
+    ...concept,
+    completedAt: null,
+    nextReviewAt: null,
+    intervalDays: 0,
+    easeFactor: 2.5,
+    repetitions: 0,
+    feynmanNote: null,
+  };
+}
+
+export async function updateConceptsOrder(orderedIds: string[]): Promise<void> {
+  if (orderedIds.length === 0) return;
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    for (let idx = 0; idx < orderedIds.length; idx += 1) {
+      await db.runAsync(
+        `UPDATE concepts SET sort_order = ?, updated_at = ?, is_custom_override = 1 WHERE id = ?`,
+        [idx, now, orderedIds[idx]]
+      );
+    }
+  });
+}
+
+export interface FeynmanAttemptInput {
+  explanation: string;
+  selfRating: FeynmanSelfRating;
+  aiClarityScore: number | null;
+  offlineCoverageScore: number;
+  aiProvider?: string;
+  whatClicked?: string;
+  missingGap?: string;
+  gapClosed?: boolean;
+}
+
 export async function saveFeynmanReview(params: {
   conceptId: string;
   nextReviewAt: string;
@@ -483,6 +725,7 @@ export async function saveFeynmanReview(params: {
   repetitions: number;
   feynmanNote: string;
   markCompleted: boolean;
+  attempt?: FeynmanAttemptInput;
 }): Promise<void> {
   const db = await getDb();
   const now = new Date().toISOString();
@@ -516,6 +759,142 @@ export async function saveFeynmanReview(params: {
       now,
     ]
   );
+
+  if (params.attempt && params.attempt.explanation.trim().length > 0) {
+    const a = params.attempt;
+    await db.runAsync(
+      `INSERT INTO feynman_attempts (
+         id, concept_id, explanation, self_rating, ai_clarity_score,
+         offline_coverage_score, ai_provider, what_clicked, missing_gap,
+         gap_closed, is_custom_override, created_at, updated_at, deleted_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL)`,
+      [
+        generateId(),
+        params.conceptId,
+        a.explanation.trim(),
+        a.selfRating,
+        a.aiClarityScore,
+        Math.min(5, Math.max(1, Math.round(a.offlineCoverageScore))),
+        a.aiProvider?.trim() ?? "",
+        a.whatClicked?.trim() ?? "",
+        a.missingGap?.trim() ?? "",
+        a.gapClosed ? 1 : 0,
+        now,
+        now,
+      ]
+    );
+  }
+}
+
+export async function listFeynmanAttempts(
+  conceptId: string
+): Promise<FeynmanAttempt[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<FeynmanAttemptRow>(
+    `SELECT * FROM feynman_attempts
+     WHERE concept_id = ? AND deleted_at IS NULL
+     ORDER BY created_at ASC`,
+    [conceptId]
+  );
+  return rows.map((r) =>
+    FeynmanAttemptSchema.parse({
+      id: r.id,
+      conceptId: r.concept_id,
+      explanation: r.explanation,
+      selfRating:
+        r.self_rating === "forgot" || r.self_rating === "shaky" || r.self_rating === "nailed"
+          ? r.self_rating
+          : "shaky",
+      aiClarityScore: r.ai_clarity_score,
+      offlineCoverageScore: r.offline_coverage_score ?? 3,
+      aiProvider: r.ai_provider ?? "",
+      whatClicked: r.what_clicked ?? "",
+      missingGap: r.missing_gap ?? "",
+      gapClosed: (r.gap_closed ?? 0) === 1,
+      isCustomOverride: r.is_custom_override === 1,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      deletedAt: r.deleted_at,
+    })
+  );
+}
+
+export async function listConceptLinks(): Promise<ConceptLink[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<ConceptLinkRow>(
+    `SELECT l.*
+     FROM concept_links l
+     INNER JOIN concepts s ON s.id = l.source_id AND s.deleted_at IS NULL
+     INNER JOIN concepts t ON t.id = l.target_id AND t.deleted_at IS NULL
+     WHERE l.deleted_at IS NULL
+     ORDER BY l.updated_at ASC`
+  );
+  return rows.map((r) =>
+    ConceptLinkSchema.parse({
+      id: r.id,
+      sourceId: r.source_id,
+      targetId: r.target_id,
+      relation: r.relation === "related" ? "related" : "prerequisite",
+      isCustomOverride: r.is_custom_override === 1,
+      updatedAt: r.updated_at,
+      deletedAt: r.deleted_at,
+    })
+  );
+}
+
+export async function upsertConceptLink(params: {
+  sourceId: string;
+  targetId: string;
+  relation: ConceptLinkRelation;
+}): Promise<ConceptLink> {
+  if (params.sourceId === params.targetId) {
+    throw new Error("A lesson cannot connect to itself.");
+  }
+  const db = await getDb();
+  const now = new Date().toISOString();
+
+  // Soft-delete any reverse edge so there is never an A->B and B->A collision
+  await db.runAsync(
+    `UPDATE concept_links SET deleted_at = ?, updated_at = ?, is_custom_override = 1
+     WHERE source_id = ? AND target_id = ? AND deleted_at IS NULL`,
+    [now, now, params.targetId, params.sourceId]
+  );
+
+  const existing = await db.getFirstAsync<{ id: string }>(
+    `SELECT id FROM concept_links WHERE source_id = ? AND target_id = ?`,
+    [params.sourceId, params.targetId]
+  );
+  const id = existing?.id ?? generateId();
+
+  await db.runAsync(
+    `INSERT INTO concept_links (id, source_id, target_id, relation, is_custom_override, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, 1, ?, NULL)
+     ON CONFLICT(source_id, target_id) DO UPDATE SET
+       relation = excluded.relation,
+       is_custom_override = 1,
+       updated_at = excluded.updated_at,
+       deleted_at = NULL`,
+    [id, params.sourceId, params.targetId, params.relation, now]
+  );
+
+  return ConceptLinkSchema.parse({
+    id,
+    sourceId: params.sourceId,
+    targetId: params.targetId,
+    relation: params.relation,
+    isCustomOverride: true,
+    updatedAt: now,
+    deletedAt: null,
+  });
+}
+
+export async function removeConceptLink(linkId: string): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE concept_links SET deleted_at = ?, updated_at = ?, is_custom_override = 1 WHERE id = ?`,
+    [now, now, linkId]
+  );
 }
 
 export async function toggleConceptCompleted(
@@ -532,9 +911,11 @@ export async function toggleConceptCompleted(
       [conceptId, now, now]
     );
   } else {
-    await db.runAsync("DELETE FROM lesson_progress WHERE concept_id = ?", [
-      conceptId,
-    ]);
+    // Keep SM-2 review schedule & Feynman notes intact when marking unread!
+    await db.runAsync(
+      `UPDATE lesson_progress SET completed_at = NULL, updated_at = ? WHERE concept_id = ?`,
+      [now, conceptId]
+    );
   }
 }
 
@@ -597,6 +978,7 @@ export interface SyncConceptRecord {
   category: string;
   tagline: string;
   source_hash: string;
+  sort_order?: number;
   is_custom_override: boolean;
   blocks: LessonBlock[];
   updated_at: string;
@@ -622,11 +1004,40 @@ export interface SyncJourneyGraphRecord {
   updated_at: string;
 }
 
+export interface SyncFeynmanAttemptRecord {
+  id: string;
+  concept_id: string;
+  explanation: string;
+  self_rating: string;
+  ai_clarity_score: number | null;
+  offline_coverage_score: number;
+  ai_provider: string;
+  what_clicked: string;
+  missing_gap: string;
+  gap_closed: boolean;
+  is_custom_override: boolean;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface SyncConceptLinkRecord {
+  id: string;
+  source_id: string;
+  target_id: string;
+  relation: string;
+  is_custom_override: boolean;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
 export interface SyncSnapshotPayload {
   sections: SyncSectionRecord[];
   concepts: SyncConceptRecord[];
   progress: SyncProgressRecord[];
   journey_graphs: SyncJourneyGraphRecord[];
+  feynman_attempts?: SyncFeynmanAttemptRecord[];
+  concept_links?: SyncConceptLinkRecord[];
 }
 
 export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
@@ -642,12 +1053,13 @@ export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
     category: string;
     tagline: string;
     source_hash: string;
+    sort_order: number | null;
     is_custom_override: number;
     blocks_json: string;
     updated_at: string;
     deleted_at: string | null;
   }>(
-    `SELECT id, slug, title, category, tagline, source_hash, is_custom_override, blocks_json, updated_at, deleted_at FROM concepts`
+    `SELECT id, slug, title, category, tagline, source_hash, sort_order, is_custom_override, blocks_json, updated_at, deleted_at FROM concepts`
   );
   const progressRows = await db.getAllAsync<{
     concept_id: string;
@@ -669,6 +1081,12 @@ export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
     updated_at: string;
   }>(
     `SELECT scope, signature, edges_json, provider_label, updated_at FROM journey_graphs`
+  );
+  const attemptRows = await db.getAllAsync<FeynmanAttemptRow>(
+    `SELECT * FROM feynman_attempts`
+  );
+  const linkRows = await db.getAllAsync<ConceptLinkRow>(
+    `SELECT * FROM concept_links`
   );
 
   return {
@@ -692,6 +1110,7 @@ export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
         category: r.category,
         tagline: r.tagline,
         source_hash: r.source_hash,
+        sort_order: r.sort_order ?? 0,
         is_custom_override: r.is_custom_override === 1,
         blocks,
         updated_at: r.updated_at,
@@ -712,6 +1131,31 @@ export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
         updated_at: r.updated_at,
       };
     }),
+    feynman_attempts: attemptRows.map((r) => ({
+      id: r.id,
+      concept_id: r.concept_id,
+      explanation: r.explanation,
+      self_rating: r.self_rating,
+      ai_clarity_score: r.ai_clarity_score,
+      offline_coverage_score: r.offline_coverage_score ?? 3,
+      ai_provider: r.ai_provider ?? "",
+      what_clicked: r.what_clicked ?? "",
+      missing_gap: r.missing_gap ?? "",
+      gap_closed: (r.gap_closed ?? 0) === 1,
+      is_custom_override: r.is_custom_override === 1,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+      deleted_at: r.deleted_at,
+    })),
+    concept_links: linkRows.map((r) => ({
+      id: r.id,
+      source_id: r.source_id,
+      target_id: r.target_id,
+      relation: r.relation,
+      is_custom_override: r.is_custom_override === 1,
+      updated_at: r.updated_at,
+      deleted_at: r.deleted_at,
+    })),
   };
 }
 
@@ -776,9 +1220,9 @@ export async function applySyncSnapshot(
       if (!existing) {
         await db.runAsync(
           `INSERT OR REPLACE INTO concepts (
-             id, slug, title, category, tagline, source_hash,
+             id, slug, title, category, tagline, source_hash, sort_order,
              is_custom_override, updated_at, deleted_at, blocks_json
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             c.id,
             c.slug,
@@ -786,6 +1230,7 @@ export async function applySyncSnapshot(
             c.category,
             c.tagline,
             c.source_hash,
+            c.sort_order ?? 0,
             c.is_custom_override ? 1 : 0,
             c.updated_at,
             c.deleted_at,
@@ -795,7 +1240,7 @@ export async function applySyncSnapshot(
       } else if (isIncomingNewer(c.updated_at, existing.updated_at)) {
         await db.runAsync(
           `UPDATE concepts SET
-             slug = ?, title = ?, category = ?, tagline = ?, source_hash = ?,
+             slug = ?, title = ?, category = ?, tagline = ?, source_hash = ?, sort_order = ?,
              is_custom_override = ?, updated_at = ?, deleted_at = ?, blocks_json = ?
            WHERE id = ?`,
           [
@@ -804,6 +1249,7 @@ export async function applySyncSnapshot(
             c.category,
             c.tagline,
             c.source_hash,
+            c.sort_order ?? 0,
             c.is_custom_override ? 1 : 0,
             c.updated_at,
             c.deleted_at,
@@ -862,6 +1308,67 @@ export async function applySyncSnapshot(
              provider_label = excluded.provider_label,
              updated_at = excluded.updated_at`,
           [g.scope, g.signature, JSON.stringify(g.edges), g.provider_label, g.updated_at]
+        );
+      }
+    }
+
+    for (const fa of snapshot.feynman_attempts ?? []) {
+      const existing = await db.getFirstAsync<{ updated_at: string }>(
+        `SELECT updated_at FROM feynman_attempts WHERE id = ?`,
+        [fa.id]
+      );
+      if (!existing || isIncomingNewer(fa.updated_at, existing.updated_at)) {
+        await db.runAsync(
+          `INSERT OR REPLACE INTO feynman_attempts (
+             id, concept_id, explanation, self_rating, ai_clarity_score,
+             offline_coverage_score, ai_provider, what_clicked, missing_gap,
+             gap_closed, is_custom_override, created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            fa.id,
+            fa.concept_id,
+            fa.explanation,
+            fa.self_rating,
+            fa.ai_clarity_score,
+            fa.offline_coverage_score ?? 3,
+            fa.ai_provider ?? "",
+            fa.what_clicked ?? "",
+            fa.missing_gap ?? "",
+            fa.gap_closed ? 1 : 0,
+            fa.is_custom_override ? 1 : 0,
+            fa.created_at,
+            fa.updated_at,
+            fa.deleted_at,
+          ]
+        );
+      }
+    }
+
+    for (const lnk of snapshot.concept_links ?? []) {
+      const existing = await db.getFirstAsync<{ updated_at: string }>(
+        `SELECT updated_at FROM concept_links WHERE id = ?`,
+        [lnk.id]
+      );
+      if (!existing || isIncomingNewer(lnk.updated_at, existing.updated_at)) {
+        await db.runAsync(
+          `INSERT INTO concept_links (
+             id, source_id, target_id, relation, is_custom_override, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(source_id, target_id) DO UPDATE SET
+             id = excluded.id,
+             relation = excluded.relation,
+             is_custom_override = excluded.is_custom_override,
+             updated_at = excluded.updated_at,
+             deleted_at = excluded.deleted_at`,
+          [
+            lnk.id,
+            lnk.source_id,
+            lnk.target_id,
+            lnk.relation,
+            lnk.is_custom_override ? 1 : 0,
+            lnk.updated_at,
+            lnk.deleted_at,
+          ]
         );
       }
     }

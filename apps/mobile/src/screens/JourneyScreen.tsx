@@ -37,11 +37,13 @@ import {
   saveCachedJourneyGraph,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
+import type { ConceptLink } from "@/schemas/lesson";
 import { generateJourneyGraphWithAi } from "@/services/aiLessonService";
 import { isReviewDue } from "@/services/feynmanEngine";
 import {
   buildOfflineJourneyEdges,
   computeJourneyGraphSignature,
+  mergePinnedAndAutoJourneyEdges,
   type JourneyEdge,
 } from "@/services/journeyGraph";
 
@@ -49,6 +51,7 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 interface JourneyScreenProps {
   concepts: ConceptWithProgress[];
+  conceptLinks: ConceptLink[];
   folderNames: string[];
   hasAiKey: boolean;
   onOpenLesson: (slug: string) => void;
@@ -135,6 +138,7 @@ function renderTopicIcon(
 
 export function JourneyScreen({
   concepts,
+  conceptLinks,
   folderNames,
   hasAiKey,
   onOpenLesson,
@@ -189,7 +193,29 @@ export function JourneyScreen({
     [visibleConcepts, selectedFolder]
   );
 
-  const activeEdges = aiEdges ?? offlineEdges;
+  const visibleIdSet = useMemo(
+    () => new Set(visibleConcepts.map((c) => c.id)),
+    [visibleConcepts]
+  );
+
+  const manualScopedLinks = useMemo(
+    () =>
+      conceptLinks.filter(
+        (lnk) =>
+          visibleIdSet.has(lnk.sourceId) && visibleIdSet.has(lnk.targetId)
+      ),
+    [conceptLinks, visibleIdSet]
+  );
+
+  const activeEdges = useMemo(
+    () =>
+      mergePinnedAndAutoJourneyEdges(
+        manualScopedLinks,
+        aiEdges ?? offlineEdges,
+        visibleIdSet
+      ),
+    [manualScopedLinks, aiEdges, offlineEdges, visibleIdSet]
+  );
 
   const conceptById = useMemo(() => {
     const map = new Map<string, ConceptWithProgress>();
@@ -295,8 +321,10 @@ export function JourneyScreen({
             </Text>
             <Text variant="muted" className="mt-0.5">
               {aiSourceLabel
-                ? `Mapped by ${aiSourceLabel} · saved offline`
-                : "Auto-mapped offline from your lessons"}
+                ? `Mapped by ${aiSourceLabel}${manualScopedLinks.length > 0 ? ` · ${manualScopedLinks.length} manual link${manualScopedLinks.length === 1 ? "" : "s"}` : ""}`
+                : manualScopedLinks.length > 0
+                  ? `${manualScopedLinks.length} manual link${manualScopedLinks.length === 1 ? "" : "s"} + offline auto-map`
+                  : "Auto-mapped offline from your lessons"}
             </Text>
           </View>
           {hasAiKey && visibleConcepts.length >= 2 ? (

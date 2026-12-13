@@ -30,17 +30,34 @@ import {
   type CloudSessionState,
 } from "@/services/cloudSyncService";
 import { evaluatePasswordStrength } from "@/services/passwordPolicy";
+import {
+  formatReminderTime12h,
+  getReviewNotificationSettings,
+  saveReviewNotificationSettings,
+  sendTestReviewNotification,
+  type ReviewNotificationSettings,
+} from "@/services/reviewNotificationService";
 
 interface SettingsScreenProps {
   onAiKeyChanged: (hasKey: boolean) => void;
   onLibrarySynced: () => Promise<void>;
+  onReminderSettingsChanged: () => Promise<number>;
   onDirtyChange: (isDirty: boolean) => void;
   onRequestClose: () => void;
 }
 
+const REMINDER_PRESETS: Array<{ hour: number; minute: number; label: string }> = [
+  { hour: 8, minute: 0, label: "8:00 AM" },
+  { hour: 9, minute: 0, label: "9:00 AM" },
+  { hour: 12, minute: 0, label: "12:00 PM" },
+  { hour: 18, minute: 0, label: "6:00 PM" },
+  { hour: 20, minute: 0, label: "8:00 PM" },
+];
+
 export function SettingsScreen({
   onAiKeyChanged,
   onLibrarySynced,
+  onReminderSettingsChanged,
   onDirtyChange,
   onRequestClose,
 }: SettingsScreenProps) {
@@ -77,6 +94,16 @@ export function SettingsScreen({
     Partial<Record<AiProviderId, string>>
   >({});
 
+  // Spaced Repetition Notifications state
+  const [notif, setNotif] = useState<ReviewNotificationSettings>({
+    enabled: false,
+    hour: 9,
+    minute: 0,
+    permissionGranted: false,
+  });
+  const [notifBusy, setNotifBusy] = useState(false);
+  const [notifNotice, setNotifNotice] = useState<string | null>(null);
+
   const passwordChecks = useMemo(
     () => evaluatePasswordStrength(passwordInput),
     [passwordInput]
@@ -94,12 +121,14 @@ export function SettingsScreen({
   };
 
   const refreshConfig = async () => {
-    const [nextAi, nextCloud] = await Promise.all([
+    const [nextAi, nextCloud, nextNotif] = await Promise.all([
       getAiConfigSummary(),
       getCloudSession(),
+      getReviewNotificationSettings(),
     ]);
     setConfig(nextAi);
     setCloud(nextCloud);
+    setNotif(nextNotif);
     onAiKeyChanged(nextAi.anyConnected);
   };
 
@@ -249,6 +278,63 @@ export function SettingsScreen({
     }
   };
 
+  const handleUpdateReminders = async (
+    enabled: boolean,
+    hour: number,
+    minute: number
+  ) => {
+    setNotifBusy(true);
+    setNotifNotice(null);
+    try {
+      const updated = await saveReviewNotificationSettings({
+        enabled,
+        hour,
+        minute,
+      });
+      setNotif(updated);
+      if (enabled && !updated.permissionGranted) {
+        setNotifNotice(
+          "Notification permission was denied in Android settings. Allow notifications for AFAIU to enable due-day alerts."
+        );
+        return;
+      }
+      const scheduledDays = await onReminderSettingsChanged();
+      if (updated.enabled) {
+        setNotifNotice(
+          scheduledDays > 0
+            ? `Active at ${formatReminderTime12h(updated.hour, updated.minute)} · ${scheduledDays} due review day${scheduledDays === 1 ? "" : "s"} scheduled.`
+            : `Active at ${formatReminderTime12h(updated.hour, updated.minute)} · alerts will fire automatically on days with due reviews.`
+        );
+      } else {
+        setNotifNotice("Spaced repetition notifications turned off.");
+      }
+    } finally {
+      setNotifBusy(false);
+    }
+  };
+
+  const handleShiftReminderMinutes = (deltaMinutes: number) => {
+    const total = (notif.hour * 60 + notif.minute + deltaMinutes + 1440) % 1440;
+    const nextH = Math.floor(total / 60);
+    const nextM = total % 60;
+    void handleUpdateReminders(true, nextH, nextM);
+  };
+
+  const handleSendTestAlert = async () => {
+    setNotifBusy(true);
+    setNotifNotice(null);
+    try {
+      const sent = await sendTestReviewNotification();
+      setNotifNotice(
+        sent
+          ? "Test notification scheduled — arrives in 2 seconds."
+          : "Enable notification permissions for AFAIU in Android Settings first."
+      );
+    } finally {
+      setNotifBusy(false);
+    }
+  };
+
   const connectedCount = Object.values(config.connected).filter(Boolean).length;
 
   return (
@@ -270,6 +356,139 @@ export function SettingsScreen({
           <Button variant="outline" size="sm" onPress={onRequestClose}>
             Close
           </Button>
+        </View>
+
+        {/* Spaced Repetition Reminders (Android Local Notifications) */}
+        <View className="mb-6 gap-2.5">
+          <Text className="text-base font-bold text-foreground">
+            Spaced Repetition Reminders
+          </Text>
+          <Card className="p-4 border-border bg-card gap-3.5">
+            <View className="flex-row items-center justify-between gap-3">
+              <View className="flex-1">
+                <Text className="text-sm font-semibold text-foreground">
+                  Due-Day Android Alerts
+                </Text>
+                <Text className="text-xs text-muted-foreground mt-0.5 leading-5">
+                  Fires only on calendar days when lessons are actually due for review.
+                </Text>
+              </View>
+              <Pressable
+                disabled={notifBusy}
+                onPress={() =>
+                  void handleUpdateReminders(
+                    !notif.enabled,
+                    notif.hour,
+                    notif.minute
+                  )
+                }
+                className={`rounded-full border px-3.5 py-2 min-w-16 items-center ${
+                  notif.enabled
+                    ? "border-foreground bg-foreground"
+                    : "border-border bg-background"
+                }`}
+              >
+                <Text
+                  className={`text-xs font-bold ${
+                    notif.enabled ? "text-background" : "text-muted-foreground"
+                  }`}
+                >
+                  {notif.enabled ? "ON" : "OFF"}
+                </Text>
+              </Pressable>
+            </View>
+
+            <View className="gap-2 pt-1 border-t border-border">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                  Reminder Time
+                </Text>
+                <View className="flex-row items-center gap-1.5">
+                  <Pressable
+                    disabled={notifBusy}
+                    onPress={() => handleShiftReminderMinutes(-30)}
+                    className="rounded border border-border bg-background px-2 py-1 active:opacity-75"
+                  >
+                    <Text
+                      style={{ fontFamily: "monospace" }}
+                      className="text-[11px] font-semibold text-foreground"
+                    >
+                      -30m
+                    </Text>
+                  </Pressable>
+                  <Badge variant="default">
+                    {formatReminderTime12h(notif.hour, notif.minute)}
+                  </Badge>
+                  <Pressable
+                    disabled={notifBusy}
+                    onPress={() => handleShiftReminderMinutes(30)}
+                    className="rounded border border-border bg-background px-2 py-1 active:opacity-75"
+                  >
+                    <Text
+                      style={{ fontFamily: "monospace" }}
+                      className="text-[11px] font-semibold text-foreground"
+                    >
+                      +30m
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                {REMINDER_PRESETS.map((preset) => {
+                  const active =
+                    notif.hour === preset.hour && notif.minute === preset.minute;
+                  return (
+                    <Pressable
+                      key={preset.label}
+                      disabled={notifBusy}
+                      onPress={() =>
+                        void handleUpdateReminders(
+                          true,
+                          preset.hour,
+                          preset.minute
+                        )
+                      }
+                      className={`rounded-full border px-3 py-1.5 ${
+                        active
+                          ? "border-foreground bg-secondary"
+                          : "border-border bg-background"
+                      }`}
+                    >
+                      <Text
+                        className={`text-xs font-semibold ${
+                          active ? "text-foreground" : "text-muted-foreground"
+                        }`}
+                      >
+                        {preset.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              <Button
+                variant="outline"
+                size="sm"
+                loading={notifBusy}
+                onPress={() => void handleSendTestAlert()}
+              >
+                Send Test Notification
+              </Button>
+            </View>
+
+            {notifNotice ? (
+              <View className="rounded-lg bg-foreground px-3.5 py-2.5 border border-foreground">
+                <Text className="text-xs font-medium text-background leading-5">
+                  {notifNotice}
+                </Text>
+              </View>
+            ) : null}
+          </Card>
         </View>
 
         {/* Cloud Account & Multi-Device Sync (Monochrome AFAIU Theme) */}

@@ -180,3 +180,58 @@ def test_delta_sync_last_write_wins(client: TestClient):
     res_stale = client.post("/sync", json=device_a_payload, headers=headers)
     assert res_stale.status_code == 200
     assert res_stale.json()["concepts"][0]["title"] == "Docker Containers 101"
+
+    # Device B syncs Feynman attempts, manual connected lessons, and custom sort_order
+    extended_payload = {
+        "sections": [],
+        "concepts": [
+            {
+                **device_a_payload["concepts"][0],
+                "title": "Docker Containers 101",
+                "sort_order": 3,
+                "updated_at": "2026-12-07T12:00:00Z",
+            }
+        ],
+        "progress": [],
+        "journey_graphs": [],
+        "feynman_attempts": [
+            {
+                "id": "att-1",
+                "concept_id": "con-1",
+                "explanation": "Containers share the host Linux kernel while isolating processes.",
+                "self_rating": "nailed",
+                "ai_clarity_score": 5,
+                "offline_coverage_score": 5,
+                "ai_provider": "Gemini",
+                "what_clicked": "Clear kernel vs VM distinction.",
+                "missingGap": "",
+                "missing_gap": "",
+                "gap_closed": True,
+                "is_custom_override": True,
+                "created_at": "2026-12-07T12:00:00Z",
+                "updated_at": "2026-12-07T12:00:00Z",
+                "deleted_at": None,
+            }
+        ],
+        "concept_links": [
+            {
+                "id": "lnk-1",
+                "source_id": "con-1",
+                "target_id": "con-2",
+                "relation": "prerequisite",
+                "is_custom_override": True,
+                "updated_at": "2026-12-07T12:00:00Z",
+                "deleted_at": None,
+            }
+        ],
+    }
+    res_ext = client.post("/sync", json=extended_payload, headers=headers)
+    assert res_ext.status_code == 200
+    ext_body = res_ext.json()
+    assert ext_body["stats"]["attempts_merged"] == 1
+    assert ext_body["stats"]["links_merged"] == 1
+    assert ext_body["concepts"][0]["sort_order"] == 3
+    assert len(ext_body["feynman_attempts"]) == 1
+    assert ext_body["feynman_attempts"][0]["ai_clarity_score"] == 5
+    assert len(ext_body["concept_links"]) == 1
+    assert ext_body["concept_links"][0]["relation"] == "prerequisite"

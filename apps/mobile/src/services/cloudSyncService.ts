@@ -240,6 +240,8 @@ export async function syncNow(
     concepts: serverData.concepts,
     progress: serverData.progress,
     journey_graphs: serverData.journey_graphs,
+    feynman_attempts: serverData.feynman_attempts ?? [],
+    concept_links: serverData.concept_links ?? [],
   });
 
   const syncedAt = serverData.server_time || new Date().toISOString();

@@ -15,6 +15,7 @@ import {
 } from "@/db/conceptRepository";
 import {
   buildLessonPromptTemplate,
+  extractJsonObject,
   looksLikeLessonJsonPayload,
   type AiConversionMode,
 } from "@/schemas/lesson";
@@ -61,6 +62,7 @@ export function ImportLessonSheet({
   const [showFreeHelper, setShowFreeHelper] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [forceNotesMode, setForceNotesMode] = useState(false);
+  const [useAutoFolder, setUseAutoFolder] = useState(true);
 
   const isBusy = activeAction !== null;
 
@@ -70,12 +72,36 @@ export function ImportLessonSheet({
   );
   const isJson = detectedJson && !forceNotesMode;
 
+  const jsonSuggestedFolder = useMemo(() => {
+    if (!isJson) return null;
+    try {
+      const extracted = extractJsonObject(draft.content);
+      const decoded = JSON.parse(extracted) as Record<string, unknown>;
+      const raw =
+        typeof decoded.category === "string"
+          ? decoded.category
+          : typeof decoded.section === "string"
+            ? decoded.section
+            : null;
+      return raw?.trim() || null;
+    } catch {
+      return null;
+    }
+  }, [draft.content, isJson]);
+
   const effectiveSection = useMemo(() => {
     if (draft.creatingNewSection && draft.newSectionName.trim()) {
       return draft.newSectionName.trim();
     }
     return draft.selectedSection || sections[0] || "General";
   }, [draft.creatingNewSection, draft.newSectionName, draft.selectedSection, sections]);
+
+  const jsonTargetSection = useMemo(() => {
+    if (useAutoFolder && jsonSuggestedFolder) {
+      return jsonSuggestedFolder;
+    }
+    return effectiveSection;
+  }, [useAutoFolder, jsonSuggestedFolder, effectiveSection]);
 
   const handlePasteClipboard = async () => {
     setError(null);
@@ -105,7 +131,10 @@ export function ImportLessonSheet({
     setError(null);
     setActiveAction("json");
     try {
-      const saved = await importConceptJson(draft.content.trim());
+      const saved = await importConceptJson(
+        draft.content.trim(),
+        jsonTargetSection
+      );
       onImported(saved);
     } catch (err) {
       setError(
@@ -158,9 +187,19 @@ export function ImportLessonSheet({
       onChangeDraft((prev) => ({
         ...prev,
         aiDraft: result,
-        creatingNewSection: result.isNewSection,
-        newSectionName: result.isNewSection ? result.suggestedSection : prev.newSectionName,
-        selectedSection: result.isNewSection ? prev.selectedSection : result.suggestedSection,
+        creatingNewSection: useAutoFolder
+          ? result.isNewSection
+          : prev.creatingNewSection,
+        newSectionName: useAutoFolder
+          ? result.isNewSection
+            ? result.suggestedSection
+            : prev.newSectionName
+          : prev.newSectionName,
+        selectedSection: useAutoFolder
+          ? result.isNewSection
+            ? prev.selectedSection
+            : result.suggestedSection
+          : prev.selectedSection,
       }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "AI could not format this note.");
@@ -186,7 +225,10 @@ export function ImportLessonSheet({
     }
   };
 
-  const renderSectionPicker = (label: string) => (
+  const renderSectionPicker = (
+    label: string,
+    autoOption?: { label: string; active: boolean; onSelect: () => void }
+  ) => (
     <View className="gap-2">
       <Text
         variant="small"
@@ -199,18 +241,40 @@ export function ImportLessonSheet({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: 8 }}
       >
+        {autoOption ? (
+          <Pressable
+            onPress={autoOption.onSelect}
+            className={`rounded-full border px-3.5 py-2 min-h-10 justify-center ${
+              autoOption.active
+                ? "border-foreground bg-foreground"
+                : "border-border bg-background"
+            }`}
+          >
+            <Text
+              className={`text-xs font-semibold ${
+                autoOption.active ? "text-background" : "text-foreground"
+              }`}
+            >
+              {autoOption.label}
+            </Text>
+          </Pressable>
+        ) : null}
         {sections.map((sec) => {
-          const active = !draft.creatingNewSection && draft.selectedSection === sec;
+          const active =
+            !(autoOption?.active ?? false) &&
+            !draft.creatingNewSection &&
+            draft.selectedSection === sec;
           return (
             <Pressable
               key={sec}
-              onPress={() =>
+              onPress={() => {
+                setUseAutoFolder(false);
                 onChangeDraft((prev) => ({
                   ...prev,
                   creatingNewSection: false,
                   selectedSection: sec,
-                }))
-              }
+                }));
+              }}
               className={`rounded-full border px-3.5 py-2 min-h-10 justify-center ${
                 active
                   ? "border-foreground bg-foreground"
@@ -228,32 +292,35 @@ export function ImportLessonSheet({
           );
         })}
         <Pressable
-          onPress={() =>
-            onChangeDraft((prev) => ({ ...prev, creatingNewSection: true }))
-          }
+          onPress={() => {
+            setUseAutoFolder(false);
+            onChangeDraft((prev) => ({ ...prev, creatingNewSection: true }));
+          }}
           className={`rounded-full border px-3.5 py-2 min-h-10 justify-center ${
-            draft.creatingNewSection
+            !(autoOption?.active ?? false) && draft.creatingNewSection
               ? "border-foreground bg-foreground"
               : "border-border bg-background"
           }`}
         >
           <Text
             className={`text-xs font-semibold ${
-              draft.creatingNewSection ? "text-background" : "text-foreground"
+              !(autoOption?.active ?? false) && draft.creatingNewSection
+                ? "text-background"
+                : "text-foreground"
             }`}
           >
-            + New Section
+            + New Folder
           </Text>
         </Pressable>
       </ScrollView>
 
-      {draft.creatingNewSection ? (
+      {!(autoOption?.active ?? false) && draft.creatingNewSection ? (
         <Input
           value={draft.newSectionName}
           onChangeText={(val) =>
             onChangeDraft((prev) => ({ ...prev, newSectionName: val }))
           }
-          placeholder="Name your new section (e.g. Cloud)"
+          placeholder="Name your new folder (e.g. Interview Prep)"
         />
       ) : null}
     </View>
@@ -361,14 +428,32 @@ export function ImportLessonSheet({
           />
 
           {isJson ? (
-            <Button
-              variant="default"
-              loading={activeAction === "json"}
-              disabled={isBusy}
-              onPress={() => void handleSaveJson()}
-            >
-              Save Visual Lesson
-            </Button>
+            <View className="gap-3">
+              {renderSectionPicker(
+                "Save To Folder",
+                jsonSuggestedFolder
+                  ? {
+                      label: `Auto: ${jsonSuggestedFolder}`,
+                      active: useAutoFolder,
+                      onSelect: () => {
+                        setUseAutoFolder(true);
+                        onChangeDraft((prev) => ({
+                          ...prev,
+                          creatingNewSection: false,
+                        }));
+                      },
+                    }
+                  : undefined
+              )}
+              <Button
+                variant="default"
+                loading={activeAction === "json"}
+                disabled={isBusy}
+                onPress={() => void handleSaveJson()}
+              >
+                {`Save to "${jsonTargetSection}"`}
+              </Button>
+            </View>
           ) : (
             <>
               {/* Unified Style Toggle (drives both In-App AI and Free Copy Prompt) */}
@@ -473,7 +558,7 @@ export function ImportLessonSheet({
                       {draft.aiDraft.reason}
                     </Text>
 
-                    {renderSectionPicker("Confirm or Change Section")}
+                    {renderSectionPicker("Confirm or Change Folder")}
 
                     <Button
                       variant="default"
@@ -488,26 +573,41 @@ export function ImportLessonSheet({
               ) : null}
 
               {hasAiKey ? (
-                <View className="gap-2.5">
-                  <Button
-                    variant="default"
-                    loading={activeAction === "ai"}
-                    disabled={isBusy || !draft.content.trim()}
-                    onPress={() => void handleCreateWithAi()}
-                  >
-                    {draft.aiDraft
-                      ? "Regenerate with AI"
-                      : "Create Visual Lesson"}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    loading={activeAction === "offline"}
-                    disabled={isBusy || !draft.content.trim()}
-                    onPress={() => void handleSaveOffline()}
-                  >
-                    Save Offline Without AI
-                  </Button>
+                <View className="gap-3">
+                  {!draft.aiDraft
+                    ? renderSectionPicker("Destination Folder", {
+                        label: "AI Auto",
+                        active: useAutoFolder,
+                        onSelect: () => {
+                          setUseAutoFolder(true);
+                          onChangeDraft((prev) => ({
+                            ...prev,
+                            creatingNewSection: false,
+                          }));
+                        },
+                      })
+                    : null}
+                  <View className="gap-2.5">
+                    <Button
+                      variant="default"
+                      loading={activeAction === "ai"}
+                      disabled={isBusy || !draft.content.trim()}
+                      onPress={() => void handleCreateWithAi()}
+                    >
+                      {draft.aiDraft
+                        ? "Regenerate with AI"
+                        : "Create Visual Lesson"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      loading={activeAction === "offline"}
+                      disabled={isBusy || !draft.content.trim()}
+                      onPress={() => void handleSaveOffline()}
+                    >
+                      {`Save Offline to "${effectiveSection}"`}
+                    </Button>
+                  </View>
                 </View>
               ) : (
                 <View className="gap-3">
@@ -518,14 +618,14 @@ export function ImportLessonSheet({
                     }
                     placeholder="Title (optional)"
                   />
-                  {renderSectionPicker("Save To Section")}
+                  {renderSectionPicker("Save To Folder")}
                   <Button
                     variant="default"
                     loading={activeAction === "offline"}
                     disabled={isBusy || !draft.content.trim()}
                     onPress={() => void handleSaveOffline()}
                   >
-                    Save Offline
+                    {`Save to "${effectiveSection}"`}
                   </Button>
                 </View>
               )}

@@ -14,6 +14,7 @@ export function buildWelcomeConcept(): Concept {
     tagline:
       "Turn any notes into bite-sized visual lessons, Feynman practice, and spaced repetition.",
     sourceHash: "afaiu-welcome-v1",
+    sortOrder: 0,
     isCustomOverride: false,
     updatedAt: now,
     deletedAt: null,

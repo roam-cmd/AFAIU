@@ -2,7 +2,7 @@
   "expo": {
     "name": "AFAIU",
     "slug": "afaiu",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -35,13 +35,23 @@
     "plugins": [
       "expo-sqlite",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#000000"
+        }
+      ]
     ],
     "extra": {
-      "releaseLabel": "v1.0.2",
+      "releaseLabel": "v1.1.0",
       "releaseNotes": [
-        "Added a 7-step interactive walkthrough on first launch covering every AFAIU feature.",
-        "Added an App Tutorial option in the Home menu so you can replay the guide anytime."
+        "Edit any lesson directly in the app with visual block controls, Raw JSON, or AI prompts.",
+        "Added Feynman explanation history with dates, AI clarity ratings, and an interactive React Flow progression chain.",
+        "AI Gap Spotter is now always visible in Feynman Mode and auto-runs when an AI key is saved.",
+        "Scheduling any Spaced Repetition rating automatically marks the lesson as read, with native Android due-day notifications.",
+        "Connect prerequisites, next lessons, and related topics inside any lesson (synced to Journey), plus sort and filter lessons inside folders."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

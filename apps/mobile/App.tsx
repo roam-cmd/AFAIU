@@ -26,10 +26,14 @@ import {
   type GridPulsePoint,
 } from "@/components/visuals/GridBackground";
 import { IntroGridOverlay } from "@/components/visuals/IntroGridOverlay";
+import { EditLessonScreen } from "@/screens/EditLessonScreen";
 import { FeynmanScreen } from "@/screens/FeynmanScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { JourneyScreen } from "@/screens/JourneyScreen";
-import { LessonDetailScreen } from "@/screens/LessonDetailScreen";
+import {
+  LessonDetailScreen,
+  type ConnectMode,
+} from "@/screens/LessonDetailScreen";
 import { OnboardingTutorialScreen } from "@/screens/OnboardingTutorialScreen";
 import { PracticeScreen } from "@/screens/PracticeScreen";
 import { SectionDetailScreen } from "@/screens/SectionDetailScreen";
@@ -40,21 +44,26 @@ import {
   ensureSection,
   getAppMeta,
   initDatabase,
+  listConceptLinks,
   listConcepts,
   listSections,
+  removeConceptLink,
   renameSection,
   saveFeynmanReview,
   setAppMeta,
   softDeleteConcept,
   toggleConceptCompleted,
+  updateConceptsOrder,
+  upsertConceptLink,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
-import type { Section } from "@/schemas/lesson";
+import type { ConceptLink, Section } from "@/schemas/lesson";
 import { hasAnyAiKey } from "@/services/aiLessonService";
 import {
   checkForOtaUpdate,
   fetchAndReloadOtaUpdate,
 } from "@/services/appUpdates";
+import { syncSpacedReviewNotifications } from "@/services/reviewNotificationService";
 
 type ScreenMode =
   | "home"
@@ -64,13 +73,14 @@ type ScreenMode =
   | "dateDial"
   | "section"
   | "detail"
+  | "edit"
   | "feynman"
   | "import"
   | "settings";
 
 type PendingConfirm =
   | {
-      kind: "discardImport" | "discardSettings" | "exitFeynman";
+      kind: "discardImport" | "discardSettings" | "exitFeynman" | "discardEdit";
       title: string;
       message: string;
       confirmLabel: string;
@@ -108,16 +118,20 @@ function AfaiuApp() {
   const [gridPulse, setGridPulse] = useState<GridPulsePoint | null>(null);
   const [concepts, setConcepts] = useState<ConceptWithProgress[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
+  const [conceptLinks, setConceptLinks] = useState<ConceptLink[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
   const [activeSectionName, setActiveSectionName] = useState<string | null>(null);
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [mode, setMode] = useState<ScreenMode>("home");
-  const [settingsReturnTo, setSettingsReturnTo] = useState<"home" | "import">("home");
+  const [settingsReturnTo, setSettingsReturnTo] = useState<
+    "home" | "import" | "feynman" | "edit"
+  >("home");
   const [importReturnTo, setImportReturnTo] = useState<"home" | "section">("home");
   const [feynmanReturnTo, setFeynmanReturnTo] = useState<"home" | "detail">("detail");
   const [reviewQueueSlugs, setReviewQueueSlugs] = useState<string[]>([]);
   const [reviewQueueIndex, setReviewQueueIndex] = useState(0);
   const [feynmanDirty, setFeynmanDirty] = useState(false);
+  const [editDirty, setEditDirty] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [practiceSessionActive, setPracticeSessionActive] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
@@ -136,15 +150,17 @@ function AfaiuApp() {
     try {
       setError(null);
       await initDatabase();
-      const [conceptRows, sectionRows, aiConnected, onboardingDone] =
+      const [conceptRows, sectionRows, linkRows, aiConnected, onboardingDone] =
         await Promise.all([
           listConcepts(),
           listSections(),
+          listConceptLinks(),
           hasAnyAiKey(),
           getAppMeta("onboarding_completed"),
         ]);
       setConcepts(conceptRows);
       setSections(sectionRows);
+      setConceptLinks(linkRows);
       setHasAiKey(aiConnected);
       if (onboardingDone !== "1") {
         setMode("tutorial");
@@ -164,6 +180,12 @@ function AfaiuApp() {
       }
     });
   }, [loadLibrary]);
+
+  useEffect(() => {
+    if (!loading) {
+      void syncSpacedReviewNotifications(concepts);
+    }
+  }, [concepts, loading]);
 
   const completionsByDate = useMemo(() => {
     const map = new Map<string, number>();
@@ -277,6 +299,26 @@ function AfaiuApp() {
     performCloseFeynman();
   }, [feynmanDirty, performCloseFeynman]);
 
+  const performCloseEdit = useCallback(() => {
+    setPendingConfirm(null);
+    setEditDirty(false);
+    setMode("detail");
+  }, []);
+
+  const requestCloseEdit = useCallback(() => {
+    if (editDirty) {
+      setPendingConfirm({
+        kind: "discardEdit",
+        title: "Discard lesson edits?",
+        message: "Your unsaved changes to this lesson will be lost.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep Editing",
+      });
+      return;
+    }
+    performCloseEdit();
+  }, [editDirty, performCloseEdit]);
+
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (pendingConfirm) {
@@ -294,6 +336,10 @@ function AfaiuApp() {
       }
       if (mode === "practice" && !practiceSessionActive) {
         setMode("home");
+        return true;
+      }
+      if (mode === "edit") {
+        requestCloseEdit();
         return true;
       }
       if (mode === "feynman") {
@@ -326,6 +372,7 @@ function AfaiuApp() {
     pendingConfirm,
     practiceSessionActive,
     activeSectionName,
+    requestCloseEdit,
     requestCloseFeynman,
     requestCloseImport,
     requestCloseSettings,
@@ -364,9 +411,53 @@ function AfaiuApp() {
 
   const handleDeleteConcept = async (concept: ConceptWithProgress) => {
     await softDeleteConcept(concept.id);
+    const [updated, updatedLinks] = await Promise.all([
+      listConcepts(),
+      listConceptLinks(),
+    ]);
+    setConcepts(updated);
+    setConceptLinks(updatedLinks);
+    goHome();
+  };
+
+  const handleConnectLesson = async (
+    currentConceptId: string,
+    otherConceptId: string,
+    connectMode: ConnectMode
+  ) => {
+    if (connectMode === "prereq") {
+      await upsertConceptLink({
+        sourceId: otherConceptId,
+        targetId: currentConceptId,
+        relation: "prerequisite",
+      });
+    } else if (connectMode === "next") {
+      await upsertConceptLink({
+        sourceId: currentConceptId,
+        targetId: otherConceptId,
+        relation: "prerequisite",
+      });
+    } else {
+      await upsertConceptLink({
+        sourceId: currentConceptId,
+        targetId: otherConceptId,
+        relation: "related",
+      });
+    }
+    const updatedLinks = await listConceptLinks();
+    setConceptLinks(updatedLinks);
+  };
+
+  const handleUnlinkLesson = async (linkId: string) => {
+    await removeConceptLink(linkId);
+    const updatedLinks = await listConceptLinks();
+    setConceptLinks(updatedLinks);
+  };
+
+  const handleReorderSectionConcepts = async (orderedIds: string[]) => {
+    await updateConceptsOrder(orderedIds);
     const updated = await listConcepts();
     setConcepts(updated);
-    goHome();
   };
 
   const handleCreateSection = async (name: string, description: string) => {
@@ -444,7 +535,7 @@ function AfaiuApp() {
       easeFactor: scheduled.easeFactor,
       repetitions: scheduled.repetitions,
       feynmanNote: target.feynmanNote ?? "",
-      markCompleted: gotIt && target.completedAt !== null,
+      markCompleted: true,
     });
     const updated = await listConcepts();
     setConcepts(updated);
@@ -495,6 +586,8 @@ function AfaiuApp() {
                 performCloseImport();
               } else if (pendingConfirm.kind === "discardSettings") {
                 performCloseSettings();
+              } else if (pendingConfirm.kind === "discardEdit") {
+                performCloseEdit();
               } else {
                 performCloseFeynman();
               }
@@ -503,7 +596,93 @@ function AfaiuApp() {
         </View>
       ) : null}
 
-      {mode === "tutorial" ? (
+      {/* Keep FeynmanScreen & EditLessonScreen mounted when jumping to Settings to add an AI key so drafts are 100% preserved */}
+      {activeConcept &&
+      (mode === "feynman" ||
+        (mode === "settings" && settingsReturnTo === "feynman")) ? (
+        <View
+          style={{
+            flex: 1,
+            display: mode === "feynman" ? "flex" : "none",
+          }}
+        >
+          <FeynmanScreen
+            key={activeConcept.id}
+            concept={activeConcept}
+            hasAiKey={hasAiKey}
+            queuePosition={
+              reviewQueueSlugs.length > 1
+                ? {
+                    current: reviewQueueIndex + 1,
+                    total: reviewQueueSlugs.length,
+                  }
+                : null
+            }
+            onDirtyChange={setFeynmanDirty}
+            onOpenSettings={() => {
+              setPendingConfirm(null);
+              setSettingsReturnTo("feynman");
+              setMode("settings");
+            }}
+            onRequestClose={requestCloseFeynman}
+            onCompleteReview={async (payload) => {
+              await saveFeynmanReview(payload);
+              const updated = await listConcepts();
+              setConcepts(updated);
+              if (
+                reviewQueueSlugs.length > 0 &&
+                reviewQueueIndex + 1 < reviewQueueSlugs.length
+              ) {
+                const nextIdx = reviewQueueIndex + 1;
+                setReviewQueueIndex(nextIdx);
+                setSelectedSlug(reviewQueueSlugs[nextIdx]);
+              } else {
+                goHome();
+              }
+            }}
+          />
+        </View>
+      ) : null}
+
+      {activeConcept &&
+      (mode === "edit" ||
+        (mode === "settings" && settingsReturnTo === "edit")) ? (
+        <View
+          style={{
+            flex: 1,
+            display: mode === "edit" ? "flex" : "none",
+          }}
+        >
+          <EditLessonScreen
+            key={`edit-${activeConcept.id}`}
+            concept={activeConcept}
+            sections={sectionNameList}
+            hasAiKey={hasAiKey}
+            onDirtyChange={setEditDirty}
+            onOpenSettings={() => {
+              setPendingConfirm(null);
+              setSettingsReturnTo("edit");
+              setMode("settings");
+            }}
+            onRequestClose={requestCloseEdit}
+            onSaved={async (updatedConcept) => {
+              const [refreshedConcepts, refreshedSections] = await Promise.all([
+                listConcepts(),
+                listSections(),
+              ]);
+              setConcepts(refreshedConcepts);
+              setSections(refreshedSections);
+              setSelectedSlug(updatedConcept.slug);
+              if (activeSectionName) {
+                setActiveSectionName(updatedConcept.category);
+              }
+              setMode("detail");
+            }}
+          />
+        </View>
+      ) : null}
+
+      {mode === "feynman" || mode === "edit" ? null : mode === "tutorial" ? (
         <OnboardingTutorialScreen
           onFinish={() => {
             void setAppMeta("onboarding_completed", "1");
@@ -538,6 +717,7 @@ function AfaiuApp() {
       ) : mode === "journey" ? (
         <JourneyScreen
           concepts={concepts}
+          conceptLinks={conceptLinks}
           folderNames={sectionNameList}
           hasAiKey={hasAiKey}
           onOpenLesson={(slug) => {
@@ -553,45 +733,23 @@ function AfaiuApp() {
             setMode("feynman");
           }}
         />
-      ) : mode === "feynman" && activeConcept ? (
-        <FeynmanScreen
-          key={activeConcept.id}
-          concept={activeConcept}
-          hasAiKey={hasAiKey}
-          queuePosition={
-            reviewQueueSlugs.length > 1
-              ? { current: reviewQueueIndex + 1, total: reviewQueueSlugs.length }
-              : null
-          }
-          onDirtyChange={setFeynmanDirty}
-          onRequestClose={requestCloseFeynman}
-          onCompleteReview={async (payload) => {
-            await saveFeynmanReview(payload);
-            const updated = await listConcepts();
-            setConcepts(updated);
-            if (
-              reviewQueueSlugs.length > 0 &&
-              reviewQueueIndex + 1 < reviewQueueSlugs.length
-            ) {
-              const nextIdx = reviewQueueIndex + 1;
-              setReviewQueueIndex(nextIdx);
-              setSelectedSlug(reviewQueueSlugs[nextIdx]);
-            } else {
-              goHome();
-            }
-          }}
-        />
       ) : mode === "settings" ? (
         <SettingsScreen
           onAiKeyChanged={setHasAiKey}
           onLibrarySynced={async () => {
-            const [refreshedConcepts, refreshedSections] = await Promise.all([
-              listConcepts(),
-              listSections(),
-            ]);
+            const [refreshedConcepts, refreshedSections, refreshedLinks] =
+              await Promise.all([
+                listConcepts(),
+                listSections(),
+                listConceptLinks(),
+              ]);
             setConcepts(refreshedConcepts);
             setSections(refreshedSections);
+            setConceptLinks(refreshedLinks);
           }}
+          onReminderSettingsChanged={() =>
+            syncSpacedReviewNotifications(concepts)
+          }
           onDirtyChange={setSettingsDirty}
           onRequestClose={requestCloseSettings}
         />
@@ -623,9 +781,21 @@ function AfaiuApp() {
       ) : mode === "detail" && activeConcept ? (
         <LessonDetailScreen
           concept={activeConcept}
+          allConcepts={concepts}
+          conceptLinks={conceptLinks}
           onBack={() => {
             setSelectedSlug(null);
             setMode(activeSectionName ? "section" : "home");
+          }}
+          onEdit={(concept) => {
+            setPendingConfirm(null);
+            setEditDirty(false);
+            setSelectedSlug(concept.slug);
+            setMode("edit");
+          }}
+          onOpenLesson={(slug) => {
+            setSelectedSlug(slug);
+            setMode("detail");
           }}
           onStartFeynman={(concept) => {
             setReviewQueueSlugs([]);
@@ -634,6 +804,10 @@ function AfaiuApp() {
             setFeynmanReturnTo("detail");
             setMode("feynman");
           }}
+          onConnectLesson={(otherId, connectMode) =>
+            handleConnectLesson(activeConcept.id, otherId, connectMode)
+          }
+          onUnlinkLesson={handleUnlinkLesson}
           onToggleDone={(concept) => void handleToggleDone(concept)}
           onDelete={(concept) => void handleDeleteConcept(concept)}
         />
@@ -649,6 +823,7 @@ function AfaiuApp() {
             setSelectedSlug(slug);
             setMode("detail");
           }}
+          onReorderConcepts={handleReorderSectionConcepts}
           onAddLessonHere={() => openImportFlow(activeSectionName, "section")}
         />
       ) : (
