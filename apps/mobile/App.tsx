@@ -38,6 +38,7 @@ import { OnboardingTutorialScreen } from "@/screens/OnboardingTutorialScreen";
 import { PracticeScreen } from "@/screens/PracticeScreen";
 import { SectionDetailScreen } from "@/screens/SectionDetailScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
+import { UpdateAvailableScreen } from "@/screens/UpdateAvailableScreen";
 import { calculateNextReview, isReviewDue } from "@/services/feynmanEngine";
 import {
   deleteSectionAndLessons,
@@ -62,6 +63,7 @@ import { hasAnyAiKey } from "@/services/aiLessonService";
 import {
   checkForOtaUpdate,
   fetchAndReloadOtaUpdate,
+  type OtaUpdateStatus,
 } from "@/services/appUpdates";
 import { syncSpacedReviewNotifications } from "@/services/reviewNotificationService";
 
@@ -143,8 +145,8 @@ function AfaiuApp() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hasAiKey, setHasAiKey] = useState(false);
-  const [updateAvailable, setUpdateAvailable] = useState(false);
-  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [otaUpdate, setOtaUpdate] = useState<OtaUpdateStatus | null>(null);
+  const [dismissedUpdate, setDismissedUpdate] = useState(false);
 
   const loadLibrary = useCallback(async () => {
     try {
@@ -176,7 +178,7 @@ function AfaiuApp() {
     void loadLibrary();
     void checkForOtaUpdate().then((status) => {
       if (status.available) {
-        setUpdateAvailable(true);
+        setOtaUpdate(status);
       }
     });
   }, [loadLibrary]);
@@ -557,11 +559,15 @@ function AfaiuApp() {
     setGridPulse({ x, y, key: Date.now() });
   }, []);
 
+  const showUpdateTakeover =
+    Boolean(otaUpdate?.available) && !dismissedUpdate;
+
   const showFloatingNav =
-    mode === "home" ||
-    mode === "journey" ||
-    mode === "dateDial" ||
-    (mode === "practice" && !practiceSessionActive);
+    !showUpdateTakeover &&
+    (mode === "home" ||
+      mode === "journey" ||
+      mode === "dateDial" ||
+      (mode === "practice" && !practiceSessionActive));
 
   const activeNavTab: NavTabId =
     mode === "practice" || mode === "journey" || mode === "dateDial"
@@ -682,7 +688,14 @@ function AfaiuApp() {
         </View>
       ) : null}
 
-      {mode === "feynman" || mode === "edit" ? null : mode === "tutorial" ? (
+      {showUpdateTakeover && otaUpdate ? (
+        <UpdateAvailableScreen
+          releaseLabel={otaUpdate.releaseLabel}
+          releaseNotes={otaUpdate.releaseNotes}
+          onApplyUpdate={fetchAndReloadOtaUpdate}
+          onSkipOffline={() => setDismissedUpdate(true)}
+        />
+      ) : mode === "feynman" || mode === "edit" ? null : mode === "tutorial" ? (
         <OnboardingTutorialScreen
           onFinish={() => {
             void setAppMeta("onboarding_completed", "1");
@@ -847,12 +860,6 @@ function AfaiuApp() {
           loading={loading}
           error={error}
           hasAiKey={hasAiKey}
-          updateAvailable={updateAvailable}
-          applyingUpdate={applyingUpdate}
-          onApplyUpdate={() => {
-            setApplyingUpdate(true);
-            void fetchAndReloadOtaUpdate().finally(() => setApplyingUpdate(false));
-          }}
           onOpenDateDial={() => setMode("dateDial")}
           onCreateSection={handleCreateSection}
           onRenameSection={handleRenameSection}

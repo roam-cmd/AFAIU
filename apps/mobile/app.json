@@ -45,11 +45,11 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.1",
+      "releaseLabel": "v1.1.2",
       "releaseNotes": [
-        "Tapping any node on the Journey or Feynman History graph now highlights and animates all of its incoming and outgoing connection lines.",
-        "Added an All Schedules tab on the Calendar view so you can see every upcoming Spaced Repetition review grouped by date.",
-        "Added a quick Spaced Repetition schedule list inside the Practice tab for one-tap review access."
+        "All Schedules is now a full monochrome month calendar shaded by how many lessons are scheduled each day — tap any day to view and review its lessons below.",
+        "When a new app update is ready, AFAIU now opens a dedicated full-screen What's New screen on launch instead of a top banner.",
+        "Refreshed the Getting Started lesson and interactive App Tutorial to cover lesson editing, Feynman history, connected lessons, folder sorting, and spaced reminders."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

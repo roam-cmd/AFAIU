@@ -362,32 +362,65 @@ export async function listSections(): Promise<Section[]> {
 
 async function seedStarterLessonIfFreshInstall(): Promise<void> {
   const db = await getDb();
+  const welcome = buildWelcomeConcept();
   const countRow = await db.getFirstAsync<{ count: number }>(
     "SELECT COUNT(*) as count FROM concepts"
   );
-  if ((countRow?.count ?? 0) > 0) {
+
+  if ((countRow?.count ?? 0) === 0) {
+    await ensureSection(WELCOME_SECTION_NAME, WELCOME_SECTION_DESCRIPTION);
+    await db.runAsync(
+      `INSERT OR IGNORE INTO concepts (id, slug, title, category, tagline, source_hash, sort_order, is_custom_override, updated_at, deleted_at, blocks_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        welcome.id,
+        welcome.slug,
+        welcome.title,
+        welcome.category,
+        welcome.tagline,
+        welcome.sourceHash,
+        0,
+        0,
+        welcome.updatedAt,
+        null,
+        JSON.stringify(welcome.blocks),
+      ]
+    );
     return;
   }
 
-  const welcome = buildWelcomeConcept();
-  await ensureSection(WELCOME_SECTION_NAME, WELCOME_SECTION_DESCRIPTION);
-
-  await db.runAsync(
-    `INSERT OR IGNORE INTO concepts (id, slug, title, category, tagline, source_hash, is_custom_override, updated_at, deleted_at, blocks_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      welcome.id,
-      welcome.slug,
-      welcome.title,
-      welcome.category,
-      welcome.tagline,
-      welcome.sourceHash,
-      0,
-      welcome.updatedAt,
-      null,
-      JSON.stringify(welcome.blocks),
-    ]
+  // Auto-upgrade the untouched starter lesson when Getting Started content evolves
+  const existingWelcome = await db.getFirstAsync<{
+    id: string;
+    source_hash: string;
+    is_custom_override: number;
+    deleted_at: string | null;
+  }>(
+    `SELECT id, source_hash, is_custom_override, deleted_at
+     FROM concepts WHERE slug = ?`,
+    [welcome.slug]
   );
+
+  if (
+    existingWelcome &&
+    existingWelcome.deleted_at === null &&
+    existingWelcome.is_custom_override === 0 &&
+    existingWelcome.source_hash !== welcome.sourceHash
+  ) {
+    await db.runAsync(
+      `UPDATE concepts
+       SET title = ?, tagline = ?, source_hash = ?, blocks_json = ?, updated_at = ?
+       WHERE id = ?`,
+      [
+        welcome.title,
+        welcome.tagline,
+        welcome.sourceHash,
+        JSON.stringify(welcome.blocks),
+        welcome.updatedAt,
+        existingWelcome.id,
+      ]
+    );
+  }
 }
 
 function rowToConcept(row: ConceptRow): ConceptWithProgress {

@@ -20,7 +20,7 @@ import Animated, {
   withSpring,
   type SharedValue,
 } from "react-native-reanimated";
-import { Brain, X } from "lucide-react-native";
+import { Brain, ChevronLeft, ChevronRight, X } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -49,6 +49,7 @@ const MIN_OFFSET = -30;
 const MAX_OFFSET = 60;
 const VISIBLE_SLOTS = [-3, -2, -1, 0, 1, 2, 3];
 
+const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const WEEKDAYS_LONG = [
   "Sunday",
   "Monday",
@@ -193,6 +194,12 @@ export function DateDialModal({
   onGridTap,
 }: DateDialModalProps) {
   const [viewMode, setViewMode] = useState<"dial" | "list">("dial");
+  const [calMonth, setCalMonth] = useState<Date>(
+    () => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
+  );
+  const [selectedCalKey, setSelectedCalKey] = useState<string>(() =>
+    toDateKey(selectedDate)
+  );
   const { height: screenHeight } = Dimensions.get("window");
   const dialHeight = Math.min(540, Math.max(430, screenHeight * 0.62));
   const centerY = dialHeight / 2;
@@ -342,6 +349,89 @@ export function DateDialModal({
     return match?.items ?? [];
   }, [scheduleGroups, focusedKey]);
 
+  const scheduleMap = useMemo(() => {
+    const map = new Map<string, typeof scheduleGroups[number]>();
+    for (const g of scheduleGroups) {
+      map.set(g.dateKey, g);
+    }
+    return map;
+  }, [scheduleGroups]);
+
+  // Default calendar selection to Today (if it has due items) or nearest due day
+  useEffect(() => {
+    if (viewMode !== "list") return;
+    if (scheduleMap.has(selectedCalKey)) return;
+    if (scheduleMap.has(todayKey)) {
+      setSelectedCalKey(todayKey);
+      setCalMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+      return;
+    }
+    if (scheduleGroups.length > 0) {
+      const first = scheduleGroups[0];
+      setSelectedCalKey(first.dateKey);
+      setCalMonth(
+        new Date(first.dateObj.getFullYear(), first.dateObj.getMonth(), 1)
+      );
+    }
+  }, [viewMode, scheduleMap, scheduleGroups, selectedCalKey, today, todayKey]);
+
+  const calendarCells = useMemo(() => {
+    const year = calMonth.getFullYear();
+    const month = calMonth.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{
+      key: string;
+      day: number | null;
+      dateKey: string | null;
+      count: number;
+    }> = [];
+
+    for (let i = 0; i < firstWeekday; i += 1) {
+      cells.push({ key: `pad-start-${i}`, day: null, dateKey: null, count: 0 });
+    }
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const dateObj = new Date(year, month, d);
+      const dk = toDateKey(dateObj);
+      const count = scheduleMap.get(dk)?.items.length ?? 0;
+      cells.push({ key: dk, day: d, dateKey: dk, count });
+    }
+    while (cells.length % 7 !== 0) {
+      cells.push({
+        key: `pad-end-${cells.length}`,
+        day: null,
+        dateKey: null,
+        count: 0,
+      });
+    }
+    return cells;
+  }, [calMonth, scheduleMap]);
+
+  const calendarWeeks = useMemo(() => {
+    const rows: Array<typeof calendarCells> = [];
+    for (let i = 0; i < calendarCells.length; i += 7) {
+      rows.push(calendarCells.slice(i, i + 7));
+    }
+    return rows;
+  }, [calendarCells]);
+
+  const selectedDayGroup = useMemo(() => {
+    const existing = scheduleMap.get(selectedCalKey);
+    if (existing) return existing;
+    const [y, m, d] = selectedCalKey.split("-").map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    return {
+      dateKey: selectedCalKey,
+      dateObj,
+      isToday: selectedCalKey === todayKey,
+      heading:
+        selectedCalKey === todayKey
+          ? "Today"
+          : `${WEEKDAYS_LONG[dateObj.getDay()]} · ${MONTHS_SHORT[dateObj.getMonth()]} ${dateObj.getDate()}, ${dateObj.getFullYear()}`,
+      items: [] as ConceptWithProgress[],
+    };
+  }, [scheduleMap, selectedCalKey, todayKey]);
+
   const arcStartRad = (-64 * Math.PI) / 180;
   const arcEndRad = (64 * Math.PI) / 180;
   const arcPath = `M ${ARC_CENTER_X + ARC_RADIUS * Math.cos(arcStartRad)} ${centerY + ARC_RADIUS * Math.sin(arcStartRad)} A ${ARC_RADIUS} ${ARC_RADIUS} 0 0 1 ${ARC_CENTER_X + ARC_RADIUS * Math.cos(arcEndRad)} ${centerY + ARC_RADIUS * Math.sin(arcEndRad)}`;
@@ -416,87 +506,256 @@ export function DateDialModal({
           className="flex-1 mt-3"
           contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 24, gap: 14 }}
         >
-          {scheduleGroups.length === 0 ? (
-            <Card className="p-6 border-border bg-card items-center gap-2 mt-4">
-              <Text className="text-base font-semibold text-foreground">
-                No spaced reviews scheduled yet
-              </Text>
-              <Text variant="muted" className="text-center">
-                Complete a Feynman or Cloze session on any lesson to schedule automatic spaced reviews here.
-              </Text>
-            </Card>
-          ) : (
-            scheduleGroups.map((group) => (
-              <View key={group.dateKey} className="gap-2">
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-xs font-bold uppercase tracking-widest text-foreground">
-                    {group.heading}
+          {/* Full Month Monochrome Calendar Grid */}
+          <Card className="p-3.5 border-border bg-card gap-3">
+            {/* Month Header with Prev / Next */}
+            <View className="flex-row items-center justify-between">
+              <Pressable
+                onPress={() =>
+                  setCalMonth(
+                    (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                  )
+                }
+                hitSlop={8}
+                className="w-9 h-9 rounded-lg border border-border bg-background items-center justify-center active:opacity-75"
+              >
+                <ChevronLeft size={16} color="#FFFFFF" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setCalMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+                  setSelectedCalKey(todayKey);
+                }}
+              >
+                <Text className="text-sm font-bold tracking-wider text-foreground uppercase">
+                  {`${MONTHS_LONG[calMonth.getMonth()]} ${calMonth.getFullYear()}`}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() =>
+                  setCalMonth(
+                    (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                  )
+                }
+                hitSlop={8}
+                className="w-9 h-9 rounded-lg border border-border bg-background items-center justify-center active:opacity-75"
+              >
+                <ChevronRight size={16} color="#FFFFFF" />
+              </Pressable>
+            </View>
+
+            {/* Weekday Header Row */}
+            <View className="flex-row">
+              {WEEKDAYS_SHORT.map((wd) => (
+                <View key={wd} className="flex-1 items-center py-1">
+                  <Text
+                    style={{ fontFamily: "monospace" }}
+                    className="text-[10px] font-semibold uppercase text-muted-foreground"
+                  >
+                    {wd}
                   </Text>
-                  <Badge variant={group.isToday ? "default" : "outline"}>
-                    {`${group.items.length} ${group.isToday ? "DUE" : "SCHEDULED"}`}
-                  </Badge>
                 </View>
+              ))}
+            </View>
 
-                {group.isToday && onStartReviewForDate && group.items.length > 1 ? (
-                  <Button
-                    variant="default"
-                    size="sm"
-                    onPress={() => onStartReviewForDate(group.dateKey)}
-                  >
-                    {`Review All ${group.items.length} Due Today`}
-                  </Button>
-                ) : null}
+            {/* Calendar Grid Rows */}
+            <View className="gap-1.5">
+              {calendarWeeks.map((week, wIdx) => (
+                <View key={`wk-${wIdx}`} className="flex-row gap-1.5">
+                  {week.map((cell) => {
+                    if (!cell.day || !cell.dateKey) {
+                      return <View key={cell.key} className="flex-1 h-11" />;
+                    }
+                    const isSelected = selectedCalKey === cell.dateKey;
+                    const isTodayCell = todayKey === cell.dateKey;
 
-                {group.items.map((item) => (
-                  <Card
-                    key={`sched-${item.id}`}
-                    className="p-3.5 border-border bg-card gap-2.5"
-                  >
-                    <View className="flex-row flex-wrap items-center justify-between gap-1.5">
-                      <Badge variant="outline">{item.category}</Badge>
-                      <Text
-                        style={{ fontFamily: "monospace" }}
-                        className="text-[11px] text-muted-foreground"
+                    // 4-level monochrome intensity scale by scheduled lesson count
+                    let bgColor = "#09090B";
+                    let textColor = "#A1A1AA";
+                    let borderColor = "#27272A";
+                    if (cell.count === 1) {
+                      bgColor = "#27272A";
+                      textColor = "#FFFFFF";
+                      borderColor = "#3F3F46";
+                    } else if (cell.count >= 2 && cell.count <= 3) {
+                      bgColor = "#A1A1AA";
+                      textColor = "#000000";
+                      borderColor = "#D4D4D8";
+                    } else if (cell.count >= 4) {
+                      bgColor = "#FFFFFF";
+                      textColor = "#000000";
+                      borderColor = "#FFFFFF";
+                    }
+
+                    if (isSelected) {
+                      borderColor = "#FFFFFF";
+                    }
+
+                    return (
+                      <Pressable
+                        key={cell.key}
+                        onPress={() => setSelectedCalKey(cell.dateKey!)}
+                        style={{
+                          backgroundColor: bgColor,
+                          borderColor,
+                          borderWidth: isSelected ? 2 : 1,
+                        }}
+                        className="flex-1 h-11 rounded-lg items-center justify-center active:opacity-80"
                       >
-                        {`Interval ${item.intervalDays || 1}d · Rep #${item.repetitions}`}
-                      </Text>
-                    </View>
-                    <Text className="text-sm font-semibold text-foreground">
-                      {item.title}
+                        <Text
+                          style={{ fontFamily: "monospace", color: textColor }}
+                          className="text-xs font-bold"
+                        >
+                          {cell.day}
+                        </Text>
+                        {cell.count > 0 ? (
+                          <Text
+                            style={{
+                              fontFamily: "monospace",
+                              color: textColor,
+                              opacity: 0.85,
+                            }}
+                            className="text-[9px] font-semibold -mt-0.5"
+                          >
+                            {`${cell.count}`}
+                          </Text>
+                        ) : isTodayCell ? (
+                          <View className="w-1 h-1 rounded-full bg-foreground mt-0.5" />
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+
+            {/* Monochrome Intensity Legend */}
+            <View className="flex-row items-center justify-between pt-1.5 border-t border-border">
+              <Text className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Lessons Scheduled
+              </Text>
+              <View className="flex-row items-center gap-2">
+                {[
+                  { label: "0", bg: "#09090B", border: "#27272A" },
+                  { label: "1", bg: "#27272A", border: "#3F3F46" },
+                  { label: "2-3", bg: "#A1A1AA", border: "#D4D4D8" },
+                  { label: "4+", bg: "#FFFFFF", border: "#FFFFFF" },
+                ].map((lv) => (
+                  <View key={lv.label} className="flex-row items-center gap-1">
+                    <View
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: 3,
+                        backgroundColor: lv.bg,
+                        borderWidth: 1,
+                        borderColor: lv.border,
+                      }}
+                    />
+                    <Text
+                      style={{ fontFamily: "monospace" }}
+                      className="text-[10px] text-muted-foreground"
+                    >
+                      {lv.label}
                     </Text>
-                    <View className="flex-row gap-2">
-                      {onStartFeynmanConcept ? (
-                        <Button
-                          variant={group.isToday ? "default" : "secondary"}
-                          size="sm"
-                          className="flex-1"
-                          icon={
-                            <Brain
-                              size={13}
-                              color={group.isToday ? "#000000" : "#FFFFFF"}
-                            />
-                          }
-                          onPress={() => onStartFeynmanConcept(item.slug)}
-                        >
-                          Review
-                        </Button>
-                      ) : null}
-                      {onOpenConcept ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="flex-1"
-                          onPress={() => onOpenConcept(item.slug)}
-                        >
-                          Open Lesson
-                        </Button>
-                      ) : null}
-                    </View>
-                  </Card>
+                  </View>
                 ))}
               </View>
-            ))
-          )}
+            </View>
+          </Card>
+
+          {/* Selected Day Scheduled Lessons Below */}
+          <View className="gap-2.5">
+            <View className="flex-row items-center justify-between gap-2">
+              <Text className="text-xs font-bold uppercase tracking-widest text-foreground flex-1">
+                {selectedDayGroup.heading}
+              </Text>
+              <Badge
+                variant={
+                  selectedDayGroup.items.length > 0 && selectedDayGroup.isToday
+                    ? "default"
+                    : "outline"
+                }
+              >
+                {selectedDayGroup.items.length === 0
+                  ? "NONE"
+                  : `${selectedDayGroup.items.length} ${selectedDayGroup.isToday ? "DUE" : "SCHEDULED"}`}
+              </Badge>
+            </View>
+
+            {selectedDayGroup.isToday &&
+            onStartReviewForDate &&
+            selectedDayGroup.items.length > 1 ? (
+              <Button
+                variant="default"
+                size="sm"
+                onPress={() => onStartReviewForDate(selectedDayGroup.dateKey)}
+              >
+                {`Review All ${selectedDayGroup.items.length} Due Today`}
+              </Button>
+            ) : null}
+
+            {selectedDayGroup.items.length === 0 ? (
+              <Card className="p-4 border-border bg-card items-center gap-1.5">
+                <Text className="text-sm font-semibold text-foreground">
+                  No lessons scheduled for this day
+                </Text>
+                <Text className="text-xs text-muted-foreground text-center">
+                  Tap any shaded day above to inspect its scheduled reviews.
+                </Text>
+              </Card>
+            ) : (
+              selectedDayGroup.items.map((item) => (
+                <Card
+                  key={`sched-${item.id}`}
+                  className="p-3.5 border-border bg-card gap-2.5"
+                >
+                  <View className="flex-row flex-wrap items-center justify-between gap-1.5">
+                    <Badge variant="outline">{item.category}</Badge>
+                    <Text
+                      style={{ fontFamily: "monospace" }}
+                      className="text-[11px] text-muted-foreground"
+                    >
+                      {`Interval ${item.intervalDays || 1}d · Rep #${item.repetitions}`}
+                    </Text>
+                  </View>
+                  <Text className="text-sm font-semibold text-foreground">
+                    {item.title}
+                  </Text>
+                  <View className="flex-row gap-2">
+                    {onStartFeynmanConcept ? (
+                      <Button
+                        variant={selectedDayGroup.isToday ? "default" : "secondary"}
+                        size="sm"
+                        className="flex-1"
+                        icon={
+                          <Brain
+                            size={13}
+                            color={selectedDayGroup.isToday ? "#000000" : "#FFFFFF"}
+                          />
+                        }
+                        onPress={() => onStartFeynmanConcept(item.slug)}
+                      >
+                        Review
+                      </Button>
+                    ) : null}
+                    {onOpenConcept ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1"
+                        onPress={() => onOpenConcept(item.slug)}
+                      >
+                        Open Lesson
+                      </Button>
+                    ) : null}
+                  </View>
+                </Card>
+              ))
+            )}
+          </View>
         </ScrollView>
       ) : (
         <>

@@ -39,9 +39,6 @@ interface HomeScreenProps {
   loading: boolean;
   error: string | null;
   hasAiKey: boolean;
-  updateAvailable: boolean;
-  applyingUpdate: boolean;
-  onApplyUpdate: () => void;
   onOpenDateDial: () => void;
   onCreateSection: (name: string, description: string) => Promise<void>;
   onRenameSection: (
@@ -83,9 +80,6 @@ export function HomeScreen({
   loading,
   error,
   hasAiKey,
-  updateAvailable,
-  applyingUpdate,
-  onApplyUpdate,
   onOpenDateDial,
   onCreateSection,
   onRenameSection,
@@ -551,27 +545,6 @@ export function HomeScreen({
                 </View>
               )}
             </Animated.View>
-          ) : null}
-
-          {updateAvailable ? (
-            <Card className="p-3.5 border-foreground bg-card flex-row items-center justify-between gap-3">
-              <View className="flex-1">
-                <Text className="text-sm font-semibold text-foreground">
-                  Update Available
-                </Text>
-                <Text className="text-xs text-muted-foreground mt-0.5">
-                  A newer version of AFAIU is ready.
-                </Text>
-              </View>
-              <Button
-                variant="default"
-                size="sm"
-                loading={applyingUpdate}
-                onPress={onApplyUpdate}
-              >
-                Update
-              </Button>
-            </Card>
           ) : null}
 
           {searchOpen ? (

@@ -361,3 +361,12 @@
 - **Affected files:** `apps/mobile/src/screens/JourneyScreen.tsx`, `apps/mobile/src/components/visuals/FeynmanHistoryFlow.tsx`, `apps/mobile/src/components/visuals/DateDialModal.tsx`, `apps/mobile/src/screens/PracticeScreen.tsx`, `apps/mobile/App.tsx`.
 - **Verification:** `cd apps/mobile && npm test` (19/19 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,745 modules bundled cleanly).
 - **Next steps:** Ready for instant OTA update (`--update` -> `v1.1.1`) onto `v1.1.0` Android devices.
+
+## 2026-12-13 — Monochrome All Schedules Calendar, Full-Screen Launch Update Takeover & Refreshed Getting Started
+- **What changed:**
+  1. **Monochrome All Schedules Calendar (`DateDialModal.tsx`):** Replaced the flat schedule list with a full-month monochrome calendar grid featuring Prev/Next month controls, 4-level intensity shading (`0`, `1`, `2-3`, `4+` scheduled lessons) with a legend, and tap-a-day inspection rendering that day's scheduled lessons (`Review` / `Open Lesson` / `Review All`) right below.
+  2. **Full-Screen OTA Update Takeover (`appUpdates.ts`, `UpdateAvailableScreen.tsx`, `HomeScreen.tsx`, `App.tsx`):** Removed the Home top update banner completely; when `expo-updates` detects an update on launch, `UpdateAvailableScreen` now opens first with the incoming `releaseLabel`, bulleted `releaseNotes`, `Update & Restart Now`, and `Not Now (Study Offline)`.
+  3. **Getting Started & App Tutorial Refresh (`welcomeLesson.ts`, `conceptRepository.ts`, `OnboardingTutorialScreen.tsx`):** Updated `How AFAIU Works` (`afaiu-welcome-v2`, auto-upgrading untouched starter lessons on existing installs) and the 7-step interactive `OnboardingTutorialScreen` to cover all `v1.1` features.
+- **Affected files:** `apps/mobile/src/components/visuals/DateDialModal.tsx`, `apps/mobile/src/services/appUpdates.ts`, `apps/mobile/src/screens/UpdateAvailableScreen.tsx`, `apps/mobile/src/screens/HomeScreen.tsx`, `apps/mobile/App.tsx`, `apps/mobile/src/db/welcomeLesson.ts`, `apps/mobile/src/db/conceptRepository.ts`, `apps/mobile/src/screens/OnboardingTutorialScreen.tsx`.
+- **Verification:** `cd apps/mobile && npm test` (19/19 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,746 modules bundled cleanly).
+- **Next steps:** Type `--update` to bump OTA release notes and publish to `v1.1.0` devices.

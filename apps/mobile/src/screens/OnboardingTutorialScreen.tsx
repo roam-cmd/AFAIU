@@ -65,8 +65,8 @@ const STEPS: TutorialStep[] = [
         detail: "Tap any folder tab to pull up its description, progress bar, and Open Folder button.",
       },
       {
-        label: "Organize with ⋮",
-        detail: "Tap ⋮ at the top to create a New Folder, or ⋮ on a folder card to edit or delete it.",
+        label: "Sort, Filter & Custom Order",
+        detail: "Inside any folder, filter by All, Unread, Completed, or Due — and sort by Custom (↑/↓), Newest, Oldest, A–Z, or Due Soonest.",
       },
       {
         label: "Instant Search",
@@ -83,12 +83,12 @@ const STEPS: TutorialStep[] = [
     icon: <Plus size={26} color="#000000" strokeWidth={2.5} />,
     highlights: [
       {
-        label: "Offline Mode",
-        detail: "Paste Markdown, bullet notes, tables, or command -> effect pairs and tap Save Offline.",
+        label: "Pick Your Exact Folder",
+        detail: "Choose any existing folder, create a new one, or use Auto when pasting JSON or notes.",
       },
       {
-        label: "One-Tap AI Formatting",
-        detail: "Choose Simplify & Visualize or Keep Exact Words to auto-build diagrams, flashcards, and quizzes.",
+        label: "Edit Any Lesson Later",
+        detail: "Tap Edit inside any lesson to modify cards visually, toggle Raw JSON, or Refine with AI.",
       },
       {
         label: "Free Copy-Prompt Flow",
@@ -113,11 +113,11 @@ const STEPS: TutorialStep[] = [
         detail: "Write (or dictate) 2–3 plain sentences like you're teaching a friend.",
       },
       {
-        label: "3. Spot Gaps & Rate",
-        detail: "Check missed terms offline or run AI Gap Spotter + Beginner Follow-Up, then rate Forgot, Shaky, or Nailed It.",
+        label: "3. Always-Visible AI Gap Spotter",
+        detail: "Auto-scores clarity (1–5) when an AI key is saved, or gives an offline check + 1-tap Add AI Key (keeping your draft).",
       },
     ],
-    tip: "Your rating automatically schedules your next spaced repetition review on the Review Dial.",
+    tip: "Every explanation is saved with its date & score in your React Flow History, and rating it automatically marks the lesson Read.",
   },
   {
     badge: "STEP 05 / 07 · PRACTICE HUB",
@@ -149,16 +149,16 @@ const STEPS: TutorialStep[] = [
     icon: <GitBranch size={26} color="#000000" />,
     highlights: [
       {
-        label: "Interactive Journey Graph",
-        detail: "Mastered nodes glow crisp white with animated lit edges; tap any node to jump straight to Lesson or Feynman.",
+        label: "Connected Lessons + Journey Graph",
+        detail: "Link Prerequisites, Next Lessons, or Related topics inside any lesson. Tapping any node animates its connections!",
       },
       {
-        label: "Offline + AI Graph Mapping",
-        detail: "Auto-maps connections offline, or tap Organize AI to map true prerequisites (saved locally offline).",
+        label: "All Schedules Monochrome Calendar",
+        detail: "Switch between the Polar Date Dial and a full-month intensity calendar where shaded days show all scheduled lessons.",
       },
       {
-        label: "Polar Review Date Dial",
-        detail: "Swipe vertically anywhere on the Review tab to spin dates. Dots mark due reviews—tap to start your queue.",
+        label: "Android Due-Day Reminders",
+        detail: "Turn on Spaced Repetition Reminders in Settings to get local Android alerts only on days when reviews are due.",
       },
     ],
     tip: "A small dot appears on the Review icon in the bottom bar whenever lessons are due today.",
@@ -180,7 +180,7 @@ const STEPS: TutorialStep[] = [
       },
       {
         label: "Multi-Device Cloud Sync",
-        detail: "Optionally register/sign in to sync folders, lessons, progress, and Journey graphs across phones.",
+        detail: "Optionally register/sign in to sync folders, lessons, Feynman history, connected lessons, and custom ordering across phones.",
       },
     ],
     tip: "You're all set — tap Start Learning below to open your Library!",
