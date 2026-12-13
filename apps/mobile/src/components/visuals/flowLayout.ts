@@ -3,6 +3,7 @@ export interface CanvasNode {
   title: string;
   subtitle?: string;
   meta?: string;
+  icon?: string;
 }
 
 export interface CanvasEdge {

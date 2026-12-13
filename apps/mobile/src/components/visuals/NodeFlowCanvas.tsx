@@ -12,6 +12,7 @@ import Animated, {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
+import { TopicIcon } from "@/components/visuals/TopicIcon";
 import {
   buildSmartLayers,
   computeCanvasLayout,
@@ -280,12 +281,20 @@ export function NodeFlowCanvas({
                 />
               ) : null}
 
-              <Text
-                numberOfLines={1}
-                className="text-xs font-semibold text-foreground text-center"
-              >
-                {node.title}
-              </Text>
+              <View className="flex-row items-center justify-center gap-1.5 max-w-full">
+                <TopicIcon
+                  icon={node.icon}
+                  text={`${node.title} ${node.subtitle ?? ""}`}
+                  size={13}
+                  color={isSelected ? "#FFFFFF" : "#A1A1AA"}
+                />
+                <Text
+                  numberOfLines={1}
+                  className="text-xs font-semibold text-foreground text-center shrink"
+                >
+                  {node.title}
+                </Text>
+              </View>
               {node.subtitle ? (
                 <Text
                   numberOfLines={1}
@@ -321,15 +330,25 @@ export function NodeFlowCanvas({
 
       {/* Active Node Inspector Strip (keeps multi-column nodes readable) */}
       {activeNode ? (
-        <View className="mt-3 rounded-md border border-border bg-background px-3 py-2.5">
-          <Text className="text-xs font-semibold text-foreground">
-            {`${activeIndex + 1}/${layout.nodes.length} · ${activeNode.title}`}
-          </Text>
-          {activeNode.subtitle || activeNode.meta ? (
-            <Text className="text-xs text-muted-foreground mt-0.5 leading-5">
-              {[activeNode.subtitle, activeNode.meta].filter(Boolean).join(" — ")}
+        <View className="mt-3 rounded-md border border-border bg-background px-3 py-2.5 flex-row items-start gap-2.5">
+          <View className="mt-0.5">
+            <TopicIcon
+              icon={activeNode.icon}
+              text={`${activeNode.title} ${activeNode.subtitle ?? ""}`}
+              size={14}
+              color="#FFFFFF"
+            />
+          </View>
+          <View className="flex-1">
+            <Text className="text-xs font-semibold text-foreground">
+              {`${activeIndex + 1}/${layout.nodes.length} · ${activeNode.title}`}
             </Text>
-          ) : null}
+            {activeNode.subtitle || activeNode.meta ? (
+              <Text className="text-xs text-muted-foreground mt-0.5 leading-5">
+                {[activeNode.subtitle, activeNode.meta].filter(Boolean).join(" — ")}
+              </Text>
+            ) : null}
+          </View>
         </View>
       ) : null}
 

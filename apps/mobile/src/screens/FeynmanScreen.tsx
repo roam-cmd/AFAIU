@@ -11,6 +11,7 @@ import { ChevronDown, ChevronUp, Sparkles } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { BuildingBlocksFlowCanvas } from "@/components/visuals/BuildingBlocksFlowCanvas";
@@ -97,6 +98,7 @@ export function FeynmanScreen({
   const [aiError, setAiError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savingRating, setSavingRating] = useState(false);
+  const [confirmingRating, setConfirmingRating] = useState<MasteryRating | null>(null);
   const [pastAttempts, setPastAttempts] = useState<FeynmanAttempt[]>([]);
   const [showPastHistory, setShowPastHistory] = useState(false);
   const prevHasAiKeyRef = useRef(hasAiKey);
@@ -201,6 +203,14 @@ export function FeynmanScreen({
     } finally {
       setLoadingAi(false);
     }
+  };
+
+  const handleRequestRate = (rating: MasteryRating) => {
+    setSaveError(null);
+    setConfirmingRating(rating);
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 120);
   };
 
   const handleRate = async (rating: MasteryRating) => {
@@ -880,33 +890,60 @@ export function FeynmanScreen({
                     <Text className="text-xs text-foreground">{saveError}</Text>
                   ) : null}
 
-                  <View className="gap-2">
-                    <Button
-                      variant={recommendedRating === "forgot" ? "default" : "outline"}
-                      loading={savingRating}
-                      onPress={() => void handleRate("forgot")}
-                    >
-                      {`Forgot — Review Tomorrow (+${previewForgot.intervalDays}d)`}
-                    </Button>
-                    <Button
-                      variant={recommendedRating === "shaky" ? "default" : "secondary"}
-                      loading={savingRating}
-                      onPress={() => void handleRate("shaky")}
-                    >
-                      {isEarlyPractice && existingDueLabel
-                        ? `Shaky — Keep ${existingDueLabel} Schedule`
-                        : `Shaky — Review in ${previewShaky.intervalDays} Days`}
-                    </Button>
-                    <Button
-                      variant={recommendedRating === "nailed" ? "default" : "outline"}
-                      loading={savingRating}
-                      onPress={() => void handleRate("nailed")}
-                    >
-                      {isEarlyPractice && existingDueLabel
-                        ? `Nailed It — Keep ${existingDueLabel} Schedule`
-                        : `Nailed It — Review in ${previewNailed.intervalDays} Days`}
-                    </Button>
-                  </View>
+                  {confirmingRating ? (() => {
+                    const ratingTitle =
+                      confirmingRating === "forgot"
+                        ? "Confirm \"Forgot\"?"
+                        : confirmingRating === "shaky"
+                          ? "Confirm \"Shaky\"?"
+                          : "Confirm \"Nailed It\"?";
+                    const nextScheduleText =
+                      confirmingRating === "forgot"
+                        ? `Tomorrow (+${previewForgot.intervalDays}d)`
+                        : isEarlyPractice && existingDueLabel
+                          ? `Keep ${existingDueLabel} schedule`
+                          : confirmingRating === "shaky"
+                            ? `In ${previewShaky.intervalDays} days`
+                            : `In ${previewNailed.intervalDays} days`;
+                    return (
+                      <InlineConfirmCard
+                        title={ratingTitle}
+                        message={`Marks "${concept.title}" as Read, saves your explanation to History, and schedules your next review (${nextScheduleText}).`}
+                        confirmLabel="Confirm & Save"
+                        loading={savingRating}
+                        onCancel={() => setConfirmingRating(null)}
+                        onConfirm={() => void handleRate(confirmingRating)}
+                      />
+                    );
+                  })() : (
+                    <View className="gap-2">
+                      <Button
+                        variant={recommendedRating === "forgot" ? "default" : "outline"}
+                        loading={savingRating}
+                        onPress={() => handleRequestRate("forgot")}
+                      >
+                        {`Forgot — Review Tomorrow (+${previewForgot.intervalDays}d)`}
+                      </Button>
+                      <Button
+                        variant={recommendedRating === "shaky" ? "default" : "secondary"}
+                        loading={savingRating}
+                        onPress={() => handleRequestRate("shaky")}
+                      >
+                        {isEarlyPractice && existingDueLabel
+                          ? `Shaky — Keep ${existingDueLabel} Schedule`
+                          : `Shaky — Review in ${previewShaky.intervalDays} Days`}
+                      </Button>
+                      <Button
+                        variant={recommendedRating === "nailed" ? "default" : "outline"}
+                        loading={savingRating}
+                        onPress={() => handleRequestRate("nailed")}
+                      >
+                        {isEarlyPractice && existingDueLabel
+                          ? `Nailed It — Keep ${existingDueLabel} Schedule`
+                          : `Nailed It — Review in ${previewNailed.intervalDays} Days`}
+                      </Button>
+                    </View>
+                  )}
                 </Card>
               </Animated.View>
             ) : null}

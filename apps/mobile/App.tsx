@@ -632,6 +632,7 @@ function AfaiuApp() {
             }}
             onRequestClose={requestCloseFeynman}
             onCompleteReview={async (payload) => {
+              const lessonFolder = activeConcept.category;
               await saveFeynmanReview(payload);
               const updated = await listConcepts();
               setConcepts(updated);
@@ -643,7 +644,13 @@ function AfaiuApp() {
                 setReviewQueueIndex(nextIdx);
                 setSelectedSlug(reviewQueueSlugs[nextIdx]);
               } else {
-                goHome();
+                setPendingConfirm(null);
+                setSelectedSlug(null);
+                setReviewQueueSlugs([]);
+                setReviewQueueIndex(0);
+                setFeynmanDirty(false);
+                setActiveSectionName(lessonFolder);
+                setMode("section");
               }
             }}
           />

@@ -12,6 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { Text } from "@/components/ui/text";
 import { FlowDiagram } from "@/components/visuals/FlowDiagram";
 import { NodeFlowCanvas } from "@/components/visuals/NodeFlowCanvas";
+import { TopicIcon } from "@/components/visuals/TopicIcon";
 import type { CanvasEdge, CanvasNode } from "@/components/visuals/flowLayout";
 import type { LessonBlock } from "@/schemas/lesson";
 
@@ -77,12 +78,22 @@ export function LessonRenderer({ blocks }: LessonRendererProps) {
                 </Text>
                 {block.cards.map((card, cardIdx) => (
                   <Card key={`${key}-card-${cardIdx}`} className="p-4 bg-card border-border">
-                    <Text className="text-base font-semibold text-foreground">
-                      {card.title}
-                    </Text>
+                    <View className="flex-row items-start gap-2.5">
+                      <View className="mt-0.5">
+                        <TopicIcon
+                          icon={card.icon}
+                          text={`${card.title} ${card.summary}`}
+                          size={16}
+                          color="#FFFFFF"
+                        />
+                      </View>
+                      <Text className="flex-1 text-base font-semibold text-foreground">
+                        {card.title}
+                      </Text>
+                    </View>
                     <FormattedText
                       text={card.summary}
-                      className="text-sm leading-6 text-muted-foreground mt-1"
+                      className="text-sm leading-6 text-muted-foreground mt-1.5"
                     />
                     {card.bullets && card.bullets.length > 0 ? (
                       <View className="mt-2.5 gap-1.5 pl-1">
@@ -628,9 +639,17 @@ function StepTimelineView({
               </View>
 
               <View className={`flex-1 ${isLast ? "pb-1" : "pb-5"}`}>
-                <Text className="text-sm font-semibold text-foreground">
-                  {step.title}
-                </Text>
+                <View className="flex-row items-center gap-2">
+                  <TopicIcon
+                    icon={step.icon}
+                    text={`${step.title} ${step.detail}`}
+                    size={14}
+                    color="#A1A1AA"
+                  />
+                  <Text className="flex-1 text-sm font-semibold text-foreground">
+                    {step.title}
+                  </Text>
+                </View>
                 <FormattedText
                   text={step.detail}
                   className="text-sm text-muted-foreground mt-1 leading-5"
@@ -670,6 +689,7 @@ function ArchitectureCardView({
       title: node.title,
       subtitle: node.subtitle,
       meta: node.meta,
+      icon: node.icon,
     }))
   );
 

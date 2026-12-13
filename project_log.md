@@ -370,3 +370,20 @@
 - **Affected files:** `apps/mobile/src/components/visuals/DateDialModal.tsx`, `apps/mobile/src/services/appUpdates.ts`, `apps/mobile/src/screens/UpdateAvailableScreen.tsx`, `apps/mobile/src/screens/HomeScreen.tsx`, `apps/mobile/App.tsx`, `apps/mobile/src/db/welcomeLesson.ts`, `apps/mobile/src/db/conceptRepository.ts`, `apps/mobile/src/screens/OnboardingTutorialScreen.tsx`.
 - **Verification:** `cd apps/mobile && npm test` (19/19 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,746 modules bundled cleanly).
 - **Next steps:** Type `--update` to bump OTA release notes and publish to `v1.1.0` devices.
+
+## 2026-12-13 — Spaced Repetition Rating Confirmation & Return-to-Folder Navigation
+- **What changed:**
+  1. **Inline Rating Confirmation (`FeynmanScreen.tsx`):** Tapping `Forgot`, `Shaky`, or `Nailed It` now shows an inline monochrome `InlineConfirmCard` summarizing the exact next review schedule and confirming before saving.
+  2. **Return to Lesson's Folder (`App.tsx`):** After completing a single Feynman review, the app now navigates back to that lesson's folder (`mode = "section"`, `activeSectionName = lessonFolder`) instead of resetting to the Home cabinet.
+- **Affected files:** `apps/mobile/src/screens/FeynmanScreen.tsx`, `apps/mobile/App.tsx`.
+- **Verification:** `cd apps/mobile && npm test` (19/19 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,746 modules bundled cleanly).
+- **Next steps:** Type `--update` to publish `v1.1.3` OTA.
+
+## 2026-12-13 — Lucide Topic Icons Across Lesson Cards, Diagrams & Timelines
+- **What changed:**
+  1. **Schema & Prompt (`lesson.ts`):** Added optional `icon` field to `MicroCardSchema`, `FlowNodeSchema`, `TimelineStepSchema`, and `ArchitectureNodeSchema`, and updated `buildLessonPromptTemplate` so AI outputs matching Lucide icon names.
+  2. **Icon Resolver (`topicIconKey.ts`, `TopicIcon.tsx`):** Built a 24-icon Lucide resolver that honors explicit `"icon"` names and automatically infers icons from card/node keywords (Monitor, Server, Database, Box, Cart, Wallet, Tag, Refresh, Shield, Key, Lock, Cloud, Terminal, etc.) so existing and offline-pasted lessons get icons automatically.
+  3. **Renderers (`LessonRenderer.tsx`, `NodeFlowCanvas.tsx`, `FlowDiagram.tsx`, `flowLayout.ts`):** Rendered monochrome Lucide stroke icons inside Micro Cards, Architecture Card nodes, Flow Diagram nodes (plus active inspector), and Step Timelines.
+- **Affected files:** `apps/mobile/src/schemas/lesson.ts`, `apps/mobile/src/components/visuals/topicIconKey.ts`, `apps/mobile/src/components/visuals/TopicIcon.tsx`, `apps/mobile/src/components/visuals/flowLayout.ts`, `apps/mobile/src/components/visuals/FlowDiagram.tsx`, `apps/mobile/src/components/visuals/NodeFlowCanvas.tsx`, `apps/mobile/src/components/lessons/LessonRenderer.tsx`, `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `cd apps/mobile && npm test` (20/20 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,748 modules bundled cleanly).
+- **Next steps:** Type `--update` to push this OTA (`v1.1.4`).

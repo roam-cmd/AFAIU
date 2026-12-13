@@ -25,6 +25,7 @@ import {
   sanitizeJourneyEdges,
 } from "../services/journeyGraph.ts";
 import { evaluatePasswordStrength } from "../services/passwordPolicy.ts";
+import { resolveTopicIconKey } from "../components/visuals/topicIconKey.ts";
 import { buildWelcomeConcept } from "../db/welcomeLesson.ts";
 import {
   parseQuickMarkdownToConcept,
@@ -554,4 +555,13 @@ test("FeynmanAttemptSchema, ConceptLinkSchema, and mergePinnedAndAutoJourneyEdge
     { from: "c-2", to: "c-1", label: "Linked", pinned: true },
     { from: "c-1", to: "c-3", label: undefined },
   ]);
+});
+
+test("resolveTopicIconKey matches explicit icons and offline title keywords", () => {
+  assert.equal(resolveTopicIconKey("wallet", "Random"), "wallet");
+  assert.equal(resolveTopicIconKey(undefined, "React frontend / Browser"), "monitor");
+  assert.equal(resolveTopicIconKey(undefined, "FastAPI backend"), "server");
+  assert.equal(resolveTopicIconKey(undefined, "Session storage"), "database");
+  assert.equal(resolveTopicIconKey(undefined, "Cart validation"), "cart");
+  assert.equal(resolveTopicIconKey(undefined, "Discount validation"), "tag");
 });

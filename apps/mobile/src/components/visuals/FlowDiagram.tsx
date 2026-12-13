@@ -21,6 +21,7 @@ export function FlowDiagram({
         id: node.id,
         title: node.label,
         subtitle: node.sublabel,
+        icon: node.icon,
       })),
     [nodes]
   );

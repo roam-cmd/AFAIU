@@ -12,6 +12,7 @@ export const SectionSchema = z.object({
 export const MicroCardSchema = z.object({
   title: z.string().min(1),
   summary: z.string().min(1),
+  icon: z.string().optional(),
   bullets: z.array(z.string().min(1)).optional(),
   command: z.string().optional(),
   effect: z.string().optional(),
@@ -21,6 +22,7 @@ export const FlowNodeSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   sublabel: z.string().optional(),
+  icon: z.string().optional(),
 });
 
 export const FlowEdgeSchema = z.object({
@@ -95,6 +97,7 @@ export const FlashcardsBlockSchema = z.object({
 export const TimelineStepSchema = z.object({
   title: z.string().min(1),
   detail: z.string().min(1),
+  icon: z.string().optional(),
   codeLabel: z.string().optional(),
   code: z.string().optional(),
 });
@@ -110,6 +113,7 @@ export const ArchitectureNodeSchema = z.object({
   title: z.string().min(1),
   subtitle: z.string().optional(),
   meta: z.string().optional(),
+  icon: z.string().optional(),
 });
 
 export const ArchitectureLayerSchema = z.object({
@@ -470,6 +474,7 @@ ${modeInstruction}
 ${sectionLine}
 
 Use the richest matching blocks from: "micro_cards", "architecture_card", "step_timeline", "comparison_table", "flow_diagram", "flashcards", "quiz_card", "command_builder", "terminal_sim".
+Optional "icon" on micro_cards, architecture_card nodes, flow_diagram nodes, and step_timeline steps: pick from ["monitor","server","database","shield","lock","key","cloud","terminal","box","cart","wallet","tag","refresh","git-branch","layers","cpu","globe","file","check","zap","clock","bell"].
 
 Required JSON shape:
 {
@@ -482,7 +487,7 @@ Required JSON shape:
       "type": "micro_cards",
       "heading": "Core Breakdown",
       "cards": [
-        { "title": "Mental Model", "summary": "1-2 short sentences.", "bullets": ["Key point 1", "Key point 2"] }
+        { "icon": "box", "title": "Mental Model", "summary": "1-2 short sentences.", "bullets": ["Key point 1", "Key point 2"] }
       ]
     },
     {
@@ -490,9 +495,9 @@ Required JSON shape:
       "heading": "System Architecture",
       "caption": "Short 1-sentence caption",
       "layers": [
-        { "nodes": [{ "title": "Load Balancer", "subtitle": "Distributes requests" }] },
-        { "connectorLabel": "Routes traffic", "nodes": [{ "title": "Server 1", "subtitle": "FastAPI" }, { "title": "Server 2", "subtitle": "FastAPI" }] },
-        { "nodes": [{ "title": "PostgreSQL", "subtitle": "Shared database" }] }
+        { "nodes": [{ "icon": "monitor", "title": "Frontend / Browser", "subtitle": "Sends requests" }] },
+        { "connectorLabel": "Routes traffic", "nodes": [{ "icon": "server", "title": "FastAPI Backend", "subtitle": "Validates & processes" }] },
+        { "nodes": [{ "icon": "database", "title": "PostgreSQL", "subtitle": "Persistent storage" }] }
       ]
     },
     {
