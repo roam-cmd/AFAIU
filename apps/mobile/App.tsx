@@ -691,11 +691,24 @@ function AfaiuApp() {
         />
       ) : mode === "dateDial" ? (
         <DateDialModal
+          concepts={concepts}
           selectedDate={selectedDate}
           completionsByDate={completionsByDate}
           dueByDate={dueByDate}
           onSelectDate={setSelectedDate}
           onStartReviewForDate={handleStartReviewForDate}
+          onOpenConcept={(slug) => {
+            setActiveSectionName(null);
+            setSelectedSlug(slug);
+            setMode("detail");
+          }}
+          onStartFeynmanConcept={(slug) => {
+            setReviewQueueSlugs([]);
+            setReviewQueueIndex(0);
+            setSelectedSlug(slug);
+            setFeynmanReturnTo("home");
+            setMode("feynman");
+          }}
           onClose={() => setMode("home")}
           onGridTap={handleGridTap}
         />

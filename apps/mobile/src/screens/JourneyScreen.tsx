@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
-import Svg, { Circle, Defs, Path, Pattern, Rect } from "react-native-svg";
+import Svg, { Circle, Defs, Path, Pattern, Polygon, Rect } from "react-native-svg";
 import Animated, {
   Easing,
   FadeInDown,
@@ -68,11 +68,17 @@ function getNodeState(concept: ConceptWithProgress): NodeState {
 
 const JourneyEdgePath = React.memo(function JourneyEdgePath({
   d,
+  arrowX,
+  arrowY,
   lit,
+  dimmed,
   dashOffset,
 }: {
   d: string;
+  arrowX: number;
+  arrowY: number;
   lit: boolean;
+  dimmed: boolean;
   dashOffset: SharedValue<number>;
 }) {
   const animatedProps = useAnimatedProps(() => ({
@@ -81,13 +87,20 @@ const JourneyEdgePath = React.memo(function JourneyEdgePath({
 
   if (!lit) {
     return (
-      <Path
-        d={d}
-        stroke="#71717A"
-        strokeWidth={1.2}
-        strokeOpacity={0.35}
-        fill="none"
-      />
+      <>
+        <Path
+          d={d}
+          stroke="#71717A"
+          strokeWidth={1.2}
+          strokeOpacity={dimmed ? 0.16 : 0.35}
+          fill="none"
+        />
+        <Polygon
+          points={`${arrowX - 3.5},${arrowY - 6} ${arrowX + 3.5},${arrowY - 6} ${arrowX},${arrowY - 1}`}
+          fill="#71717A"
+          fillOpacity={dimmed ? 0.18 : 0.38}
+        />
+      </>
     );
   }
 
@@ -96,20 +109,25 @@ const JourneyEdgePath = React.memo(function JourneyEdgePath({
       <Path
         d={d}
         stroke="#FFFFFF"
-        strokeWidth={2}
-        strokeOpacity={0.28}
+        strokeWidth={2.2}
+        strokeOpacity={0.32}
         strokeLinecap="round"
         fill="none"
       />
       <AnimatedPath
         d={d}
         stroke="#FFFFFF"
-        strokeWidth={2}
-        strokeOpacity={0.95}
-        strokeDasharray="8 8"
+        strokeWidth={2.2}
+        strokeOpacity={0.96}
+        strokeDasharray="7 7"
         strokeLinecap="round"
         fill="none"
         animatedProps={animatedProps}
+      />
+      <Polygon
+        points={`${arrowX - 4},${arrowY - 7} ${arrowX + 4},${arrowY - 7} ${arrowX},${arrowY - 1}`}
+        fill="#FFFFFF"
+        fillOpacity={0.96}
       />
     </>
   );
@@ -260,6 +278,16 @@ export function JourneyScreen({
     () => visibleConcepts.find((c) => c.slug === activeSlug) ?? null,
     [visibleConcepts, activeSlug]
   );
+
+  const connectedNeighborIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!activeConcept) return set;
+    for (const e of activeEdges) {
+      if (e.from === activeConcept.id) set.add(e.to);
+      else if (e.to === activeConcept.id) set.add(e.from);
+    }
+    return set;
+  }, [activeConcept, activeEdges]);
 
   const handleOrganizeWithAi = async () => {
     if (visibleConcepts.length < 2 || organizingAi) return;
@@ -517,18 +545,31 @@ export function JourneyScreen({
                   fromConcept !== undefined && getNodeState(fromConcept) === "mastered";
                 const toMastered =
                   toConcept !== undefined && getNodeState(toConcept) === "mastered";
-                const lit = fromMastered || toMastered;
+
+                const isConnectedToSelection =
+                  activeConcept !== null &&
+                  (edge.from === activeConcept.id || edge.to === activeConcept.id);
+
+                const lit =
+                  activeConcept !== null
+                    ? isConnectedToSelection
+                    : fromMastered || toMastered;
+                const dimmed = activeConcept !== null && !isConnectedToSelection;
+
                 const x1 = edge.fromNode.x + edge.fromNode.width / 2;
                 const y1 = edge.fromNode.y + edge.fromNode.height;
                 const x2 = edge.toNode.x + edge.toNode.width / 2;
                 const y2 = edge.toNode.y;
                 const midY = (y1 + y2) / 2;
-                const d = `M ${x1} ${y1} C ${x1} ${midY} ${x2} ${midY} ${x2} ${y2}`;
+                const d = `M ${x1} ${y1} C ${x1} ${midY} ${x2} ${midY} ${x2} ${y2 - 5}`;
                 return (
                   <JourneyEdgePath
                     key={`je-${idx}`}
                     d={d}
+                    arrowX={x2}
+                    arrowY={y2}
                     lit={lit}
+                    dimmed={dimmed}
                     dashOffset={dashOffset}
                   />
                 );
@@ -541,6 +582,9 @@ export function JourneyScreen({
               if (!concept) return null;
               const state = getNodeState(concept);
               const isSelected = activeSlug === concept.slug;
+              const isConnectedNeighbor = connectedNeighborIds.has(concept.id);
+              const isDimmedBySelection =
+                activeConcept !== null && !isSelected && !isConnectedNeighbor;
               const isMastered = state === "mastered";
               const isDue = state === "due";
 
@@ -585,7 +629,7 @@ export function JourneyScreen({
                         zIndex: 5,
                       }}
                       className={
-                        isMastered
+                        isMastered || isSelected || isConnectedNeighbor
                           ? "bg-foreground border border-background"
                           : "bg-background border border-foreground/60"
                       }
@@ -603,11 +647,12 @@ export function JourneyScreen({
                         width: node.width,
                         height: node.height,
                         borderRadius: role === "root" ? 999 : role === "hub" ? 14 : 10,
+                        opacity: isDimmedBySelection ? 0.45 : 1,
                       },
-                      isMastered
+                      isMastered || isSelected
                         ? {
                           shadowColor: "#FFFFFF",
-                          shadowOpacity: 0.45,
+                          shadowOpacity: isSelected ? 0.55 : 0.45,
                           shadowRadius: 12,
                           elevation: 6,
                         }
@@ -615,9 +660,11 @@ export function JourneyScreen({
                     ]}
                     className={`border px-2.5 py-1.5 items-center justify-center active:opacity-85 ${isMastered
                         ? "bg-foreground border-foreground"
-                        : isDue || isSelected
-                          ? "bg-card border-foreground"
-                          : "bg-card border-border"
+                        : isSelected
+                          ? "bg-secondary border-foreground"
+                          : isDue || isConnectedNeighbor
+                            ? "bg-card border-foreground"
+                            : "bg-card border-border"
                       }`}
                   >
                     {/* Subtle double-border inner ring for Hub/Branching nodes */}
@@ -676,7 +723,7 @@ export function JourneyScreen({
                         zIndex: 5,
                       }}
                       className={
-                        isMastered
+                        isMastered || isSelected || isConnectedNeighbor
                           ? "bg-foreground border border-background"
                           : "bg-background border border-foreground/60"
                       }

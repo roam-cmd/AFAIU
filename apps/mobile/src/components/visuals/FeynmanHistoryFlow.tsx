@@ -223,8 +223,14 @@ export function FeynmanHistoryFlow({ attempts }: FeynmanHistoryFlowProps) {
             const score =
               toNode.attempt.aiClarityScore ??
               toNode.attempt.offlineCoverageScore;
+            const touchesSelection =
+              selectedAttempt !== null &&
+              (fromNode.attempt.id === selectedAttempt.id ||
+                toNode.attempt.id === selectedAttempt.id);
             const lit =
-              toNode.attempt.selfRating === "nailed" || score >= 4;
+              touchesSelection ||
+              toNode.attempt.selfRating === "nailed" ||
+              score >= 4;
             return (
               <AttemptEdge
                 key={`fa-edge-${fromNode.attempt.id}`}

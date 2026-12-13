@@ -86,6 +86,17 @@ export function PracticeScreen({
     [concepts]
   );
 
+  const scheduledConcepts = useMemo(
+    () =>
+      concepts
+        .filter((c) => Boolean(c.nextReviewAt))
+        .sort(
+          (a, b) =>
+            Date.parse(a.nextReviewAt!) - Date.parse(b.nextReviewAt!)
+        ),
+    [concepts]
+  );
+
   const startDrill = () => {
     const items = buildInterleavedDrill(concepts, drillCount);
     if (items.length === 0) return;
@@ -767,6 +778,50 @@ export function PracticeScreen({
               <Button variant="default" onPress={onStartDueReviewQueue}>
                 {`Review ${dueConcepts.length} Due Today`}
               </Button>
+            ) : null}
+
+            {scheduledConcepts.length > 0 ? (
+              <View className="gap-2 pt-1 border-t border-border">
+                <Text className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                  {`Spaced Repetition Schedule (${scheduledConcepts.length})`}
+                </Text>
+                <View className="gap-1.5">
+                  {scheduledConcepts.slice(0, 6).map((c) => {
+                    const dueNow = isReviewDue(c.nextReviewAt);
+                    const dateLabel = c.nextReviewAt
+                      ? new Date(c.nextReviewAt).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                        })
+                      : "";
+                    return (
+                      <Pressable
+                        key={`sr-${c.id}`}
+                        onPress={() => onStartFeynmanConcept(c.slug)}
+                        className="rounded-lg border border-border bg-background px-3 py-2 flex-row items-center justify-between gap-2 active:opacity-80"
+                      >
+                        <View className="flex-1 min-w-0">
+                          <Text
+                            numberOfLines={1}
+                            className="text-xs font-semibold text-foreground"
+                          >
+                            {c.title}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            className="text-[11px] text-muted-foreground"
+                          >
+                            {c.category}
+                          </Text>
+                        </View>
+                        <Badge variant={dueNow ? "default" : "outline"}>
+                          {dueNow ? "DUE TODAY" : dateLabel}
+                        </Badge>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
             ) : null}
 
             {concepts.length > 0 ? (
