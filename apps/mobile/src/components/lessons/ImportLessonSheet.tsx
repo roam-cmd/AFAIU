@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Input } from "@/components/ui/input";
+import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import {
   importConceptJson,
@@ -316,6 +317,7 @@ export function ImportLessonSheet({
 
       {!(autoOption?.active ?? false) && draft.creatingNewSection ? (
         <Input
+          autoFocus
           value={draft.newSectionName}
           onChangeText={(val) =>
             onChangeDraft((prev) => ({ ...prev, newSectionName: val }))
@@ -328,10 +330,10 @@ export function ImportLessonSheet({
 
   return (
     <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
-      <ScrollView
+      <KeyboardScrollView
         className="flex-1"
-        contentContainerStyle={{ padding: 20, paddingBottom: 48 }}
-        keyboardShouldPersistTaps="handled"
+        basePaddingBottom={56}
+        contentContainerStyle={{ padding: 20 }}
       >
         <View className="flex-row items-center justify-between mb-5">
           <View className="flex-1 pr-3">
@@ -681,7 +683,7 @@ export function ImportLessonSheet({
             </View>
           ) : null}
         </Card>
-      </ScrollView>
+      </KeyboardScrollView>
     </Animated.View>
   );
 }

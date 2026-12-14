@@ -13,6 +13,7 @@ import {
   extractJsonObject,
   looksLikeLessonJsonPayload,
   normalizeFlexibleLessonJson,
+  parseStoredLessonBlocks,
 } from "../schemas/lesson.ts";
 import { buildProviderFallbackOrder } from "../services/aiProviderOrder.ts";
 import {
@@ -564,4 +565,106 @@ test("resolveTopicIconKey matches explicit icons and offline title keywords", ()
   assert.equal(resolveTopicIconKey(undefined, "Session storage"), "database");
   assert.equal(resolveTopicIconKey(undefined, "Cart validation"), "cart");
   assert.equal(resolveTopicIconKey(undefined, "Discount validation"), "tag");
+});
+
+test("UserImportConceptSchema validates callout_card, visual_compare, and micro_card badges/checklists", () => {
+  const parsed = UserImportConceptSchema.parse({
+    title: "SELECT * vs Explicit Columns",
+    category: "Databases",
+    tagline: "Fetch only the columns your query actually needs.",
+    blocks: [
+      {
+        type: "callout_card",
+        heading: "Key Rule",
+        variant: "tip",
+        body: "Use `SELECT id, username` with **explicit** column names.",
+        collapsibleLabel: "Why it matters",
+        collapsibleBody: "Reduces payload size and avoids leaking `password_hash`.",
+      },
+      {
+        type: "visual_compare",
+        heading: "Visual Comparison",
+        panels: [
+          {
+            title: "All 5 columns",
+            badge: "Unnecessary data",
+            verdict: "bad",
+            code: "SELECT *",
+            rows: [
+              { icon: "database", label: "id", status: "included" },
+              { icon: "database", label: "password_hash", status: "included" },
+            ],
+          },
+          {
+            title: "Only needed columns",
+            badge: "Fetches only needed columns",
+            verdict: "good",
+            code: "SELECT id, username",
+            rows: [
+              { icon: "database", label: "id", status: "included" },
+              { icon: "database", label: "password_hash", status: "excluded" },
+            ],
+          },
+        ],
+      },
+      {
+        type: "slot_lanes",
+        heading: "Grouped Sequence",
+        caption: "Items grouped across consecutive batches.",
+        lanes: [
+          { label: "Group 1", badge: "PART A", highlight: "active", slots: ["1", "2", "3"] },
+          { label: "Group 2", badge: "PART B", highlight: "normal", slots: ["4", "5", "6"] },
+        ],
+      },
+      {
+        type: "card_grid",
+        heading: "Side-by-Side Tiles",
+        columns: 2,
+        items: [
+          { title: "Item 1", subtitle: "Action", badge: "Step 1" },
+          { title: "Item 2", subtitle: "Action", badge: "Step 2" },
+        ],
+        footerStat: "2 total",
+        footerDetail: "1 base + 1 follow-up",
+      },
+      {
+        type: "cell_matrix",
+        heading: "Step-by-Step Search",
+        badge: "High effort",
+        columns: 5,
+        cells: [
+          { label: "1", state: "scanned" },
+          { label: "2", state: "match" },
+          { label: "3", state: "skipped" },
+        ],
+        caption: "Inspect items until match",
+        footerBadge: "Many items checked",
+      },
+    ],
+  });
+  assert.equal(parsed.blocks.length, 5);
+});
+
+test("parseStoredLessonBlocks falls back to unsupported_block for unknown future block types", () => {
+  const blocks = parseStoredLessonBlocks(
+    JSON.stringify([
+      {
+        type: "callout_card",
+        heading: "Known",
+        variant: "note",
+        body: "Valid block",
+      },
+      {
+        type: "future_3d_graph",
+        nodes: [1, 2, 3],
+      },
+    ])
+  );
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0]?.type, "callout_card");
+  assert.deepEqual(blocks[1], {
+    type: "unsupported_block",
+    heading: "Update available to view this block",
+    originalType: "future_3d_graph",
+  });
 });

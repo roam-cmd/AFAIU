@@ -1,10 +1,24 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { PanResponder, Pressable, ScrollView, Text as RNText, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Info,
+  Lightbulb,
+  Minus,
+  Play,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  X,
+} from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,7 +41,9 @@ function FormattedText({
   text: string;
   className?: string;
 }) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = text.split(
+    /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|<kbd>[^<]+<\/kbd>)/g
+  );
   return (
     <Text className={className}>
       {parts.map((part, idx) => {
@@ -36,6 +52,29 @@ function FormattedText({
             <RNText
               key={`fmt-${idx}`}
               style={{ fontWeight: "700", color: "#FFFFFF" }}
+            >
+              {part.slice(2, -2)}
+            </RNText>
+          );
+        }
+        if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+          return (
+            <RNText
+              key={`fmt-${idx}`}
+              style={{ fontStyle: "italic", color: "#E4E4E7" }}
+            >
+              {part.slice(1, -1)}
+            </RNText>
+          );
+        }
+        if (part.startsWith("~~") && part.endsWith("~~") && part.length > 4) {
+          return (
+            <RNText
+              key={`fmt-${idx}`}
+              style={{
+                textDecorationLine: "line-through",
+                color: "#71717A",
+              }}
             >
               {part.slice(2, -2)}
             </RNText>
@@ -52,6 +91,21 @@ function FormattedText({
               }}
             >
               {` ${part.slice(1, -1)} `}
+            </RNText>
+          );
+        }
+        if (part.startsWith("<kbd>") && part.endsWith("</kbd>") && part.length > 11) {
+          return (
+            <RNText
+              key={`fmt-${idx}`}
+              style={{
+                fontFamily: "monospace",
+                fontWeight: "700",
+                color: "#000000",
+                backgroundColor: "#E4E4E7",
+              }}
+            >
+              {` ${part.slice(5, -6)} `}
             </RNText>
           );
         }
@@ -78,18 +132,23 @@ export function LessonRenderer({ blocks }: LessonRendererProps) {
                 </Text>
                 {block.cards.map((card, cardIdx) => (
                   <Card key={`${key}-card-${cardIdx}`} className="p-4 bg-card border-border">
-                    <View className="flex-row items-start gap-2.5">
-                      <View className="mt-0.5">
-                        <TopicIcon
-                          icon={card.icon}
-                          text={`${card.title} ${card.summary}`}
-                          size={16}
-                          color="#FFFFFF"
-                        />
+                    <View className="flex-row items-start justify-between gap-2">
+                      <View className="flex-row items-start gap-2.5 flex-1">
+                        <View className="mt-0.5">
+                          <TopicIcon
+                            icon={card.icon}
+                            text={`${card.title} ${card.summary}`}
+                            size={16}
+                            color="#FFFFFF"
+                          />
+                        </View>
+                        <Text className="flex-1 text-base font-semibold text-foreground">
+                          {card.title}
+                        </Text>
                       </View>
-                      <Text className="flex-1 text-base font-semibold text-foreground">
-                        {card.title}
-                      </Text>
+                      {card.badge ? (
+                        <Badge variant="outline">{card.badge}</Badge>
+                      ) : null}
                     </View>
                     <FormattedText
                       text={card.summary}
@@ -113,6 +172,67 @@ export function LessonRenderer({ blocks }: LessonRendererProps) {
                             </View>
                           </View>
                         ))}
+                      </View>
+                    ) : null}
+                    {card.checklist && card.checklist.length > 0 ? (
+                      <View className="mt-3 rounded-lg border border-border bg-background p-3 gap-2">
+                        {card.checklist.map((row, rIdx) => {
+                          const excluded = row.status === "excluded";
+                          return (
+                            <View
+                              key={`${key}-card-${cardIdx}-chk-${rIdx}`}
+                              className="flex-row items-center justify-between gap-2"
+                              style={{ opacity: excluded ? 0.45 : 1 }}
+                            >
+                              <View className="flex-row items-center gap-2 flex-1">
+                                <TopicIcon
+                                  icon={row.icon}
+                                  text={row.label}
+                                  size={13}
+                                  color={excluded ? "#71717A" : "#FFFFFF"}
+                                />
+                                <Text
+                                  style={
+                                    excluded
+                                      ? { textDecorationLine: "line-through" }
+                                      : undefined
+                                  }
+                                  className="text-xs font-medium text-foreground flex-1"
+                                >
+                                  {row.label}
+                                </Text>
+                              </View>
+                              {row.status === "included" ? (
+                                <Check size={13} color="#FFFFFF" />
+                              ) : row.status === "excluded" ? (
+                                <X size={13} color="#71717A" />
+                              ) : null}
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                    {card.diff && card.diff.length > 0 ? (
+                      <View className="mt-3 rounded-md border border-border bg-background p-3 gap-1">
+                        {card.diff.map((line, dIdx) => {
+                          const isRemoved = line.trimStart().startsWith("-");
+                          const isAdded = line.trimStart().startsWith("+");
+                          return (
+                            <Text
+                              key={`${key}-card-${cardIdx}-df-${dIdx}`}
+                              style={{ fontFamily: "monospace" }}
+                              className={`text-xs leading-5 ${
+                                isAdded
+                                  ? "text-foreground font-bold"
+                                  : isRemoved
+                                    ? "text-muted-foreground"
+                                    : "text-muted-foreground"
+                              }`}
+                            >
+                              {line}
+                            </Text>
+                          );
+                        })}
                       </View>
                     ) : null}
                     {card.command ? (
@@ -169,6 +289,39 @@ export function LessonRenderer({ blocks }: LessonRendererProps) {
 
           case "predict_output":
             return <PredictOutputView key={key} block={block} />;
+
+          case "callout_card":
+            return <CalloutCardView key={key} block={block} />;
+
+          case "visual_compare":
+            return <VisualCompareView key={key} block={block} />;
+
+          case "slot_lanes":
+            return <SlotLanesView key={key} block={block} />;
+
+          case "card_grid":
+            return <CardGridView key={key} block={block} />;
+
+          case "cell_matrix":
+            return <CellMatrixView key={key} block={block} />;
+
+          case "unsupported_block":
+            return (
+              <Card
+                key={key}
+                className="bg-surface border-border rounded-xl p-4 gap-1.5"
+              >
+                <View className="flex-row items-center gap-2">
+                  <Info size={14} color="#A1A1AA" />
+                  <Text className="text-sm font-semibold text-foreground">
+                    Update available to view this block
+                  </Text>
+                </View>
+                <Text className="text-xs text-muted-foreground leading-5">
+                  {`This lesson uses a newer visual block (${block.originalType}). Install the latest update or restart the app to view it.`}
+                </Text>
+              </Card>
+            );
         }
       })}
     </View>
@@ -841,6 +994,544 @@ function QuizCardView({
           {checked ? `${correctCount} / ${totalCount} Correct` : "Check answers"}
         </Button>
       </View>
+    </Card>
+  );
+}
+
+function CalloutCardView({
+  block,
+}: {
+  block: Extract<LessonBlock, { type: "callout_card" }>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const variantLabel = block.variant.toUpperCase();
+  const isHighContrast =
+    block.variant === "warning" ||
+    block.variant === "caution" ||
+    block.variant === "important";
+
+  const renderIcon = () => {
+    if (block.variant === "tip") return <Lightbulb size={15} color="#FFFFFF" />;
+    if (block.variant === "warning" || block.variant === "caution") {
+      return <AlertTriangle size={15} color="#FFFFFF" />;
+    }
+    if (block.variant === "important") {
+      return <ShieldAlert size={15} color="#FFFFFF" />;
+    }
+    return <Info size={15} color="#FFFFFF" />;
+  };
+
+  return (
+    <Card
+      className={`p-4 bg-card gap-2.5 ${
+        isHighContrast ? "border-foreground" : "border-border"
+      }`}
+    >
+      <View className="flex-row items-center justify-between gap-2">
+        <View className="flex-row items-center gap-2 flex-1">
+          {renderIcon()}
+          <Text className="text-sm font-semibold text-foreground flex-1">
+            {block.heading}
+          </Text>
+        </View>
+        <Badge variant={isHighContrast ? "default" : "outline"}>
+          {variantLabel}
+        </Badge>
+      </View>
+
+      <FormattedText
+        text={block.body}
+        className="text-sm text-muted-foreground leading-6"
+      />
+
+      {block.collapsibleBody ? (
+        <View className="pt-1 border-t border-border gap-2">
+          <Pressable
+            onPress={() => setExpanded((prev) => !prev)}
+            className="flex-row items-center justify-between py-1"
+          >
+            <Text className="text-xs font-semibold text-foreground">
+              {block.collapsibleLabel || "Details"}
+            </Text>
+            {expanded ? (
+              <ChevronUp size={15} color="#FFFFFF" />
+            ) : (
+              <ChevronDown size={15} color="#A1A1AA" />
+            )}
+          </Pressable>
+          {expanded ? (
+            <FormattedText
+              text={block.collapsibleBody}
+              className="text-xs text-muted-foreground leading-5"
+            />
+          ) : null}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+function VisualCompareView({
+  block,
+}: {
+  block: Extract<LessonBlock, { type: "visual_compare" }>;
+}) {
+  const isSideBySide =
+    block.layout === "side_by_side" && block.panels.length === 2;
+
+  return (
+    <Card className="p-4 bg-card border-border gap-3">
+      <Text
+        variant="small"
+        className="uppercase tracking-widest text-muted-foreground"
+      >
+        {block.heading}
+      </Text>
+      {block.caption ? (
+        <FormattedText
+          text={block.caption}
+          className="text-xs text-muted-foreground leading-5 -mt-1"
+        />
+      ) : null}
+
+      <View className={isSideBySide ? "flex-row gap-2.5" : "gap-3"}>
+        {block.panels.map((panel, pIdx) => (
+          <View
+            key={`vc-panel-${pIdx}`}
+            className={`rounded-xl border bg-background p-3.5 gap-2.5 ${
+              isSideBySide ? "flex-1" : ""
+            } ${panel.verdict === "good" ? "border-foreground" : "border-border"}`}
+          >
+            <View className="flex-row flex-wrap items-center justify-between gap-2">
+              <Text className="text-sm font-bold text-foreground flex-1">
+                {panel.title}
+              </Text>
+              {panel.badge ? (
+                <Badge variant={panel.verdict === "good" ? "default" : "outline"}>
+                  {panel.badge}
+                </Badge>
+              ) : null}
+            </View>
+
+            {panel.code ? (
+              <View className="rounded-md border border-border bg-card px-3 py-2">
+                <Text
+                  style={{ fontFamily: "monospace" }}
+                  className="text-xs text-foreground"
+                >
+                  {panel.code}
+                </Text>
+              </View>
+            ) : null}
+
+            <View className="gap-2 pt-0.5">
+              {panel.rows.map((row, rIdx) => {
+                const excluded = row.status === "excluded";
+                return (
+                  <View
+                    key={`vc-row-${pIdx}-${rIdx}`}
+                    className="flex-row items-center justify-between gap-2"
+                    style={{ opacity: excluded ? 0.45 : 1 }}
+                  >
+                    <View className="flex-row items-center gap-2 flex-1">
+                      <TopicIcon
+                        icon={row.icon}
+                        text={row.label}
+                        size={14}
+                        color={excluded ? "#71717A" : "#FFFFFF"}
+                      />
+                      <View className="flex-1">
+                        <Text
+                          style={
+                            excluded
+                              ? { textDecorationLine: "line-through" }
+                              : undefined
+                          }
+                          className="text-xs font-medium text-foreground"
+                        >
+                          {row.label}
+                        </Text>
+                        {row.detail ? (
+                          <Text className="text-[11px] text-muted-foreground">
+                            {row.detail}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    {row.status === "included" ? (
+                      <Check size={14} color="#FFFFFF" />
+                    ) : row.status === "excluded" ? (
+                      <X size={14} color="#71717A" />
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
+function SlotLanesView({
+  block,
+}: {
+  block: Extract<LessonBlock, { type: "slot_lanes" }>;
+}) {
+  return (
+    <Card className="p-4 bg-card border-border gap-3.5">
+      <Text
+        variant="small"
+        className="uppercase tracking-widest text-muted-foreground"
+      >
+        {block.heading}
+      </Text>
+
+      <View className="gap-3.5">
+        {block.lanes.map((lane, lIdx) => {
+          const isActive = lane.highlight === "active";
+          const isDim = lane.highlight === "dim";
+          return (
+            <View key={`sl-lane-${lIdx}`} className="gap-2">
+              <View className="flex-row items-center justify-between gap-2">
+                <Text
+                  className={`text-sm font-semibold flex-1 ${
+                    isDim ? "text-muted-foreground" : "text-foreground"
+                  }`}
+                >
+                  {lane.label}
+                </Text>
+                {lane.badge ? (
+                  <Badge variant={isActive ? "default" : "outline"}>
+                    {lane.badge}
+                  </Badge>
+                ) : null}
+              </View>
+
+              <View className="flex-row flex-wrap gap-1.5">
+                {lane.slots.map((slot, sIdx) => (
+                  <View
+                    key={`sl-${lIdx}-${sIdx}`}
+                    className={`rounded-md border px-2.5 py-1.5 min-w-9 items-center justify-center ${
+                      isActive
+                        ? "border-foreground bg-foreground"
+                        : isDim
+                          ? "border-border bg-background opacity-50"
+                          : "border-border bg-secondary"
+                    }`}
+                  >
+                    <Text
+                      style={{ fontFamily: "monospace" }}
+                      className={`text-xs font-semibold ${
+                        isActive ? "text-background" : "text-foreground"
+                      }`}
+                    >
+                      {slot}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          );
+        })}
+      </View>
+
+      {block.caption ? (
+        <FormattedText
+          text={block.caption}
+          className="text-xs text-muted-foreground leading-5 pt-1 border-t border-border"
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+function CardGridView({
+  block,
+}: {
+  block: Extract<LessonBlock, { type: "card_grid" }>;
+}) {
+  const cols = block.columns ?? 2;
+  const rows: Array<typeof block.items> = [];
+  for (let i = 0; i < block.items.length; i += cols) {
+    rows.push(block.items.slice(i, i + cols));
+  }
+
+  return (
+    <Card className="p-4 bg-card border-border gap-3.5">
+      <Text
+        variant="small"
+        className="uppercase tracking-widest text-muted-foreground"
+      >
+        {block.heading}
+      </Text>
+
+      <View className="gap-2.5">
+        {rows.map((rowItems, rIdx) => (
+          <View
+            key={`cg-row-${rIdx}`}
+            className={cols === 2 ? "flex-row gap-2.5" : "gap-2.5"}
+          >
+            {rowItems.map((item, cIdx) => {
+              const isActive = item.highlight === "active";
+              return (
+                <View
+                  key={`cg-cell-${rIdx}-${cIdx}`}
+                  className={`flex-1 rounded-xl border p-3 items-center justify-center gap-1 ${
+                    isActive
+                      ? "border-foreground bg-foreground"
+                      : "border-border bg-background"
+                  }`}
+                >
+                  {item.icon ? (
+                    <TopicIcon
+                      icon={item.icon}
+                      text={`${item.title} ${item.subtitle ?? ""}`}
+                      size={14}
+                      color={isActive ? "#000000" : "#FFFFFF"}
+                    />
+                  ) : null}
+                  <Text
+                    className={`text-sm font-semibold text-center ${
+                      isActive ? "text-background" : "text-foreground"
+                    }`}
+                  >
+                    {item.title}
+                  </Text>
+                  {item.subtitle ? (
+                    <Text
+                      className={`text-xs text-center ${
+                        isActive
+                          ? "text-background/75"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {item.subtitle}
+                    </Text>
+                  ) : null}
+                  {item.badge ? (
+                    <View className="mt-1">
+                      <Badge variant={isActive ? "secondary" : "outline"}>
+                        {item.badge}
+                      </Badge>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+            {cols === 2 && rowItems.length === 1 ? (
+              <View className="flex-1" />
+            ) : null}
+          </View>
+        ))}
+      </View>
+
+      {block.footerStat || block.footerDetail ? (
+        <View className="items-center pt-2 border-t border-border gap-0.5">
+          {block.footerStat ? (
+            <Text
+              style={{ fontFamily: "Jura_700Bold", fontSize: 22 }}
+              className="text-foreground font-extrabold text-center"
+            >
+              {block.footerStat}
+            </Text>
+          ) : null}
+          {block.footerDetail ? (
+            <Text className="text-xs text-muted-foreground text-center">
+              {block.footerDetail}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+function CellMatrixView({
+  block,
+}: {
+  block: Extract<LessonBlock, { type: "cell_matrix" }>;
+}) {
+  const hasAnimatableCells = block.cells.some(
+    (c) => c.state === "scanned" || c.state === "match"
+  );
+  const [scanCursor, setScanCursor] = useState<number | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = setInterval(() => {
+      setScanCursor((prev) => {
+        const next = prev === null ? 0 : prev + 1;
+        if (next >= block.cells.length) {
+          setIsPlaying(false);
+          return null;
+        }
+        if (block.cells[next]?.state === "match") {
+          setIsPlaying(false);
+          return next;
+        }
+        return next;
+      });
+    }, 320);
+    return () => clearInterval(timer);
+  }, [isPlaying, block.cells]);
+
+  const rows: (typeof block.cells)[] = [];
+  for (let i = 0; i < block.cells.length; i += block.columns) {
+    rows.push(block.cells.slice(i, i + block.columns));
+  }
+
+  const handleTogglePlay = () => {
+    if (isPlaying) {
+      setIsPlaying(false);
+      return;
+    }
+    if (scanCursor !== null && scanCursor >= block.cells.length - 1) {
+      setScanCursor(0);
+    } else if (scanCursor !== null && block.cells[scanCursor]?.state === "match") {
+      setScanCursor(0);
+    } else if (scanCursor === null) {
+      setScanCursor(0);
+    }
+    setIsPlaying(true);
+  };
+
+  const handleReset = () => {
+    setIsPlaying(false);
+    setScanCursor(null);
+  };
+
+  return (
+    <Card className="bg-surface border-border rounded-xl p-4 gap-3">
+      {(block.badge || hasAnimatableCells) ? (
+        <View className="flex-row items-center justify-between gap-2 flex-wrap">
+          {block.badge ? (
+            <Badge variant="outline" className="border-border px-2 py-0.5">
+              {block.badge}
+            </Badge>
+          ) : (
+            <View />
+          )}
+          {hasAnimatableCells ? (
+            <View className="flex-row items-center gap-1.5">
+              <Pressable
+                onPress={handleTogglePlay}
+                className="flex-row items-center gap-1 rounded-md border border-border bg-elevated px-2.5 py-1 active:opacity-80"
+              >
+                <Play size={11} color="#FFFFFF" />
+                <Text className="text-[11px] font-semibold text-foreground">
+                  {isPlaying ? "Pause" : "Scan"}
+                </Text>
+              </Pressable>
+              {scanCursor !== null ? (
+                <Pressable
+                  onPress={handleReset}
+                  className="flex-row items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 active:opacity-80"
+                >
+                  <RotateCcw size={11} color="#A1A1AA" />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      <FormattedText
+        text={block.heading}
+        className="text-sm font-bold text-foreground"
+      />
+
+      <View className="gap-1.5">
+        {rows.map((row, rowIdx) => (
+          <View key={rowIdx} className="flex-row gap-1.5">
+            {row.map((cell, colIdx) => {
+              const flatIndex = rowIdx * block.columns + colIdx;
+              const isActiveCursor = scanCursor === flatIndex;
+              const isVisited = scanCursor !== null && flatIndex < scanCursor;
+              const isMatch = cell.state === "match";
+              const isSkipped = cell.state === "skipped";
+              const isScanned = cell.state === "scanned";
+
+              const containerClass = isMatch
+                ? isActiveCursor || scanCursor === null || isVisited
+                  ? "bg-foreground border-foreground"
+                  : "bg-elevated border-border"
+                : isActiveCursor
+                  ? "bg-elevated border-foreground"
+                  : isSkipped
+                    ? "bg-background border-border opacity-50"
+                    : "bg-elevated border-border";
+
+              const labelColorClass =
+                isMatch && (isActiveCursor || scanCursor === null || isVisited)
+                  ? "text-background font-bold"
+                  : isSkipped
+                    ? "text-subtle"
+                    : "text-foreground font-semibold";
+
+              const iconColor =
+                isMatch && (isActiveCursor || scanCursor === null || isVisited)
+                  ? "#09090B"
+                  : isActiveCursor
+                    ? "#FFFFFF"
+                    : isSkipped
+                      ? "#71717A"
+                      : "#A1A1AA";
+
+              return (
+                <Pressable
+                  key={flatIndex}
+                  onPress={() => {
+                    setIsPlaying(false);
+                    setScanCursor(flatIndex);
+                  }}
+                  className={`flex-1 rounded-lg border py-2 px-1 items-center justify-center gap-1 ${containerClass}`}
+                >
+                  <Text
+                    numberOfLines={1}
+                    className={`text-xs font-mono ${labelColorClass}`}
+                  >
+                    {cell.label}
+                  </Text>
+                  {isMatch ? (
+                    <Check size={12} color={iconColor} strokeWidth={2.5} />
+                  ) : isScanned ? (
+                    <Search size={11} color={iconColor} />
+                  ) : isSkipped ? (
+                    <Minus size={11} color={iconColor} />
+                  ) : null}
+                </Pressable>
+              );
+            })}
+            {row.length < block.columns
+              ? Array.from({ length: block.columns - row.length }).map(
+                  (_, emptyIdx) => (
+                    <View key={`empty-${emptyIdx}`} className="flex-1" />
+                  )
+                )
+              : null}
+          </View>
+        ))}
+      </View>
+
+      {(block.caption || block.footerBadge) ? (
+        <View className="flex-row items-center justify-between gap-2 pt-2 border-t border-border flex-wrap">
+          {block.caption ? (
+            <Text className="text-xs text-muted-foreground flex-1">
+              {block.caption}
+            </Text>
+          ) : (
+            <View className="flex-1" />
+          )}
+          {block.footerBadge ? (
+            <Badge variant="outline" className="border-border px-2 py-0.5">
+              {block.footerBadge}
+            </Badge>
+          ) : null}
+        </View>
+      ) : null}
     </Card>
   );
 }

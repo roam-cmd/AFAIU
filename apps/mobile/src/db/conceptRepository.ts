@@ -6,6 +6,7 @@ import {
   SectionSchema,
   extractJsonObject,
   normalizeFlexibleLessonJson,
+  parseStoredLessonBlocks,
   type Concept,
   type ConceptLink,
   type ConceptLinkRelation,
@@ -424,7 +425,7 @@ async function seedStarterLessonIfFreshInstall(): Promise<void> {
 }
 
 function rowToConcept(row: ConceptRow): ConceptWithProgress {
-  const parsedBlocks: LessonBlock[] = JSON.parse(row.blocks_json);
+  const parsedBlocks = parseStoredLessonBlocks(row.blocks_json);
   const concept = ConceptSchema.parse({
     id: row.id,
     slug: row.slug,

@@ -387,3 +387,74 @@
 - **Affected files:** `apps/mobile/src/schemas/lesson.ts`, `apps/mobile/src/components/visuals/topicIconKey.ts`, `apps/mobile/src/components/visuals/TopicIcon.tsx`, `apps/mobile/src/components/visuals/flowLayout.ts`, `apps/mobile/src/components/visuals/FlowDiagram.tsx`, `apps/mobile/src/components/visuals/NodeFlowCanvas.tsx`, `apps/mobile/src/components/lessons/LessonRenderer.tsx`, `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `cd apps/mobile && npm test` (20/20 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,748 modules bundled cleanly).
 - **Next steps:** Type `--update` to push this OTA (`v1.1.4`).
+
+## 2026-12-13 — Subject-Neutral AI Lesson Prompt Template
+- **What changed:** Replaced the hardcoded backend/tech examples (`FastAPI Backend`, `PostgreSQL`, `GET /products`) in `buildLessonPromptTemplate()` (`apps/mobile/src/schemas/lesson.ts`) with subject-neutral examples (`Input / Trigger`, `Core Process`, `Final Outcome`, `Biology / History / Finance / Software`) so the prompt works naturally for any subject.
+- **Affected files:** `apps/mobile/src/schemas/lesson.ts`
+- **Verification:** `cd apps/mobile && npm test` (20/20 passed), `npm run typecheck` (0 errors).
+- **Next steps:** Include in next OTA update (`--update`).
+
+## 2026-12-14 — Rich Chatbot Formatting: Visual Compare, Callouts, Badges, Checklists, Diffs & Inline Rich Text
+- **What changed:**
+  1. **Zod Schemas & AI Prompt (`lesson.ts`):** Added `callout_card` (`note`, `tip`, `warning`, `important`, `caution` + optional collapsible details), `visual_compare` (inspection panels with verdict badges, code headers, and `included`/`excluded`/`neutral` icon rows), plus optional `badge`, `checklist`, and `diff` on `micro_cards`. Updated `buildLessonPromptTemplate()` to document all 12 block types and inline formatting.
+  2. **Monochrome Native Renderers (`LessonRenderer.tsx`):** Extended `FormattedText` to render `**bold**`, `*italic*`, `~~strikethrough~~`, `` `inline code` ``, and `<kbd>Key</kbd>` keycaps; added `CalloutCardView`, `VisualCompareView`, and `micro_cards` badge/checklist/diff rendering.
+  3. **Lesson Editor (`EditLessonScreen.tsx`) & Tests (`lessonPipeline.test.mts`):** Added editor support for `callout_card` and `visual_compare` and unit tests validating the new schemas.
+- **Affected files:** `apps/mobile/src/schemas/lesson.ts`, `apps/mobile/src/components/lessons/LessonRenderer.tsx`, `apps/mobile/src/screens/EditLessonScreen.tsx`, `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `cd apps/mobile && npm test` (21/21 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,748 modules bundled cleanly).
+- **Next steps:** Type `--update` to publish this OTA (`v1.1.6`).
+
+## 2026-12-14 — App-Wide Keyboard-Aware Scrolling & Auto-Scroll Into View
+- **What changed:**
+  1. **`KeyboardScrollView` & `Input` Auto-Scroll (`keyboard-scroll-view.tsx`, `input.tsx`):** Built a shared keyboard-aware scroll wrapper that listens to `Keyboard` events, dynamically expands `paddingBottom` by `keyboardHeight + 110` so bottom inputs and their Save buttons can always scroll well above tall Android keyboards, and uses `TextInput.State.currentlyFocusedInput().measureInWindow()` (triggered both on keyboard open and when switching `<Input>` focus) to automatically scroll the active input into view.
+  2. **Upgraded All 6 Input Screens & Nav Bar (`ImportLessonSheet.tsx`, `SettingsScreen.tsx`, `LessonDetailScreen.tsx`, `EditLessonScreen.tsx`, `FeynmanScreen.tsx`, `HomeScreen.tsx`, `App.tsx`):** Replaced plain outer `ScrollView` / `KeyboardAvoidingView` wrappers across every screen with text inputs, added `autoFocus` on `+ New Folder` inputs, and hid `FloatingNavBar` whenever the soft keyboard is open.
+- **Affected files:** `apps/mobile/src/components/ui/keyboard-scroll-view.tsx`, `apps/mobile/src/components/ui/input.tsx`, `apps/mobile/src/components/lessons/ImportLessonSheet.tsx`, `apps/mobile/src/screens/SettingsScreen.tsx`, `apps/mobile/src/screens/LessonDetailScreen.tsx`, `apps/mobile/src/screens/EditLessonScreen.tsx`, `apps/mobile/src/screens/FeynmanScreen.tsx`, `apps/mobile/src/screens/HomeScreen.tsx`, `apps/mobile/App.tsx`.
+- **Verification:** `cd apps/mobile && npm test` (21/21 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,749 modules bundled cleanly).
+- **Next steps:** Ready for instant OTA update (`--update` -> `v1.1.7`).
+
+## 2026-12-14 — Generalized `slot_lanes` Block (Grouped Slot / Batch Visuals)
+- **What changed:**
+  1. **Schema & Subject-Neutral AI Prompt (`lesson.ts`):** Added `SlotLaneSchema` and `SlotLanesBlockSchema` (`type: "slot_lanes"` with `heading`, optional `caption`, and `lanes` containing `label`, optional `badge`, `highlight`: `"active" | "normal" | "dim"`, and `slots: string[]`). Added it to `buildLessonPromptTemplate()` using a general example (`Group 1 / PART A`, `Group 2 / PART B`).
+  2. **Renderer & Editor (`LessonRenderer.tsx`, `EditLessonScreen.tsx`, `lessonPipeline.test.mts`):** Added `SlotLanesView` rendering monochrome grouped slot lanes with badges and optional caption, added `SLOT LANES` to `EditLessonScreen`, and added schema test coverage.
+- **Affected files:** `apps/mobile/src/schemas/lesson.ts`, `apps/mobile/src/components/lessons/LessonRenderer.tsx`, `apps/mobile/src/screens/EditLessonScreen.tsx`, `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `cd apps/mobile && npm test` (21/21 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,749 modules bundled cleanly).
+- **Next steps:** Ready for instant OTA update (`--update` -> `v1.1.7`).
+
+## 2026-12-14 — Side-by-Side `card_grid` Block & `visual_compare` Side-by-Side Layout
+- **What changed:**
+  1. **Schema & Generalized AI Prompt (`lesson.ts`):** Added `CardGridItemSchema` and `CardGridBlockSchema` (`type: "card_grid"` with `columns: 1 | 2`, centered tile `title`/`subtitle`/`badge`/`icon`, plus optional `footerStat` & `footerDetail`) and added `layout: "stack" | "side_by_side"` to `VisualCompareBlockSchema`. Updated `buildLessonPromptTemplate()` with a subject-neutral `card_grid` example.
+  2. **Renderer, Editor & Tests (`LessonRenderer.tsx`, `EditLessonScreen.tsx`, `lessonPipeline.test.mts`):** Added `CardGridView`, updated `VisualCompareView` for 2-column side-by-side panels, added `CARD GRID` to `EditLessonScreen`, and added unit test coverage.
+- **Affected files:** `apps/mobile/src/schemas/lesson.ts`, `apps/mobile/src/components/lessons/LessonRenderer.tsx`, `apps/mobile/src/screens/EditLessonScreen.tsx`, `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `cd apps/mobile && npm test` (21/21 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,749 modules bundled cleanly).
+- **Next steps:** Type `--update` to publish `v1.1.8` OTA.
+
+## 2026-12-14 — Folder Search Bar & Deterministic `Newest` / `Oldest` Sort Tie-Breaker
+- **What changed:**
+  1. **Fixed `Newest` / `Oldest` Sort Tie-Breaker (`SectionDetailScreen.tsx`):** When multiple lessons in a folder share the exact same `updatedAt` timestamp (e.g. from bulk reordering/syncing), `newest` and `oldest` previously returned `0` and showed identical order. Added opposing tie-breakers (`sortOrder` / `id`) so `Newest` and `Oldest` always reverse cleanly.
+  2. **Per-Folder Search Bar (`SectionDetailScreen.tsx`):** Added an inline search bar (`Search in <folder>...` with clear `X` button, wrapped in `KeyboardScrollView`) that filters lessons by title and tagline alongside the status pills.
+- **Affected files:** `apps/mobile/src/screens/SectionDetailScreen.tsx`
+- **Verification:** `cd apps/mobile && npm test` (21/21 passed), `npm run typecheck` (0 errors), `npx expo export --platform android` (3,749 modules bundled cleanly).
+- **Next steps:** Type `--update` to publish `v1.1.9` OTA.
+
+## 2026-12-14 — Added Generalized `cell_matrix` Lesson Block
+- **What changed:**
+  - Added `CellMatrixCellSchema` and `CellMatrixBlockSchema` (`type: "cell_matrix"`, `3–5` columns, per-cell states `normal | scanned | match | skipped`, optional `badge`, `caption`, `footerBadge`) to `apps/mobile/src/schemas/lesson.ts` and documented it in `buildLessonPromptTemplate()` with a subject-neutral example.
+  - Implemented monochrome `CellMatrixView` in `apps/mobile/src/components/lessons/LessonRenderer.tsx` with per-cell state icons (`Search`, `Check`, `Minus`), interactive cell tap selection, and an optional `Scan` / `Pause` / `Reset` step-through animation.
+  - Updated `apps/mobile/src/screens/EditLessonScreen.tsx` (`blockTypeLabel` and editor fallback) and added `cell_matrix` validation coverage in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm test` (`21/21` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3749` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to bump release notes and publish an OTA update.
+
+## 2026-12-14 — Added Confirm Password & Eye Reveal on Account Registration
+- **What changed:**
+  - Updated `apps/mobile/src/screens/SettingsScreen.tsx` to add an eye reveal toggle (`Eye` / `EyeOff`) on the password input (both Sign In and Register) and a **Confirm password** input with its own eye reveal toggle, live match indicator, and submit/disable validation when registering.
+- **Verification:** `npm test` (`21/21` passed), `npm run typecheck` (`0` errors).
+- **Next steps:** Run `--update` whenever ready to include this in the OTA release notes.
+
+## 2026-12-14 — Forward-Compatible Block Fallback & Post-Sync OTA Check
+- **What changed:**
+  - Added `UnsupportedBlockSchema` (`type: "unsupported_block"`) and `parseStoredLessonBlocks()` in `apps/mobile/src/schemas/lesson.ts` so older bundles never crash the library when cloud-synced lessons contain newer block types (while preserving raw `blocks_json` in SQLite).
+  - Updated `rowToConcept()` in `apps/mobile/src/db/conceptRepository.ts` to use `parseStoredLessonBlocks()`.
+  - Added an `unsupported_block` monochrome fallback card in `apps/mobile/src/components/lessons/LessonRenderer.tsx` and `blockTypeLabel` support in `apps/mobile/src/screens/EditLessonScreen.tsx`.
+  - Updated `App.tsx` `onLibrarySynced` to immediately check for OTA updates after cloud sign-in/sync and surface `UpdateAvailableScreen` without requiring an app restart.
+  - Added unit test coverage for `parseStoredLessonBlocks` in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm test` (`22/22` passed), `npm run typecheck` (`0` errors).
+- **Next steps:** Run `--update` whenever ready to include this in the OTA release notes.

@@ -3,6 +3,7 @@ import { View, TextInput, useColorScheme } from "react-native";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 import { useThemeColors } from "./theme-provider";
+import { useKeyboardScrollContext } from "./keyboard-scroll-view";
 
 // Padding lives on the wrapping View, never on the raw TextInput — a TextInput
 // doesn't honor `px-*` reliably, so keeping padding on the View gives a
@@ -42,11 +43,21 @@ export const Input = React.forwardRef<
   React.ElementRef<typeof TextInput>,
   InputProps
 >(function Input(
-  { variant, size, className, leadingIcon, trailingIcon, style, ...props },
+  {
+    variant,
+    size,
+    className,
+    leadingIcon,
+    trailingIcon,
+    style,
+    onFocus,
+    ...props
+  },
   ref
 ) {
   const dark = useColorScheme() === "dark";
   const colors = useThemeColors();
+  const keyboardScroll = useKeyboardScrollContext();
   const caret = colors.foreground;
   const resolvedSize = size ?? "md";
 
@@ -66,6 +77,10 @@ export const Input = React.forwardRef<
         keyboardAppearance={dark ? "dark" : "light"}
         selectionColor={caret}
         cursorColor={caret}
+        onFocus={(e) => {
+          keyboardScroll?.notifyInputFocused();
+          onFocus?.(e);
+        }}
         {...props}
       />
       {trailingIcon && <View className="ms-2">{trailingIcon}</View>}

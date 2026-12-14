@@ -2,7 +2,6 @@ import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   TextInput,
   View,
 } from "react-native";
@@ -24,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Input } from "@/components/ui/input";
+import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import {
   FolderCabinet,
@@ -229,10 +229,9 @@ export function HomeScreen({
         onGridTap?.(e.nativeEvent.pageX, e.nativeEvent.pageY)
       }
     >
-      <ScrollView
+      <KeyboardScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 124 }}
-        keyboardShouldPersistTaps="handled"
+        basePaddingBottom={124}
       >
         {/* Minimal Monochrome Header with Date Pill + Toggleable Search */}
         <View className="relative px-5 pt-4 pb-5 border-b border-border overflow-hidden">
@@ -636,7 +635,7 @@ export function HomeScreen({
             </>
           )}
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
     </View>
   );
 }

@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
-import { ArrowDown, ArrowUp, Check, Plus } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Check, Plus, Search, X } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import {
   getAppMeta,
@@ -59,6 +61,7 @@ export function SectionDetailScreen({
 }: SectionDetailScreenProps) {
   const [sortMode, setSortMode] = useState<FolderSortMode>("custom");
   const [statusFilter, setStatusFilter] = useState<FolderStatusFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [reordering, setReordering] = useState(false);
 
   const metaKey = `folder_sort:${sectionName}`;
@@ -66,6 +69,7 @@ export function SectionDetailScreen({
   useEffect(() => {
     let cancelled = false;
     setStatusFilter("all");
+    setSearchQuery("");
     void getAppMeta(metaKey).then((saved) => {
       if (!cancelled && isValidSortMode(saved)) {
         setSortMode(saved);
@@ -111,10 +115,16 @@ export function SectionDetailScreen({
         return Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
       }
       if (sortMode === "newest") {
-        return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+        const diff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+        if (diff !== 0 && !Number.isNaN(diff)) return diff;
+        if (b.sortOrder !== a.sortOrder) return b.sortOrder - a.sortOrder;
+        return b.id.localeCompare(a.id);
       }
       if (sortMode === "oldest") {
-        return Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
+        const diff = Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
+        if (diff !== 0 && !Number.isNaN(diff)) return diff;
+        if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+        return a.id.localeCompare(b.id);
       }
       if (sortMode === "az") {
         return a.title.localeCompare(b.title);
@@ -129,17 +139,29 @@ export function SectionDetailScreen({
   }, [concepts, sortMode]);
 
   const displayedConcepts = useMemo(() => {
-    if (statusFilter === "all") return sortedAllConcepts;
+    let list = sortedAllConcepts;
     if (statusFilter === "unread") {
-      return sortedAllConcepts.filter((c) => c.completedAt === null);
+      list = list.filter((c) => c.completedAt === null);
+    } else if (statusFilter === "completed") {
+      list = list.filter((c) => c.completedAt !== null);
+    } else if (statusFilter === "due") {
+      list = list.filter((c) => isReviewDue(c.nextReviewAt));
     }
-    if (statusFilter === "completed") {
-      return sortedAllConcepts.filter((c) => c.completedAt !== null);
-    }
-    return sortedAllConcepts.filter((c) => isReviewDue(c.nextReviewAt));
-  }, [sortedAllConcepts, statusFilter]);
 
-  const canManualMove = sortMode === "custom" && statusFilter === "all" && concepts.length > 1;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (c) =>
+        c.title.toLowerCase().includes(q) ||
+        c.tagline.toLowerCase().includes(q)
+    );
+  }, [sortedAllConcepts, statusFilter, searchQuery]);
+
+  const canManualMove =
+    sortMode === "custom" &&
+    statusFilter === "all" &&
+    !searchQuery.trim() &&
+    concepts.length > 1;
 
   const handleMove = async (idx: number, dir: -1 | 1) => {
     const targetIdx = idx + dir;
@@ -164,9 +186,9 @@ export function SectionDetailScreen({
 
   return (
     <Animated.View entering={FadeInRight.duration(220)} className="flex-1 bg-transparent">
-      <ScrollView
+      <KeyboardScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 64 }}
+        basePaddingBottom={64}
       >
         <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
           <View className="flex-row items-center justify-between mb-4">
@@ -202,6 +224,21 @@ export function SectionDetailScreen({
         <View className="px-5 pt-4 gap-3.5">
           {concepts.length > 0 ? (
             <View className="gap-2.5">
+              {/* Folder Lesson Search Bar */}
+              <Input
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder={`Search in ${sectionName}...`}
+                leadingIcon={<Search size={15} color="#A1A1AA" />}
+                trailingIcon={
+                  searchQuery.length > 0 ? (
+                    <Pressable onPress={() => setSearchQuery("")} hitSlop={8}>
+                      <X size={15} color="#A1A1AA" />
+                    </Pressable>
+                  ) : undefined
+                }
+              />
+
               {/* Status Filter Pills */}
               <ScrollView
                 horizontal
@@ -299,7 +336,10 @@ export function SectionDetailScreen({
               <Button
                 variant="outline"
                 size="sm"
-                onPress={() => setStatusFilter("all")}
+                onPress={() => {
+                  setStatusFilter("all");
+                  setSearchQuery("");
+                }}
               >
                 Show All Lessons
               </Button>
@@ -398,7 +438,7 @@ export function SectionDetailScreen({
             </View>
           )}
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
     </Animated.View>
   );
 }

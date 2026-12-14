@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
 import {
   ArrowRight,
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Input } from "@/components/ui/input";
+import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import { LessonRenderer } from "@/components/lessons/LessonRenderer";
 import { FeynmanHistoryFlow } from "@/components/visuals/FeynmanHistoryFlow";
@@ -144,10 +145,9 @@ export function LessonDetailScreen({
 
   return (
     <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
-      <ScrollView
+      <KeyboardScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 64 }}
-        keyboardShouldPersistTaps="handled"
+        basePaddingBottom={64}
       >
         <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
           <View className="flex-row items-center justify-between mb-4 gap-2">
@@ -429,7 +429,7 @@ export function LessonDetailScreen({
             )}
           </View>
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
     </Animated.View>
   );
 }

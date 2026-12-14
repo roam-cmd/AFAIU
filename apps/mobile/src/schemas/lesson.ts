@@ -9,11 +9,21 @@ export const SectionSchema = z.object({
   deletedAt: z.string().nullable().default(null),
 });
 
+export const ChecklistRowSchema = z.object({
+  icon: z.string().optional(),
+  label: z.string().min(1),
+  detail: z.string().optional(),
+  status: z.enum(["included", "excluded", "neutral"]).default("included"),
+});
+
 export const MicroCardSchema = z.object({
   title: z.string().min(1),
   summary: z.string().min(1),
   icon: z.string().optional(),
+  badge: z.string().optional(),
   bullets: z.array(z.string().min(1)).optional(),
+  checklist: z.array(ChecklistRowSchema).optional(),
+  diff: z.array(z.string()).optional(),
   command: z.string().optional(),
   effect: z.string().optional(),
 });
@@ -141,6 +151,83 @@ export const QuizCardBlockSchema = z.object({
   questions: z.array(QuizQuestionSchema).min(1),
 });
 
+export const CalloutCardBlockSchema = z.object({
+  type: z.literal("callout_card"),
+  heading: z.string().min(1),
+  variant: z.enum(["note", "tip", "warning", "important", "caution"]).default("note"),
+  body: z.string().min(1),
+  collapsibleLabel: z.string().optional(),
+  collapsibleBody: z.string().optional(),
+});
+
+export const VisualComparePanelSchema = z.object({
+  title: z.string().min(1),
+  badge: z.string().optional(),
+  verdict: z.enum(["good", "bad", "neutral"]).default("neutral"),
+  code: z.string().optional(),
+  rows: z.array(ChecklistRowSchema).min(1),
+});
+
+export const VisualCompareBlockSchema = z.object({
+  type: z.literal("visual_compare"),
+  heading: z.string().min(1),
+  caption: z.string().optional(),
+  layout: z.enum(["stack", "side_by_side"]).default("stack"),
+  panels: z.array(VisualComparePanelSchema).min(1).max(3),
+});
+
+export const CardGridItemSchema = z.object({
+  title: z.string().min(1),
+  subtitle: z.string().optional(),
+  badge: z.string().optional(),
+  icon: z.string().optional(),
+  highlight: z.enum(["active", "normal"]).default("normal"),
+});
+
+export const CardGridBlockSchema = z.object({
+  type: z.literal("card_grid"),
+  heading: z.string().min(1),
+  columns: z.union([z.literal(1), z.literal(2)]).default(2),
+  items: z.array(CardGridItemSchema).min(1),
+  footerStat: z.string().optional(),
+  footerDetail: z.string().optional(),
+});
+
+export const SlotLaneSchema = z.object({
+  label: z.string().min(1),
+  badge: z.string().optional(),
+  highlight: z.enum(["active", "normal", "dim"]).default("normal"),
+  slots: z.array(z.string().min(1)).min(1),
+});
+
+export const SlotLanesBlockSchema = z.object({
+  type: z.literal("slot_lanes"),
+  heading: z.string().min(1),
+  caption: z.string().optional(),
+  lanes: z.array(SlotLaneSchema).min(1),
+});
+
+export const CellMatrixCellSchema = z.object({
+  label: z.string().min(1),
+  state: z.enum(["normal", "scanned", "match", "skipped"]).default("normal"),
+});
+
+export const CellMatrixBlockSchema = z.object({
+  type: z.literal("cell_matrix"),
+  heading: z.string().min(1),
+  badge: z.string().optional(),
+  columns: z.union([z.literal(3), z.literal(4), z.literal(5)]).default(5),
+  cells: z.array(CellMatrixCellSchema).min(1),
+  caption: z.string().optional(),
+  footerBadge: z.string().optional(),
+});
+
+export const UnsupportedBlockSchema = z.object({
+  type: z.literal("unsupported_block"),
+  heading: z.string().default("Update available to view this block"),
+  originalType: z.string().min(1),
+});
+
 export const LessonBlockSchema = z.discriminatedUnion("type", [
   MicroCardsBlockSchema,
   FlowDiagramBlockSchema,
@@ -152,7 +239,43 @@ export const LessonBlockSchema = z.discriminatedUnion("type", [
   StepTimelineBlockSchema,
   ArchitectureCardBlockSchema,
   QuizCardBlockSchema,
+  CalloutCardBlockSchema,
+  VisualCompareBlockSchema,
+  SlotLanesBlockSchema,
+  CardGridBlockSchema,
+  CellMatrixBlockSchema,
+  UnsupportedBlockSchema,
 ]);
+
+/**
+ * Parses stored `blocks_json` from SQLite without failing the entire library
+ * when an older app bundle encounters a newer block type from cloud sync.
+ */
+export function parseStoredLessonBlocks(rawBlocksJson: string): LessonBlock[] {
+  const decoded: unknown = JSON.parse(rawBlocksJson);
+  if (!Array.isArray(decoded)) {
+    throw new Error("Stored blocks payload must be an array.");
+  }
+  return decoded.map((item) => {
+    const parsed = LessonBlockSchema.safeParse(item);
+    if (parsed.success) {
+      return parsed.data;
+    }
+    const originalType =
+      item &&
+      typeof item === "object" &&
+      "type" in item &&
+      typeof (item as { type: unknown }).type === "string" &&
+      (item as { type: string }).type.trim().length > 0
+        ? (item as { type: string }).type.trim()
+        : "unknown";
+    return {
+      type: "unsupported_block" as const,
+      heading: "Update available to view this block",
+      originalType,
+    };
+  });
+}
 
 export const ConceptSchema = z.object({
   id: z.string().min(1),
@@ -460,7 +583,7 @@ export function buildLessonPromptTemplate(
   const sectionLine =
     existingSections.length > 0
       ? `Existing sections: ${JSON.stringify(existingSections)}. Pick the best matching existing section for "category", OR suggest a concise new section name if none fit.`
-      : `Choose a concise section name for "category" (e.g. "Cloud Computing", "Linux", "Finance", "System Design").`;
+      : `Choose a concise section name for "category" (e.g. "Biology", "History", "Finance", "Software").`;
 
   const modeInstruction =
     mode === "exact"
@@ -473,8 +596,10 @@ ${modeInstruction}
 
 ${sectionLine}
 
-Use the richest matching blocks from: "micro_cards", "architecture_card", "step_timeline", "comparison_table", "flow_diagram", "flashcards", "quiz_card", "command_builder", "terminal_sim".
-Optional "icon" on micro_cards, architecture_card nodes, flow_diagram nodes, and step_timeline steps: pick from ["monitor","server","database","shield","lock","key","cloud","terminal","box","cart","wallet","tag","refresh","git-branch","layers","cpu","globe","file","check","zap","clock","bell"].
+Use the richest matching blocks from: "micro_cards", "visual_compare", "card_grid", "slot_lanes", "cell_matrix", "callout_card", "architecture_card", "step_timeline", "comparison_table", "flow_diagram", "flashcards", "quiz_card", "command_builder", "terminal_sim", "predict_output".
+- Inline formatting inside summaries, bullets, details, and callouts: **bold**, *italic*, ~~strikethrough~~, \`inline code\`, and <kbd>Key</kbd> keycaps.
+- Optional "icon" on micro_cards, visual_compare rows, architecture_card nodes, flow_diagram nodes, and step_timeline steps: pick from ["monitor","server","database","shield","lock","key","cloud","terminal","box","cart","wallet","tag","refresh","git-branch","layers","cpu","globe","file","check","zap","clock","bell","users","code"].
+- Optional "badge" on micro_cards (e.g. "Recommended", "Pitfall", "Fast") and optional "checklist" ([{ "icon", "label", "status": "included"|"excluded"|"neutral" }]) or "diff" (["- old line", "+ new line"]).
 
 Required JSON shape:
 {
@@ -487,32 +612,102 @@ Required JSON shape:
       "type": "micro_cards",
       "heading": "Core Breakdown",
       "cards": [
-        { "icon": "box", "title": "Mental Model", "summary": "1-2 short sentences.", "bullets": ["Key point 1", "Key point 2"] }
+        { "icon": "layers", "badge": "Key Rule", "title": "Core Idea", "summary": "1-2 short sentences with **bold**, *italic*, and \`code\`.", "bullets": ["Key point 1", "Key point 2"] }
       ]
     },
     {
+      "type": "visual_compare",
+      "heading": "Before vs. After",
+      "caption": "Visual inspection of what is included vs. skipped",
+      "panels": [
+        {
+          "title": "Broad Approach",
+          "badge": "Unnecessary",
+          "verdict": "bad",
+          "code": "Example A",
+          "rows": [
+            { "icon": "file", "label": "Needed item", "status": "included" },
+            { "icon": "lock", "label": "Extra item", "status": "included" }
+          ]
+        },
+        {
+          "title": "Focused Approach",
+          "badge": "Recommended",
+          "verdict": "good",
+          "code": "Example B",
+          "rows": [
+            { "icon": "file", "label": "Needed item", "status": "included" },
+            { "icon": "lock", "label": "Extra item", "status": "excluded" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "card_grid",
+      "heading": "Side-by-Side Items",
+      "columns": 2,
+      "items": [
+        { "title": "Item 1", "subtitle": "Short action", "badge": "Step 1" },
+        { "title": "Item 2", "subtitle": "Short action", "badge": "Step 2" }
+      ],
+      "footerStat": "Total summary",
+      "footerDetail": "Short breakdown below the big total."
+    },
+    {
+      "type": "slot_lanes",
+      "heading": "Grouped Sequence / Batches",
+      "caption": "Short 1-sentence summary of how items are grouped across lanes.",
+      "lanes": [
+        { "label": "Group 1", "badge": "PART A", "highlight": "active", "slots": ["1", "2", "3", "4", "5"] },
+        { "label": "Group 2", "badge": "PART B", "highlight": "normal", "slots": ["6", "7", "8", "9", "10"] }
+      ]
+    },
+    {
+      "type": "cell_matrix",
+      "heading": "Step-by-Step Search",
+      "badge": "High effort on large sets",
+      "columns": 5,
+      "cells": [
+        { "label": "1", "state": "scanned" },
+        { "label": "2", "state": "scanned" },
+        { "label": "3", "state": "scanned" },
+        { "label": "4", "state": "match" },
+        { "label": "5", "state": "skipped" }
+      ],
+      "caption": "Inspect items one by one until the target is found.",
+      "footerBadge": "Many items checked"
+    },
+    {
+      "type": "callout_card",
+      "heading": "Important Distinction",
+      "variant": "tip",
+      "body": "Short 1-2 sentence takeaway, warning, or rule of thumb.",
+      "collapsibleLabel": "Optional deep dive",
+      "collapsibleBody": "Extra context hidden until tapped."
+    },
+    {
       "type": "architecture_card",
-      "heading": "System Architecture",
+      "heading": "How the Parts Connect",
       "caption": "Short 1-sentence caption",
       "layers": [
-        { "nodes": [{ "icon": "monitor", "title": "Frontend / Browser", "subtitle": "Sends requests" }] },
-        { "connectorLabel": "Routes traffic", "nodes": [{ "icon": "server", "title": "FastAPI Backend", "subtitle": "Validates & processes" }] },
-        { "nodes": [{ "icon": "database", "title": "PostgreSQL", "subtitle": "Persistent storage" }] }
+        { "nodes": [{ "icon": "zap", "title": "1. Input / Trigger", "subtitle": "What starts the process" }] },
+        { "connectorLabel": "Leads to", "nodes": [{ "icon": "refresh", "title": "2. Core Process", "subtitle": "How it works" }] },
+        { "nodes": [{ "icon": "check", "title": "3. Final Outcome", "subtitle": "What it produces" }] }
       ]
     },
     {
       "type": "step_timeline",
-      "heading": "Behind the Scenes",
+      "heading": "Step-by-Step Flow",
       "steps": [
-        { "title": "Request Sent", "detail": "Client calls the API.", "codeLabel": "EXAMPLE REQUEST", "code": "GET /products" },
-        { "title": "Response Returned", "detail": "API sends JSON back." }
+        { "title": "First Step", "detail": "What happens first." },
+        { "title": "Next Step", "detail": "What happens next." }
       ]
     },
     {
       "type": "comparison_table",
       "heading": "Comparison",
-      "headers": ["Feature", "Option A", "Option B"],
-      "rows": [["Scaling", "Manual", "Automatic"]]
+      "headers": ["Aspect", "Option A", "Option B"],
+      "rows": [["Key difference", "Detail A", "Detail B"]]
     },
     {
       "type": "quiz_card",

@@ -1,6 +1,6 @@
 import "./global.css";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { BackHandler, View } from "react-native";
+import { BackHandler, Keyboard, Platform, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -134,6 +134,18 @@ function AfaiuApp() {
   const [reviewQueueIndex, setReviewQueueIndex] = useState(0);
   const [feynmanDirty, setFeynmanDirty] = useState(false);
   const [editDirty, setEditDirty] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const showEv = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEv = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const s1 = Keyboard.addListener(showEv, () => setKeyboardOpen(true));
+    const s2 = Keyboard.addListener(hideEv, () => setKeyboardOpen(false));
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [practiceSessionActive, setPracticeSessionActive] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
@@ -564,6 +576,7 @@ function AfaiuApp() {
 
   const showFloatingNav =
     !showUpdateTakeover &&
+    !keyboardOpen &&
     (mode === "home" ||
       mode === "journey" ||
       mode === "dateDial" ||
@@ -770,15 +783,20 @@ function AfaiuApp() {
         <SettingsScreen
           onAiKeyChanged={setHasAiKey}
           onLibrarySynced={async () => {
-            const [refreshedConcepts, refreshedSections, refreshedLinks] =
+            const [refreshedConcepts, refreshedSections, refreshedLinks, updateStatus] =
               await Promise.all([
                 listConcepts(),
                 listSections(),
                 listConceptLinks(),
+                checkForOtaUpdate(),
               ]);
             setConcepts(refreshedConcepts);
             setSections(refreshedSections);
             setConceptLinks(refreshedLinks);
+            if (updateStatus.available) {
+              setDismissedUpdate(false);
+              setOtaUpdate(updateStatus);
+            }
           }}
           onReminderSettingsChanged={() =>
             syncSpacedReviewNotifications(concepts)

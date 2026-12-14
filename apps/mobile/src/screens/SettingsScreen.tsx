@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInRight } from "react-native-reanimated";
+import { Eye, EyeOff } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Input } from "@/components/ui/input";
+import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import {
   AI_PROVIDERS,
@@ -71,6 +73,9 @@ export function SettingsScreen({
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
   const [emailInput, setEmailInput] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
@@ -148,6 +153,10 @@ export function SettingsScreen({
       setCloudNotice("Meet all password requirements before registering.");
       return;
     }
+    if (authTab === "register" && passwordInput !== confirmPasswordInput) {
+      setCloudNotice("Passwords do not match.");
+      return;
+    }
 
     setCloudBusy(true);
     setCloudNotice(null);
@@ -159,6 +168,9 @@ export function SettingsScreen({
       setCloud(nextSession);
       setEmailInput("");
       setPasswordInput("");
+      setConfirmPasswordInput("");
+      setShowPassword(false);
+      setShowConfirmPassword(false);
       await onLibrarySynced();
       setCloudNotice(
         authTab === "register"
@@ -339,10 +351,10 @@ export function SettingsScreen({
 
   return (
     <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
-      <ScrollView
+      <KeyboardScrollView
         className="flex-1"
-        contentContainerStyle={{ padding: 20, paddingBottom: 48 }}
-        keyboardShouldPersistTaps="handled"
+        basePaddingBottom={56}
+        contentContainerStyle={{ padding: 20 }}
       >
         <View className="flex-row items-center justify-between mb-5">
           <View className="flex-1 pr-3">
@@ -555,6 +567,9 @@ export function SettingsScreen({
                   <Pressable
                     onPress={() => {
                       setAuthTab("login");
+                      setConfirmPasswordInput("");
+                      setShowPassword(false);
+                      setShowConfirmPassword(false);
                       setCloudNotice(null);
                     }}
                     className={`flex-1 rounded-md py-2 items-center ${
@@ -572,6 +587,9 @@ export function SettingsScreen({
                   <Pressable
                     onPress={() => {
                       setAuthTab("register");
+                      setConfirmPasswordInput("");
+                      setShowPassword(false);
+                      setShowConfirmPassword(false);
                       setCloudNotice(null);
                     }}
                     className={`flex-1 rounded-md py-2 items-center ${
@@ -601,38 +619,95 @@ export function SettingsScreen({
                   value={passwordInput}
                   onChangeText={setPasswordInput}
                   placeholder="Password"
-                  secureTextEntry
+                  secureTextEntry={!showPassword}
                   autoCapitalize="none"
                   autoCorrect={false}
+                  trailingIcon={
+                    <Pressable
+                      onPress={() => setShowPassword((prev) => !prev)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} color="#A1A1AA" />
+                      ) : (
+                        <Eye size={18} color="#A1A1AA" />
+                      )}
+                    </Pressable>
+                  }
                 />
 
                 {authTab === "register" ? (
-                  <View className="flex-row flex-wrap gap-1.5">
-                    {[
-                      { ok: passwordChecks.hasMinLength, label: "8+ chars" },
-                      { ok: passwordChecks.hasUpper, label: "1 uppercase" },
-                      { ok: passwordChecks.hasLower, label: "1 lowercase" },
-                      { ok: passwordChecks.hasNumber, label: "1 number" },
-                      { ok: passwordChecks.hasSpecial, label: "1 special" },
-                    ].map((rule) => (
-                      <View
-                        key={rule.label}
-                        className={`rounded-full border px-2.5 py-1 ${
-                          rule.ok
-                            ? "border-foreground bg-foreground"
-                            : "border-border bg-background"
-                        }`}
-                      >
-                        <Text
-                          className={`text-[10px] font-semibold ${
-                            rule.ok ? "text-background" : "text-muted-foreground"
+                  <>
+                    <View className="flex-row flex-wrap gap-1.5">
+                      {[
+                        { ok: passwordChecks.hasMinLength, label: "8+ chars" },
+                        { ok: passwordChecks.hasUpper, label: "1 uppercase" },
+                        { ok: passwordChecks.hasLower, label: "1 lowercase" },
+                        { ok: passwordChecks.hasNumber, label: "1 number" },
+                        { ok: passwordChecks.hasSpecial, label: "1 special" },
+                      ].map((rule) => (
+                        <View
+                          key={rule.label}
+                          className={`rounded-full border px-2.5 py-1 ${
+                            rule.ok
+                              ? "border-foreground bg-foreground"
+                              : "border-border bg-background"
                           }`}
                         >
-                          {`${rule.ok ? "✓" : "○"} ${rule.label}`}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
+                          <Text
+                            className={`text-[10px] font-semibold ${
+                              rule.ok ? "text-background" : "text-muted-foreground"
+                            }`}
+                          >
+                            {`${rule.ok ? "✓" : "○"} ${rule.label}`}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+
+                    <Input
+                      value={confirmPasswordInput}
+                      onChangeText={setConfirmPasswordInput}
+                      placeholder="Confirm password"
+                      secureTextEntry={!showConfirmPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      trailingIcon={
+                        <Pressable
+                          onPress={() => setShowConfirmPassword((prev) => !prev)}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            showConfirmPassword
+                              ? "Hide confirm password"
+                              : "Show confirm password"
+                          }
+                        >
+                          {showConfirmPassword ? (
+                            <EyeOff size={18} color="#A1A1AA" />
+                          ) : (
+                            <Eye size={18} color="#A1A1AA" />
+                          )}
+                        </Pressable>
+                      }
+                    />
+
+                    {confirmPasswordInput.length > 0 ? (
+                      <Text
+                        className={`text-[11px] font-medium ${
+                          passwordInput === confirmPasswordInput
+                            ? "text-foreground"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        {passwordInput === confirmPasswordInput
+                          ? "✓ Passwords match"
+                          : "○ Passwords do not match"}
+                      </Text>
+                    ) : null}
+                  </>
                 ) : null}
 
                 <View className="gap-1">
@@ -653,7 +728,8 @@ export function SettingsScreen({
                   disabled={
                     !emailInput.trim() ||
                     !passwordInput ||
-                    (authTab === "register" && !passwordChecks.valid)
+                    (authTab === "register" &&
+                      (!passwordChecks.valid || passwordInput !== confirmPasswordInput))
                   }
                   onPress={() => void handleAuthSubmit()}
                 >
@@ -805,7 +881,7 @@ export function SettingsScreen({
             );
           })}
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
     </Animated.View>
   );
 }

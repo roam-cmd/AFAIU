@@ -45,10 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.4",
+      "releaseLabel": "v1.1.11",
       "releaseNotes": [
-        "Added clean monochrome icons to lesson cards, architecture diagrams, flow diagrams, and step timelines.",
-        "Existing lessons and offline notes now automatically get matching topic icons, and the AI prompt supports choosing icons directly."
+        "Added forward-compatible lesson loading so synced lessons with newer visual blocks never break older app versions.",
+        "Added an automatic update check right after signing in and syncing so available updates appear immediately without restarting."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

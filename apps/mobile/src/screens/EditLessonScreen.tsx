@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   View,
@@ -20,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import {
   updateExistingConcept,
@@ -65,6 +64,18 @@ function blockTypeLabel(type: LessonBlock["type"]): string {
       return "COMMAND BUILDER";
     case "predict_output":
       return "PREDICT OUTPUT";
+    case "callout_card":
+      return "CALLOUT";
+    case "visual_compare":
+      return "VISUAL COMPARE";
+    case "slot_lanes":
+      return "SLOT LANES";
+    case "card_grid":
+      return "CARD GRID";
+    case "cell_matrix":
+      return "CELL MATRIX";
+    case "unsupported_block":
+      return "UPDATE REQUIRED";
   }
 }
 
@@ -351,16 +362,11 @@ export function EditLessonScreen({
 
   return (
     <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 20}
+      <KeyboardScrollView
+        className="flex-1"
+        basePaddingBottom={96}
+        contentContainerStyle={{ padding: 20 }}
       >
-        <ScrollView
-          className="flex-1"
-          contentContainerStyle={{ padding: 20, paddingBottom: 96 }}
-          keyboardShouldPersistTaps="handled"
-        >
           {/* Header */}
           <View className="flex-row items-center justify-between mb-4">
             <View className="flex-1 pr-3">
@@ -603,6 +609,7 @@ export function EditLessonScreen({
 
                   {creatingNewFolder ? (
                     <Input
+                      autoFocus
                       value={newFolderName}
                       onChangeText={(val) => {
                         markChanged();
@@ -1486,8 +1493,61 @@ export function EditLessonScreen({
                               </View>
                             ) : null}
 
-                            {/* COMPARISON TABLE / COMMAND BUILDER / PREDICT OUTPUT */}
-                            {block.type === "comparison_table" ||
+                            {/* COMPARISON TABLE / COMMAND BUILDER / PREDICT OUTPUT / CALLOUT / VISUAL COMPARE */}
+                            {block.type === "callout_card" ? (
+                              <View className="gap-2">
+                                <Input
+                                  multiline
+                                  value={block.body}
+                                  onChangeText={(val) =>
+                                    updateBlock(idx, (b) =>
+                                      b.type === "callout_card"
+                                        ? { ...b, body: val }
+                                        : b
+                                    )
+                                  }
+                                  placeholder="Callout message"
+                                  className="min-h-16 py-2"
+                                />
+                                <Input
+                                  value={block.collapsibleLabel ?? ""}
+                                  onChangeText={(val) =>
+                                    updateBlock(idx, (b) =>
+                                      b.type === "callout_card"
+                                        ? {
+                                            ...b,
+                                            collapsibleLabel: val || undefined,
+                                          }
+                                        : b
+                                    )
+                                  }
+                                  placeholder="Collapsible label (optional)"
+                                />
+                                <Input
+                                  multiline
+                                  value={block.collapsibleBody ?? ""}
+                                  onChangeText={(val) =>
+                                    updateBlock(idx, (b) =>
+                                      b.type === "callout_card"
+                                        ? {
+                                            ...b,
+                                            collapsibleBody: val || undefined,
+                                          }
+                                        : b
+                                    )
+                                  }
+                                  placeholder="Collapsible hidden details (optional)"
+                                  className="min-h-14 py-2"
+                                />
+                              </View>
+                            ) : block.type === "visual_compare" ||
+                              block.type === "slot_lanes" ||
+                              block.type === "card_grid" ||
+                              block.type === "cell_matrix" ? (
+                              <Text className="text-xs text-muted-foreground leading-5">
+                                Switch to Raw JSON or Refine with AI above to edit visual panels, grids, matrices, lanes, or slots cleanly.
+                              </Text>
+                            ) : block.type === "comparison_table" ||
                             block.type === "command_builder" ||
                             block.type === "predict_output" ? (
                               <View className="gap-2">
@@ -1629,8 +1689,7 @@ export function EditLessonScreen({
           >
             Save Lesson Changes
           </Button>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardScrollView>
     </Animated.View>
   );
 }

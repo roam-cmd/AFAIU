@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   View,
@@ -13,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Input } from "@/components/ui/input";
+import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import { BuildingBlocksFlowCanvas } from "@/components/visuals/BuildingBlocksFlowCanvas";
 import { FeynmanHistoryFlow } from "@/components/visuals/FeynmanHistoryFlow";
@@ -287,17 +286,11 @@ export function FeynmanScreen({
 
   return (
     <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 24}
+      <KeyboardScrollView
+        ref={scrollRef}
+        className="flex-1"
+        basePaddingBottom={120}
       >
-        <ScrollView
-          ref={scrollRef}
-          className="flex-1"
-          contentContainerStyle={{ paddingBottom: 140 }}
-          keyboardShouldPersistTaps="handled"
-        >
           <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
             <View className="flex-row items-center justify-between mb-4">
               <Button variant="outline" size="sm" onPress={onRequestClose}>
@@ -948,8 +941,7 @@ export function FeynmanScreen({
               </Animated.View>
             ) : null}
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardScrollView>
     </Animated.View>
   );
 }
