@@ -122,7 +122,8 @@ export function ImportLessonSheet({
   };
 
   const handleCopyPrompt = async () => {
-    const template = buildLessonPromptTemplate(sections, draft.aiMode);
+    const inlineNotes = !isJson && draft.content.trim() ? draft.content.trim() : undefined;
+    const template = buildLessonPromptTemplate(sections, draft.aiMode, inlineNotes);
     await Clipboard.setStringAsync(template);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);

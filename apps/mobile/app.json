@@ -45,10 +45,9 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.11",
+      "releaseLabel": "v1.1.17",
       "releaseNotes": [
-        "Added forward-compatible lesson loading so synced lessons with newer visual blocks never break older app versions.",
-        "Added an automatic update check right after signing in and syncing so available updates appear immediately without restarting."
+        "Fixed JSON lesson imports failing with 'No JSON object found' when the lesson text contains embedded code snippets."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

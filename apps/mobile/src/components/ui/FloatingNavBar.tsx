@@ -3,6 +3,7 @@ import { Pressable, View, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import Animated, {
+  FadeInDown,
   useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
@@ -11,10 +12,13 @@ import Animated, {
 import {
   CalendarClock,
   FolderKanban,
+  FolderPlus,
   GitBranch,
   Plus,
+  X,
   Zap,
 } from "lucide-react-native";
+import { Text } from "@/components/ui/text";
 
 export type NavTabId = "home" | "practice" | "journey" | "dateDial";
 
@@ -22,7 +26,8 @@ interface FloatingNavBarProps {
   activeTab: NavTabId;
   dueCount: number;
   onSelectTab: (tab: NavTabId) => void;
-  onPressCenterAdd: () => void;
+  onPressNewLesson: () => void;
+  onPressNewFolder: () => void;
 }
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
@@ -112,13 +117,19 @@ export function FloatingNavBar({
   activeTab,
   dueCount,
   onSelectTab,
-  onPressCenterAdd,
+  onPressNewLesson,
+  onPressNewFolder,
 }: FloatingNavBarProps) {
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(8, insets.bottom);
   const totalHeight = BUMP_HEIGHT + BAR_BODY_HEIGHT + bottomPad;
 
   const [barWidth, setBarWidth] = useState(360);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setCreateMenuOpen(false);
+  }, [activeTab]);
   const activeSlot = tabToSlotIndex(activeTab);
   const slotWidth = barWidth / TAB_COUNT;
   const targetX = slotWidth * activeSlot + slotWidth / 2;
@@ -165,19 +176,73 @@ export function FloatingNavBar({
   }, [barWidth, totalHeight]);
 
   return (
-    <View
-      pointerEvents="box-none"
-      onLayout={handleLayout}
-      style={{
-        position: "absolute",
-        left: 0,
-        right: 0,
-        bottom: 0,
-        height: totalHeight,
-        zIndex: 40,
-      }}
-    >
-      {/* Liquid White Dock with Gliding Curved Bump */}
+    <>
+      {createMenuOpen ? (
+        <Pressable
+          onPress={() => setCreateMenuOpen(false)}
+          accessibilityLabel="Dismiss create menu"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            zIndex: 39,
+          }}
+        />
+      ) : null}
+      <View
+        pointerEvents="box-none"
+        onLayout={handleLayout}
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: totalHeight,
+          zIndex: 40,
+        }}
+      >
+        {createMenuOpen ? (
+          <Animated.View
+            entering={FadeInDown.duration(150)}
+            style={{
+              position: "absolute",
+              bottom: totalHeight - BUMP_HEIGHT + 10,
+              alignSelf: "center",
+              minWidth: 196,
+              zIndex: 50,
+            }}
+            className="rounded-xl bg-foreground p-2 border border-border shadow-lg gap-1"
+          >
+            <Pressable
+              onPress={() => {
+                setCreateMenuOpen(false);
+                onPressNewLesson();
+              }}
+              className="flex-row items-center gap-3 rounded-lg px-3.5 py-3 min-h-11 active:bg-background/10"
+            >
+              <Plus size={18} color="#000000" strokeWidth={2.2} />
+              <Text className="text-sm font-semibold text-background">
+                New Lesson
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setCreateMenuOpen(false);
+                onPressNewFolder();
+              }}
+              className="flex-row items-center gap-3 rounded-lg px-3.5 py-3 min-h-11 active:bg-background/10"
+            >
+              <FolderPlus size={18} color="#000000" strokeWidth={2} />
+              <Text className="text-sm font-semibold text-background">
+                New Folder
+              </Text>
+            </Pressable>
+          </Animated.View>
+        ) : null}
+
+        {/* Liquid White Dock with Gliding Curved Bump */}
       <Svg
         width={barWidth}
         height={totalHeight}
@@ -208,7 +273,10 @@ export function FloatingNavBar({
               color={activeTab === "home" ? "#000000" : "#A1A1AA"}
             />
           }
-          onPress={() => onSelectTab("home")}
+          onPress={() => {
+            setCreateMenuOpen(false);
+            onSelectTab("home");
+          }}
         />
         <LiquidTabItem
           label="Practice"
@@ -220,15 +288,22 @@ export function FloatingNavBar({
               color={activeTab === "practice" ? "#000000" : "#A1A1AA"}
             />
           }
-          onPress={() => onSelectTab("practice")}
+          onPress={() => {
+            setCreateMenuOpen(false);
+            onSelectTab("practice");
+          }}
         />
         <LiquidTabItem
-          label="Add Lesson"
+          label="Create new lesson or folder"
           active={false}
           icon={
-            <Plus size={24} strokeWidth={2.2} color="#18181B" />
+            createMenuOpen ? (
+              <X size={22} strokeWidth={2.2} color="#18181B" />
+            ) : (
+              <Plus size={24} strokeWidth={2.2} color="#18181B" />
+            )
           }
-          onPress={onPressCenterAdd}
+          onPress={() => setCreateMenuOpen((prev) => !prev)}
         />
         <LiquidTabItem
           label="Journey"
@@ -240,7 +315,10 @@ export function FloatingNavBar({
               color={activeTab === "journey" ? "#000000" : "#A1A1AA"}
             />
           }
-          onPress={() => onSelectTab("journey")}
+          onPress={() => {
+            setCreateMenuOpen(false);
+            onSelectTab("journey");
+          }}
         />
         <LiquidTabItem
           label="Review"
@@ -253,9 +331,13 @@ export function FloatingNavBar({
               color={activeTab === "dateDial" ? "#000000" : "#A1A1AA"}
             />
           }
-          onPress={() => onSelectTab("dateDial")}
+          onPress={() => {
+            setCreateMenuOpen(false);
+            onSelectTab("dateDial");
+          }}
         />
       </View>
     </View>
+    </>
   );
 }

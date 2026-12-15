@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -55,6 +55,7 @@ interface HomeScreenProps {
   onOpenSettings: () => void;
   onOpenTutorial?: () => void;
   onGridTap?: (x: number, y: number) => void;
+  createFolderRequestId?: number;
 }
 
 const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -91,12 +92,14 @@ export function HomeScreen({
   onOpenSettings,
   onOpenTutorial,
   onGridTap,
+  createFolderRequestId,
 }: HomeScreenProps) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedFolderName, setSelectedFolderName] = useState<string | null>(null);
 
   // Zero-Modal inline white cards
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [sectionMenuTarget, setSectionMenuTarget] = useState<FolderItem | null>(null);
   const [sectionFormMode, setSectionFormMode] = useState<"create" | "edit" | null>(null);
@@ -109,6 +112,17 @@ export function HomeScreen({
   } | null>(null);
   const [confirmDiscardForm, setConfirmDiscardForm] = useState(false);
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<FolderItem | null>(null);
+
+  useEffect(() => {
+    if (!createFolderRequestId) return;
+    setAddMenuOpen(false);
+    setTopMenuOpen(false);
+    setSectionMenuTarget(null);
+    setSectionNameDraft("");
+    setSectionDescDraft("");
+    setEditingTarget(null);
+    setSectionFormMode("create");
+  }, [createFolderRequestId]);
 
   const headerDateLabel = useMemo(() => {
     const month = MONTHS_SHORT[selectedDate.getMonth()];
@@ -267,14 +281,23 @@ export function HomeScreen({
                 )}
               </Pressable>
               <Pressable
-                onPress={() => onOpenImport(selectedFolderName ?? undefined)}
-                accessibilityLabel="Add Lesson"
+                onPress={() => {
+                  setTopMenuOpen(false);
+                  setSectionMenuTarget(null);
+                  setAddMenuOpen((prev) => !prev);
+                }}
+                accessibilityLabel="Create new lesson or folder"
                 className="w-10 h-10 rounded-full items-center justify-center active:opacity-70"
               >
-                <Plus size={20} color="#FFFFFF" />
+                {addMenuOpen ? (
+                  <X size={19} color="#FFFFFF" />
+                ) : (
+                  <Plus size={20} color="#FFFFFF" />
+                )}
               </Pressable>
               <Pressable
                 onPress={() => {
+                  setAddMenuOpen(false);
                   setSectionMenuTarget(null);
                   setTopMenuOpen((prev) => !prev);
                 }}
@@ -292,6 +315,56 @@ export function HomeScreen({
         </View>
 
         <View className="px-5 pt-5 gap-4">
+          {/* Inline White Plus Menu Card: New Lesson / New Folder (Zero Modal) */}
+          {addMenuOpen ? (
+            <Animated.View
+              entering={FadeInDown.duration(160)}
+              className="rounded-xl bg-foreground p-4 border border-foreground gap-1.5"
+            >
+              <Text
+                style={{ fontFamily: "monospace" }}
+                className="text-[11px] font-bold uppercase tracking-widest text-background/60 mb-1"
+              >
+                CREATE
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setAddMenuOpen(false);
+                  onOpenImport(selectedFolderName ?? undefined);
+                }}
+                className="flex-row items-center gap-3 rounded-lg px-3 py-3 active:bg-background/10"
+              >
+                <Plus size={18} color="#000000" />
+                <Text className="text-sm font-semibold text-background">
+                  New Lesson
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setAddMenuOpen(false);
+                  setTopMenuOpen(false);
+                  setSectionMenuTarget(null);
+                  setSectionNameDraft("");
+                  setSectionDescDraft("");
+                  setEditingTarget(null);
+                  setSectionFormMode("create");
+                }}
+                className="flex-row items-center gap-3 rounded-lg px-3 py-3 active:bg-background/10"
+              >
+                <FolderPlus size={18} color="#000000" />
+                <Text className="text-sm font-semibold text-background">
+                  New Folder
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setAddMenuOpen(false)}
+                className="mt-1 rounded-lg border border-background/20 py-2.5 items-center active:opacity-75"
+              >
+                <Text className="text-xs font-semibold text-background">Close</Text>
+              </Pressable>
+            </Animated.View>
+          ) : null}
+
           {/* Inline White Menu Card (Zero Modal) */}
           {topMenuOpen ? (
             <Animated.View

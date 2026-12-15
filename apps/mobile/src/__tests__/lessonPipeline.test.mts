@@ -103,6 +103,12 @@ test("buildLessonPromptTemplate includes user sections and supports enhance vs e
 
   const exactPrompt = buildLessonPromptTemplate(["Tier 1 · Linux"], "exact");
   assert.ok(exactPrompt.includes("STRICT FIDELITY MODE"));
+  assert.ok(exactPrompt.includes("YOUR PREVIOUS EXPLANATION"));
+  assert.ok(!exactPrompt.includes("My notes:"));
+
+  const withNotesPrompt = buildLessonPromptTemplate(["General"], "enhance", "TCP uses a 3-way handshake.");
+  assert.ok(withNotesPrompt.includes("SOURCE NOTES TO CONVERT:"));
+  assert.ok(withNotesPrompt.includes("TCP uses a 3-way handshake."));
 });
 
 test("UserImportConceptSchema rejects malformed payloads", () => {
@@ -619,13 +625,16 @@ test("UserImportConceptSchema validates callout_card, visual_compare, and micro_
       {
         type: "card_grid",
         heading: "Side-by-Side Tiles",
-        columns: 2,
+        bannerTitle: "Shared Group Header",
+        columns: 3,
         items: [
-          { title: "Item 1", subtitle: "Action", badge: "Step 1" },
-          { title: "Item 2", subtitle: "Action", badge: "Step 2" },
+          { icon: "layers", title: "Item 1", subtitle: "Action", badge: "Step 1" },
+          { icon: "layers", title: "Item 2", subtitle: "Action", badge: "Step 2" },
+          { icon: "layers", title: "Item 3", subtitle: "Action", badge: "Step 3" },
         ],
-        footerStat: "2 total",
-        footerDetail: "1 base + 1 follow-up",
+        footerStat: "3 total",
+        footerIcon: "refresh",
+        footerDetail: "Shared group summary",
       },
       {
         type: "cell_matrix",
@@ -667,4 +676,27 @@ test("parseStoredLessonBlocks falls back to unsupported_block for unknown future
     heading: "Update available to view this block",
     originalType: "future_3d_graph",
   });
+});
+
+test("extractJsonObject preserves raw JSON that contains inner markdown code fences", () => {
+  const raw = JSON.stringify({
+    title: "HTTP Caching",
+    category: "Backend",
+    tagline: "Cache responses safely.",
+    blocks: [
+      {
+        type: "micro_cards",
+        heading: "Headers",
+        cards: [
+          {
+            title: "Example",
+            summary: "Use ```http\nCache-Control: max-age=60\n``` in responses.",
+          },
+        ],
+      },
+    ],
+  });
+  const extracted = extractJsonObject(raw);
+  const parsed = JSON.parse(extracted) as { title: string };
+  assert.equal(parsed.title, "HTTP Caching");
 });

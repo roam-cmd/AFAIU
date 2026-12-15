@@ -187,9 +187,11 @@ export const CardGridItemSchema = z.object({
 export const CardGridBlockSchema = z.object({
   type: z.literal("card_grid"),
   heading: z.string().min(1),
-  columns: z.union([z.literal(1), z.literal(2)]).default(2),
+  bannerTitle: z.string().optional(),
+  columns: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(2),
   items: z.array(CardGridItemSchema).min(1),
   footerStat: z.string().optional(),
+  footerIcon: z.string().optional(),
   footerDetail: z.string().optional(),
 });
 
@@ -349,8 +351,17 @@ export type ConceptLink = z.infer<typeof ConceptLinkSchema>;
 
 export function extractJsonObject(raw: string): string {
   const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*)\s*```/i);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
+  const isRawJsonObject = trimmed.startsWith("{") && trimmed.endsWith("}");
+  const outerFence = !isRawJsonObject
+    ? trimmed.match(/^```(?:json)?\s*([\s\S]*)\s*```$/i)
+    : null;
+  const embeddedJsonFence =
+    !isRawJsonObject && !outerFence
+      ? trimmed.match(/```(?:json)?\s*(\{[\s\S]*\})\s*```/i)
+      : null;
+  const candidate = isRawJsonObject
+    ? trimmed
+    : (outerFence?.[1] ?? embeddedJsonFence?.[1] ?? trimmed).trim();
 
   const firstBrace = candidate.indexOf("{");
   const lastBrace = candidate.lastIndexOf("}");
@@ -578,7 +589,8 @@ export type AiConversionMode = "enhance" | "exact";
 
 export function buildLessonPromptTemplate(
   existingSections: string[],
-  mode: AiConversionMode = "enhance"
+  mode: AiConversionMode = "enhance",
+  rawNotes?: string
 ): string {
   const sectionLine =
     existingSections.length > 0
@@ -587,12 +599,21 @@ export function buildLessonPromptTemplate(
 
   const modeInstruction =
     mode === "exact"
-      ? `STRICT FIDELITY MODE: Preserve the user's exact wording, explanations, examples, numbers, and quiz questions verbatim. Do NOT summarize away, rewrite, or omit details—only organize the exact content into the matching visual blocks below.`
-      : `AI ENHANCE MODE: Distill and clarify the notes into crisp, scannable mobile cards, add helpful analogies/mental models, and design clear diagrams and interactive quizzes.`;
+      ? `STRICT FIDELITY MODE (100% COMPLETE): Preserve 100% of the user's exact wording, explanations, examples, code snippets, numbers, edge cases, and quiz questions verbatim. Do NOT summarize away, rewrite, or omit ANY details—split long sections across multiple cards and blocks so nothing is lost.`
+      : `AI ENHANCE MODE (100% COMPLETE): Include EVERYTHING from the notes/explanation above — every section, sub-point, example, code snippet, edge case, warning, and takeaway. Do NOT summarize away, condense, or drop details; instead, split rich explanations across MORE cards and matching visual blocks so every detail stays scannable, and add helpful mental models, diagrams, and quizzes.`;
 
-  return `Convert my notes (or your previous explanation above) into a SINGLE valid JSON object wrapped inside a \`\`\`json code block (important: MUST be inside a \`\`\`json code block so the Copy button works cleanly; avoid nested double quotes inside "code" strings).
+  const trimmedNotes = rawNotes?.trim() ?? "";
+  const sourceBlock = trimmedNotes
+    ? `SOURCE NOTES TO CONVERT:\n${trimmedNotes}`
+    : `SOURCE TO CONVERT:\n- If notes or text are provided below this instruction, convert that text.\n- If nothing is provided below this instruction, convert YOUR PREVIOUS EXPLANATION / RESPONSE above in this conversation (do NOT ask me to paste notes).`;
+
+  return `Convert the source explanation/notes into a SINGLE valid JSON object wrapped inside a \`\`\`json code block (important: MUST be inside a \`\`\`json code block so the Copy button works cleanly; avoid nested double quotes inside "code" strings).
 
 ${modeInstruction}
+
+CRITICAL COMPLETENESS RULE:
+- Do NOT leave out or compress parts of the explanation. Every point, example, step, comparison, and caveat in the source text must appear in the JSON.
+- If the explanation has many details, add more cards in "micro_cards" or more blocks in "blocks" rather than shortening the content.
 
 ${sectionLine}
 
@@ -644,14 +665,16 @@ Required JSON shape:
     },
     {
       "type": "card_grid",
-      "heading": "Side-by-Side Items",
+      "heading": "Side-by-Side or Grouped Items (1, 2, or 3 columns)",
+      "bannerTitle": "Optional Shared Group Header",
       "columns": 2,
       "items": [
-        { "title": "Item 1", "subtitle": "Short action", "badge": "Step 1" },
-        { "title": "Item 2", "subtitle": "Short action", "badge": "Step 2" }
+        { "icon": "layers", "title": "Item 1", "subtitle": "Short action", "badge": "Step 1" },
+        { "icon": "layers", "title": "Item 2", "subtitle": "Short action", "badge": "Step 2" }
       ],
       "footerStat": "Total summary",
-      "footerDetail": "Short breakdown below the big total."
+      "footerIcon": "refresh",
+      "footerDetail": "Short breakdown or shared behavior note."
     },
     {
       "type": "slot_lanes",
@@ -687,12 +710,25 @@ Required JSON shape:
     },
     {
       "type": "architecture_card",
-      "heading": "How the Parts Connect",
-      "caption": "Short 1-sentence caption",
+      "heading": "How the Parts Connect (or Branching Tree)",
+      "caption": "Short 1-sentence caption (put 1 node in a layer to center a root, or 2-3 nodes in a layer to branch side-by-side)",
       "layers": [
-        { "nodes": [{ "icon": "zap", "title": "1. Input / Trigger", "subtitle": "What starts the process" }] },
-        { "connectorLabel": "Leads to", "nodes": [{ "icon": "refresh", "title": "2. Core Process", "subtitle": "How it works" }] },
-        { "nodes": [{ "icon": "check", "title": "3. Final Outcome", "subtitle": "What it produces" }] }
+        { "nodes": [{ "icon": "git-branch", "title": "Root / Entry", "subtitle": "Top-level item" }] },
+        { "connectorLabel": "Splits into", "nodes": [{ "icon": "layers", "title": "Left Branch", "subtitle": "First path" }, { "icon": "layers", "title": "Right Branch", "subtitle": "Second path" }] }
+      ]
+    },
+    {
+      "type": "flow_diagram",
+      "heading": "Branching Flow",
+      "caption": "Interactive node-and-edge diagram for trees, pipelines, or decisions.",
+      "nodes": [
+        { "id": "root", "label": "Start / Root", "sublabel": "Top node" },
+        { "id": "left", "label": "Left Path", "sublabel": "Branch A" },
+        { "id": "right", "label": "Right Path", "sublabel": "Branch B" }
+      ],
+      "edges": [
+        { "from": "root", "to": "left" },
+        { "from": "root", "to": "right" }
       ]
     },
     {
@@ -719,7 +755,7 @@ Required JSON shape:
   ]
 }
 
-My notes:
+${sourceBlock}
 `;
 }
 

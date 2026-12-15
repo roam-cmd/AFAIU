@@ -159,6 +159,7 @@ function AfaiuApp() {
   const [hasAiKey, setHasAiKey] = useState(false);
   const [otaUpdate, setOtaUpdate] = useState<OtaUpdateStatus | null>(null);
   const [dismissedUpdate, setDismissedUpdate] = useState(false);
+  const [createFolderRequestId, setCreateFolderRequestId] = useState(0);
 
   const loadLibrary = useCallback(async () => {
     try {
@@ -910,6 +911,7 @@ function AfaiuApp() {
             setMode("tutorial");
           }}
           onGridTap={handleGridTap}
+          createFolderRequestId={createFolderRequestId}
         />
       )}
       </SafeAreaView>
@@ -921,7 +923,12 @@ function AfaiuApp() {
             setPendingConfirm(null);
             setMode(tab);
           }}
-          onPressCenterAdd={() => openImportFlow(undefined, "home")}
+          onPressNewLesson={() => openImportFlow(undefined, "home")}
+          onPressNewFolder={() => {
+            setPendingConfirm(null);
+            setMode("home");
+            setCreateFolderRequestId((n) => n + 1);
+          }}
         />
       ) : null}
       {showIntro ? (

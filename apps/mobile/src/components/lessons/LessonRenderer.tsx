@@ -1267,18 +1267,28 @@ function CardGridView({
         {block.heading}
       </Text>
 
+      {block.bannerTitle ? (
+        <View className="rounded-lg border border-border bg-secondary px-3 py-2.5 items-center justify-center">
+          <Text className="text-sm font-bold text-foreground text-center">
+            {block.bannerTitle}
+          </Text>
+        </View>
+      ) : null}
+
       <View className="gap-2.5">
         {rows.map((rowItems, rIdx) => (
           <View
             key={`cg-row-${rIdx}`}
-            className={cols === 2 ? "flex-row gap-2.5" : "gap-2.5"}
+            className={cols > 1 ? "flex-row gap-2.5" : "gap-2.5"}
           >
             {rowItems.map((item, cIdx) => {
               const isActive = item.highlight === "active";
               return (
                 <View
                   key={`cg-cell-${rIdx}-${cIdx}`}
-                  className={`flex-1 rounded-xl border p-3 items-center justify-center gap-1 ${
+                  className={`flex-1 rounded-xl border ${
+                    cols === 3 ? "p-2.5" : "p-3"
+                  } items-center justify-center gap-1 ${
                     isActive
                       ? "border-foreground bg-foreground"
                       : "border-border bg-background"
@@ -1288,12 +1298,14 @@ function CardGridView({
                     <TopicIcon
                       icon={item.icon}
                       text={`${item.title} ${item.subtitle ?? ""}`}
-                      size={14}
+                      size={cols === 3 ? 13 : 14}
                       color={isActive ? "#000000" : "#FFFFFF"}
                     />
                   ) : null}
                   <Text
-                    className={`text-sm font-semibold text-center ${
+                    className={`${
+                      cols === 3 ? "text-xs" : "text-sm"
+                    } font-semibold text-center ${
                       isActive ? "text-background" : "text-foreground"
                     }`}
                   >
@@ -1301,7 +1313,9 @@ function CardGridView({
                   </Text>
                   {item.subtitle ? (
                     <Text
-                      className={`text-xs text-center ${
+                      className={`${
+                        cols === 3 ? "text-[11px]" : "text-xs"
+                      } text-center ${
                         isActive
                           ? "text-background/75"
                           : "text-muted-foreground"
@@ -1320,15 +1334,17 @@ function CardGridView({
                 </View>
               );
             })}
-            {cols === 2 && rowItems.length === 1 ? (
-              <View className="flex-1" />
-            ) : null}
+            {cols > 1 && rowItems.length < cols
+              ? Array.from({ length: cols - rowItems.length }).map((_, emptyIdx) => (
+                  <View key={`cg-empty-${rIdx}-${emptyIdx}`} className="flex-1" />
+                ))
+              : null}
           </View>
         ))}
       </View>
 
       {block.footerStat || block.footerDetail ? (
-        <View className="items-center pt-2 border-t border-border gap-0.5">
+        <View className="items-center pt-2 border-t border-border gap-1">
           {block.footerStat ? (
             <Text
               style={{ fontFamily: "Jura_700Bold", fontSize: 22 }}
@@ -1338,9 +1354,19 @@ function CardGridView({
             </Text>
           ) : null}
           {block.footerDetail ? (
-            <Text className="text-xs text-muted-foreground text-center">
-              {block.footerDetail}
-            </Text>
+            <View className="flex-row items-center justify-center gap-1.5">
+              {block.footerIcon ? (
+                <TopicIcon
+                  icon={block.footerIcon}
+                  text={block.footerDetail}
+                  size={13}
+                  color="#A1A1AA"
+                />
+              ) : null}
+              <Text className="text-xs text-muted-foreground text-center">
+                {block.footerDetail}
+              </Text>
+            </View>
           ) : null}
         </View>
       ) : null}

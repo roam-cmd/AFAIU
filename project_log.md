@@ -458,3 +458,45 @@
   - Added unit test coverage for `parseStoredLessonBlocks` in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `npm test` (`22/22` passed), `npm run typecheck` (`0` errors).
 - **Next steps:** Run `--update` whenever ready to include this in the OTA release notes.
+
+## 2026-12-15 — Added Branching Tree & Flow Examples to AI Prompt Instructions
+- **What changed:**
+  - Updated `buildLessonPromptTemplate()` in `apps/mobile/src/schemas/lesson.ts` so `architecture_card` demonstrates a 1-root-to-2-branch layout and `flow_diagram` is explicitly shown with a branching `nodes` + `edges` example.
+- **Verification:** `npm test` (`22/22` passed), `npm run typecheck` (`0` errors).
+- **Next steps:** Run `--update` whenever ready to include this in the OTA release notes.
+
+## 2026-12-15 — Enforced 100% Completeness in AI Lesson Prompt Template
+- **What changed:**
+  - Updated `buildLessonPromptTemplate()` in `apps/mobile/src/schemas/lesson.ts` for both `enhance` and `exact` modes with explicit **100% completeness** instructions telling the AI to include every section, sub-point, example, code snippet, edge case, and takeaway by splitting across more cards/blocks instead of summarizing away details.
+- **Verification:** `npm test` (`22/22` passed), `npm run typecheck` (`0` errors).
+- **Next steps:** Run `--update` whenever ready to publish an OTA update with this prompt improvement.
+
+## 2026-12-15 — Generalized `card_grid` with 3-Column Layout, `bannerTitle`, and `footerIcon`
+- **What changed:**
+  - Extended `CardGridBlockSchema` in `apps/mobile/src/schemas/lesson.ts` to support `columns: 1 | 2 | 3`, optional `bannerTitle`, and optional `footerIcon`, and documented them with subject-neutral examples in `buildLessonPromptTemplate()`.
+  - Updated `CardGridView` in `apps/mobile/src/components/lessons/LessonRenderer.tsx` to render the optional full-width `bannerTitle` header, 1–3 column grids with clean row padding, and `footerIcon` alongside `footerDetail`.
+  - Updated `card_grid` coverage in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm test` (`22/22` passed), `npm run typecheck` (`0` errors).
+- **Next steps:** Run `--update` whenever ready to include this in the OTA release notes.
+
+## 2026-12-15 — Smart Source Resolution in AI Prompt Template (Removed Empty `My notes:`)
+- **What changed:**
+  - Replaced the dangling `My notes:` footer in `buildLessonPromptTemplate()` (`apps/mobile/src/schemas/lesson.ts`) with an explicit `SOURCE TO CONVERT` fallback rule when empty (converts notes pasted below if present, otherwise converts the AI's immediately preceding explanation without asking for notes) and `SOURCE NOTES TO CONVERT:` when `rawNotes` are supplied.
+  - Updated `handleCopyPrompt` in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` to automatically attach non-JSON notes already typed/pasted in the input box, and updated `generateLessonWithAi` in `apps/mobile/src/services/aiLessonService.ts` + tests in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm test` (`22/22` passed), `npm run typecheck` (`0` errors).
+- **Next steps:** Run `--update` whenever ready to publish an OTA update.
+
+## 2026-12-15 — Added "New Lesson" / "New Folder" Options to Plus Buttons on Folders View
+- **What changed:**
+  - Updated the top-right `+` button on `apps/mobile/src/screens/HomeScreen.tsx` to toggle an inline white **CREATE** card with **New Lesson** and **New Folder** options.
+  - Updated the bottom dock center `+` button in `apps/mobile/src/components/ui/FloatingNavBar.tsx` (wired via `apps/mobile/App.tsx`) to also pop up **New Lesson** and **New Folder** options.
+  - Left the `+ Add Lesson` button inside an opened folder (`SectionDetailScreen.tsx`) completely untouched so it continues adding lessons directly into that folder.
+- **Verification:** `npm test` (`22/22` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3749` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-15 — Fixed `extractJsonObject` for Raw JSON Containing Inner Code Fences
+- **What changed:**
+  - Updated `extractJsonObject()` in `apps/mobile/src/schemas/lesson.ts` to preserve raw `{ ... }` JSON objects directly instead of matching inner ` ```...``` ` code fences embedded inside string values, and only unwrap outer or `{...}`-wrapped markdown fences.
+  - Added regression test in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm test` (`23/23` passed), `npm run typecheck` (`0` errors).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

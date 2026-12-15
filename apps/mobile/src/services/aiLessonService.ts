@@ -740,7 +740,7 @@ export async function generateLessonWithAi(
   existingSections: string[],
   mode: AiConversionMode = "enhance"
 ): Promise<AiGeneratedLessonResult> {
-  const prompt = `${buildLessonPromptTemplate(existingSections, mode)}\n${rawNotes.trim()}`;
+  const prompt = buildLessonPromptTemplate(existingSections, mode, rawNotes);
   const { rawText, provider, providerLabel, usedFallback } =
     await runJsonPromptWithFallback(prompt, mode === "exact" ? 0.1 : 0.25, 28000);
 
