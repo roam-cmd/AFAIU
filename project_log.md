@@ -500,3 +500,15 @@
   - Added regression test in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `npm test` (`23/23` passed), `npm run typecheck` (`0` errors).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-16 — Added 6-Digit Email Verification on Registration (Brevo HTTPS + Mobile OTP)
+- **What changed:**
+  - **Backend (`apps/api/`):**
+    - Added Brevo HTTPS email delivery in `apps/api/app/services/email_service.py` (`BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS`, `EMAIL_SENDER_NAME` in `config.py` / `.env.example`, with non-production dev/test skip fallback).
+    - Added `email_verified`, `verification_code_hash`, `verification_expires_at`, and `verification_attempts` to `User` (`entities.py`) and idempotent `ALTER TABLE users` migrations in `database.py` (defaulting existing users to `email_verified = TRUE` so existing accounts stay active).
+    - Updated `POST /auth/register` to issue a hashed 6-digit OTP (10-minute expiry, max 5 wrong attempts), added `POST /auth/verify-email` and `POST /auth/resend-code` in `routers/auth.py` + `services/auth_service.py`, and updated `POST /auth/login` to return `403 EMAIL_NOT_VERIFIED` and resend a code if an unverified account tries to sign in.
+    - Updated `apps/api/tests/test_auth_and_sync.py` to test registration OTP, wrong-code rejection, resend, verification, unverified login block, and sync.
+  - **Mobile (`apps/mobile/`):**
+    - Updated `apps/mobile/src/services/cloudSyncService.ts` (`registerCloudAccount`, `verifyCloudEmail`, `resendVerificationCode`, `EmailNotVerifiedError`) and `apps/mobile/src/screens/SettingsScreen.tsx` to show an inline 6-digit verification code flow with **Verify & Sync** and **Resend Code**.
+- **Verification:** `uv run pytest` (`3/3` passed), `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3749` modules bundled cleanly).
+- **Next steps:** Set `BREVO_API_KEY` and `EMAIL_SENDER_ADDRESS` on Render, deploy `apps/api`, and run `--update` for the mobile OTA update.

@@ -22,13 +22,16 @@ import {
   type AiProviderId,
 } from "@/services/aiLessonService";
 import {
+  EmailNotVerifiedError,
   formatLastSynced,
   getCloudServerUrl,
   getCloudSession,
   loginCloudAccount,
   registerCloudAccount,
+  resendVerificationCode,
   signOutCloudAccount,
   syncNow,
+  verifyCloudEmail,
   type CloudSessionState,
 } from "@/services/cloudSyncService";
 import { evaluatePasswordStrength } from "@/services/passwordPolicy";
@@ -76,6 +79,8 @@ export function SettingsScreen({
   const [confirmPasswordInput, setConfirmPasswordInput] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+  const [verificationCode, setVerificationCode] = useState("");
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
@@ -161,16 +166,34 @@ export function SettingsScreen({
     setCloudBusy(true);
     setCloudNotice(null);
     try {
-      const nextSession =
-        authTab === "register"
-          ? await registerCloudAccount(trimmedEmail, passwordInput, setCloudNotice)
-          : await loginCloudAccount(trimmedEmail, passwordInput, setCloudNotice);
-      setCloud(nextSession);
+      if (authTab === "register") {
+        const regResult = await registerCloudAccount(
+          trimmedEmail,
+          passwordInput,
+          setCloudNotice
+        );
+        if (regResult.status === "verification_required") {
+          setPendingVerificationEmail(regResult.email);
+          setVerificationCode("");
+          setCloudNotice(regResult.message);
+          return;
+        }
+        setCloud(regResult.session);
+      } else {
+        const nextSession = await loginCloudAccount(
+          trimmedEmail,
+          passwordInput,
+          setCloudNotice
+        );
+        setCloud(nextSession);
+      }
       setEmailInput("");
       setPasswordInput("");
       setConfirmPasswordInput("");
       setShowPassword(false);
       setShowConfirmPassword(false);
+      setPendingVerificationEmail(null);
+      setVerificationCode("");
       await onLibrarySynced();
       setCloudNotice(
         authTab === "register"
@@ -178,8 +201,62 @@ export function SettingsScreen({
           : "Signed in & library synced."
       );
     } catch (err) {
+      if (err instanceof EmailNotVerifiedError) {
+        setPendingVerificationEmail(err.email);
+        setVerificationCode("");
+        setCloudNotice(err.message);
+        return;
+      }
       setCloudNotice(
         err instanceof Error ? err.message : "Could not reach cloud sync server."
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleVerifyCode = async () => {
+    if (!pendingVerificationEmail || verificationCode.trim().length !== 6) return;
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      const nextSession = await verifyCloudEmail(
+        pendingVerificationEmail,
+        verificationCode.trim(),
+        setCloudNotice
+      );
+      setCloud(nextSession);
+      setEmailInput("");
+      setPasswordInput("");
+      setConfirmPasswordInput("");
+      setShowPassword(false);
+      setShowConfirmPassword(false);
+      setPendingVerificationEmail(null);
+      setVerificationCode("");
+      await onLibrarySynced();
+      setCloudNotice("Email verified & library synced.");
+    } catch (err) {
+      setCloudNotice(
+        err instanceof Error ? err.message : "Could not verify code."
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleResendCode = async () => {
+    if (!pendingVerificationEmail) return;
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      const msg = await resendVerificationCode(
+        pendingVerificationEmail,
+        setCloudNotice
+      );
+      setCloudNotice(msg);
+    } catch (err) {
+      setCloudNotice(
+        err instanceof Error ? err.message : "Could not resend verification code."
       );
     } finally {
       setCloudBusy(false);
@@ -560,6 +637,64 @@ export function SettingsScreen({
                   </View>
                 )}
               </>
+            ) : pendingVerificationEmail ? (
+              <View className="gap-3">
+                <View className="gap-1">
+                  <Text className="text-sm font-bold text-foreground">
+                    Verify your email
+                  </Text>
+                  <Text className="text-xs text-muted-foreground leading-5">
+                    {`Enter the 6-digit code sent to ${pendingVerificationEmail}. Check spam/junk if you don't see it.`}
+                  </Text>
+                </View>
+
+                <Input
+                  value={verificationCode}
+                  onChangeText={(val) =>
+                    setVerificationCode(val.replace(/[^0-9]/g, "").slice(0, 6))
+                  }
+                  placeholder="6-digit code"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={{ fontFamily: "monospace", letterSpacing: 6 }}
+                />
+
+                <Button
+                  variant="default"
+                  loading={cloudBusy}
+                  disabled={verificationCode.trim().length !== 6}
+                  onPress={() => void handleVerifyCode()}
+                >
+                  Verify & Sync
+                </Button>
+
+                <View className="flex-row gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                    disabled={cloudBusy}
+                    onPress={() => void handleResendCode()}
+                  >
+                    Resend Code
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                    disabled={cloudBusy}
+                    onPress={() => {
+                      setPendingVerificationEmail(null);
+                      setVerificationCode("");
+                      setCloudNotice(null);
+                    }}
+                  >
+                    Back
+                  </Button>
+                </View>
+              </View>
             ) : (
               <>
                 {/* Sign In / Register Toggle */}

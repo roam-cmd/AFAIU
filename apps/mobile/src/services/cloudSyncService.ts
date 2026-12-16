@@ -137,18 +137,32 @@ async function refreshAccessToken(onStatus?: (msg: string) => void): Promise<str
   return data.access_token;
 }
 
+export type RegisterCloudResult =
+  | { status: "verification_required"; email: string; message: string }
+  | { status: "signed_in"; session: CloudSessionState };
+
+export class EmailNotVerifiedError extends Error {
+  email: string;
+  constructor(email: string, message: string) {
+    super(message);
+    this.name = "EmailNotVerifiedError";
+    this.email = email;
+  }
+}
+
 export async function registerCloudAccount(
   email: string,
   password: string,
   onStatus?: (msg: string) => void
-): Promise<CloudSessionState> {
+): Promise<RegisterCloudResult> {
+  const normalizedEmail = email.trim().toLowerCase();
   onStatus?.("Creating account...");
   const res = await fetchWithColdStartNotice(
     `${getCloudServerUrl()}/auth/register`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+      body: JSON.stringify({ email: normalizedEmail, password }),
     },
     onStatus
   );
@@ -157,10 +171,72 @@ export async function registerCloudAccount(
     throw new Error(await extractApiError(res, "Registration failed"));
   }
 
+  const data = (await res.json()) as
+    | AuthResponse
+    | { verification_required?: boolean; email?: string; message?: string };
+
+  if ("verification_required" in data && data.verification_required) {
+    return {
+      status: "verification_required",
+      email: data.email || normalizedEmail,
+      message: data.message || "Enter the 6-digit verification code sent to your email.",
+    };
+  }
+
+  await persistAuth(data as AuthResponse);
+  await syncNow(onStatus);
+  return { status: "signed_in", session: await getCloudSession() };
+}
+
+export async function verifyCloudEmail(
+  email: string,
+  code: string,
+  onStatus?: (msg: string) => void
+): Promise<CloudSessionState> {
+  const normalizedEmail = email.trim().toLowerCase();
+  onStatus?.("Verifying code...");
+  const res = await fetchWithColdStartNotice(
+    `${getCloudServerUrl()}/auth/verify-email`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: normalizedEmail, code: code.trim() }),
+    },
+    onStatus
+  );
+
+  if (!res.ok) {
+    throw new Error(await extractApiError(res, "Verification failed"));
+  }
+
   const data = (await res.json()) as AuthResponse;
   await persistAuth(data);
   await syncNow(onStatus);
   return getCloudSession();
+}
+
+export async function resendVerificationCode(
+  email: string,
+  onStatus?: (msg: string) => void
+): Promise<string> {
+  const normalizedEmail = email.trim().toLowerCase();
+  onStatus?.("Sending new code...");
+  const res = await fetchWithColdStartNotice(
+    `${getCloudServerUrl()}/auth/resend-code`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: normalizedEmail }),
+    },
+    onStatus
+  );
+
+  if (!res.ok) {
+    throw new Error(await extractApiError(res, "Could not resend verification code"));
+  }
+
+  const data = (await res.json()) as { message?: string };
+  return data.message || "A new 6-digit verification code has been sent.";
 }
 
 export async function loginCloudAccount(
@@ -168,19 +244,27 @@ export async function loginCloudAccount(
   password: string,
   onStatus?: (msg: string) => void
 ): Promise<CloudSessionState> {
+  const normalizedEmail = email.trim().toLowerCase();
   onStatus?.("Signing in...");
   const res = await fetchWithColdStartNotice(
     `${getCloudServerUrl()}/auth/login`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+      body: JSON.stringify({ email: normalizedEmail, password }),
     },
     onStatus
   );
 
   if (!res.ok) {
-    throw new Error(await extractApiError(res, "Sign in failed"));
+    const message = await extractApiError(res, "Sign in failed");
+    if (res.status === 403 && message.includes("EMAIL_NOT_VERIFIED")) {
+      throw new EmailNotVerifiedError(
+        normalizedEmail,
+        "Enter the 6-digit verification code sent to your email."
+      );
+    }
+    throw new Error(message);
   }
 
   const data = (await res.json()) as AuthResponse;

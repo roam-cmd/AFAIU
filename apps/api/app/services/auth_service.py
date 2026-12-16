@@ -1,6 +1,11 @@
+from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import secrets
 from fastapi import HTTPException, status
 from sqlmodel import Session
 
+from app.core.config import get_settings
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -8,9 +13,40 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.models.entities import User
-from app.repositories.user_repo import create_user, get_user_by_email, get_user_by_id
-from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserPublic
+from app.models.entities import User, utc_now_iso
+from app.repositories.user_repo import create_user, get_user_by_email, get_user_by_id, save_user
+from app.schemas.auth import (
+    LoginRequest,
+    MessageResponse,
+    RegisterRequest,
+    RegisterResponse,
+    TokenResponse,
+    UserPublic,
+    VerifyEmailRequest,
+)
+from app.services.email_service import send_verification_email
+
+MAX_VERIFICATION_ATTEMPTS = 5
+
+
+def _hash_verification_code(user_id: str, code: str) -> str:
+    secret = get_settings().jwt_secret
+    return hashlib.sha256(f"{user_id}:{code}:{secret}".encode("utf-8")).hexdigest()
+
+
+def _issue_and_send_verification_code(session: Session, user: User) -> None:
+    settings = get_settings()
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = (
+        datetime.now(timezone.utc)
+        + timedelta(minutes=settings.verification_code_expire_minutes)
+    ).isoformat()
+    user.verification_code_hash = _hash_verification_code(user.id, code)
+    user.verification_expires_at = expires_at
+    user.verification_attempts = 0
+    user.updated_at = utc_now_iso()
+    save_user(session, user)
+    send_verification_email(user.email, code)
 
 
 def _to_token_response(user: User) -> TokenResponse:
@@ -25,16 +61,98 @@ def _to_token_response(user: User) -> TokenResponse:
     )
 
 
-def register_user(session: Session, payload: RegisterRequest) -> TokenResponse:
+def register_user(session: Session, payload: RegisterRequest) -> RegisterResponse:
     existing = get_user_by_email(session, payload.email)
     if existing is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists.",
+        if existing.email_verified:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists.",
+            )
+        # Re-registering an unverified email updates the password and sends a fresh code
+        existing.password_hash = hash_password(payload.password)
+        _issue_and_send_verification_code(session, existing)
+        return RegisterResponse(
+            verification_required=True,
+            email=existing.email,
+            message="Verification code sent to your email.",
         )
+
     hashed = hash_password(payload.password)
-    user = create_user(session, payload.email, hashed)
+    user = create_user(session, payload.email, hashed, email_verified=False)
+    _issue_and_send_verification_code(session, user)
+    return RegisterResponse(
+        verification_required=True,
+        email=user.email,
+        message="Verification code sent to your email.",
+    )
+
+
+def verify_user_email(session: Session, payload: VerifyEmailRequest) -> TokenResponse:
+    user = get_user_by_email(session, payload.email)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Account not found.",
+        )
+    if user.email_verified:
+        return _to_token_response(user)
+    if not user.verification_code_hash or not user.verification_expires_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active verification code. Tap Resend Code.",
+        )
+
+    expires_at = datetime.fromisoformat(user.verification_expires_at)
+    if datetime.now(timezone.utc) > expires_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code expired. Tap Resend Code.",
+        )
+
+    expected_hash = _hash_verification_code(user.id, payload.code)
+    if not hmac.compare_digest(expected_hash, user.verification_code_hash):
+        user.verification_attempts += 1
+        if user.verification_attempts >= MAX_VERIFICATION_ATTEMPTS:
+            user.verification_code_hash = None
+            user.verification_expires_at = None
+            save_user(session, user)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Too many wrong codes. Tap Resend Code for a new one.",
+            )
+        save_user(session, user)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification code.",
+        )
+
+    user.email_verified = True
+    user.verification_code_hash = None
+    user.verification_expires_at = None
+    user.verification_attempts = 0
+    user.updated_at = utc_now_iso()
+    save_user(session, user)
     return _to_token_response(user)
+
+
+def resend_verification_code(session: Session, email: str) -> MessageResponse:
+    user = get_user_by_email(session, email)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Account not found.",
+        )
+    if user.email_verified:
+        return MessageResponse(
+            email=user.email,
+            message="Email is already verified. You can sign in now.",
+        )
+    _issue_and_send_verification_code(session, user)
+    return MessageResponse(
+        email=user.email,
+        message="A new 6-digit verification code has been sent.",
+    )
 
 
 def authenticate_user(session: Session, payload: LoginRequest) -> TokenResponse:
@@ -43,6 +161,12 @@ def authenticate_user(session: Session, payload: LoginRequest) -> TokenResponse:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
+        )
+    if not user.email_verified:
+        _issue_and_send_verification_code(session, user)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="EMAIL_NOT_VERIFIED: Enter the 6-digit verification code sent to your email.",
         )
     return _to_token_response(user)
 

@@ -27,13 +27,26 @@ def client_fixture():
     fastapi_app.dependency_overrides.clear()
 
 
+@pytest.fixture(name="sent_codes")
+def sent_codes_fixture(monkeypatch):
+    codes: dict[str, str] = {}
+
+    def _capture(to_email: str, code: str) -> None:
+        codes[to_email] = code
+
+    monkeypatch.setattr("app.services.auth_service.send_verification_email", _capture)
+    return codes
+
+
 def test_health_check(client: TestClient):
     res = client.get("/health")
     assert res.status_code == 200
     assert res.json()["status"] == "ok"
 
 
-def test_register_password_constraints_and_auth_flow(client: TestClient):
+def test_register_password_constraints_and_auth_flow(
+    client: TestClient, sent_codes: dict[str, str]
+):
     # Weak passwords rejected
     weak_passwords = [
         "short1!",
@@ -49,25 +62,59 @@ def test_register_password_constraints_and_auth_flow(client: TestClient):
         )
         assert res.status_code == 422, f"Expected 422 for weak password {pwd}"
 
-    # Strong password succeeds
+    # Strong password creates unverified account and sends 6-digit code
     reg = client.post(
         "/auth/register",
         json={"email": "Learner@Example.com", "password": "StrongPass1!"},
     )
     assert reg.status_code == 201
     body = reg.json()
-    assert body["user"]["email"] == "learner@example.com"
-    assert body["access_token"]
-    assert body["refresh_token"]
+    assert body["verification_required"] is True
+    assert body["email"] == "learner@example.com"
+    code = sent_codes["learner@example.com"]
+    assert len(code) == 6 and code.isdigit()
 
-    # Duplicate email returns 409
+    # Unverified login returns 403 and issues a fresh code
+    unverified_login = client.post(
+        "/auth/login",
+        json={"email": "learner@example.com", "password": "StrongPass1!"},
+    )
+    assert unverified_login.status_code == 403
+    assert "EMAIL_NOT_VERIFIED" in unverified_login.json()["detail"]
+    code = sent_codes["learner@example.com"]
+
+    # Wrong code is rejected
+    bad_verify = client.post(
+        "/auth/verify-email",
+        json={"email": "learner@example.com", "code": "000000" if code != "000000" else "999999"},
+    )
+    assert bad_verify.status_code == 400
+
+    # Resend issues a new code
+    resend = client.post(
+        "/auth/resend-code",
+        json={"email": "learner@example.com"},
+    )
+    assert resend.status_code == 200
+    code = sent_codes["learner@example.com"]
+
+    # Valid code verifies account and returns tokens
+    verified = client.post(
+        "/auth/verify-email",
+        json={"email": "learner@example.com", "code": code},
+    )
+    assert verified.status_code == 200
+    assert verified.json()["access_token"]
+    assert verified.json()["refresh_token"]
+
+    # Duplicate verified email returns 409
     dup = client.post(
         "/auth/register",
         json={"email": "learner@example.com", "password": "StrongPass1!"},
     )
     assert dup.status_code == 409
 
-    # Login succeeds
+    # Login succeeds once verified
     login = client.post(
         "/auth/login",
         json={"email": "learner@example.com", "password": "StrongPass1!"},
@@ -92,12 +139,18 @@ def test_register_password_constraints_and_auth_flow(client: TestClient):
     assert ref.json()["access_token"]
 
 
-def test_delta_sync_last_write_wins(client: TestClient):
+def test_delta_sync_last_write_wins(client: TestClient, sent_codes: dict[str, str]):
     reg = client.post(
         "/auth/register",
         json={"email": "syncuser@example.com", "password": "SyncUser1!"},
     )
-    token = reg.json()["access_token"]
+    assert reg.status_code == 201
+    verified = client.post(
+        "/auth/verify-email",
+        json={"email": "syncuser@example.com", "code": sent_codes["syncuser@example.com"]},
+    )
+    assert verified.status_code == 200
+    token = verified.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
     # Device A pushes initial section, concept, progress, and journey graph

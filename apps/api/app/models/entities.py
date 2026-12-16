@@ -18,6 +18,10 @@ class User(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid4()), primary_key=True)
     email: str = Field(index=True, unique=True, max_length=255)
     password_hash: str
+    email_verified: bool = Field(default=True)
+    verification_code_hash: str | None = Field(default=None)
+    verification_expires_at: str | None = Field(default=None)
+    verification_attempts: int = Field(default=0)
     created_at: str = Field(default_factory=utc_now_iso)
     updated_at: str = Field(default_factory=utc_now_iso)
 

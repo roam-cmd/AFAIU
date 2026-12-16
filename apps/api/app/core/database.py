@@ -27,6 +27,30 @@ def init_db() -> None:
 
     # Safe idempotent migration for existing databases (Neon Postgres & local SQLite)
     inspector = inspect(engine)
+    if inspector.has_table("users"):
+        user_cols = {c["name"] for c in inspector.get_columns("users")}
+        with engine.begin() as conn:
+            if "email_verified" not in user_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT TRUE"
+                    )
+                )
+            if "verification_code_hash" not in user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN verification_code_hash TEXT")
+                )
+            if "verification_expires_at" not in user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN verification_expires_at TEXT")
+                )
+            if "verification_attempts" not in user_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN verification_attempts INTEGER NOT NULL DEFAULT 0"
+                    )
+                )
+
     if inspector.has_table("synced_concepts"):
         col_names = {c["name"] for c in inspector.get_columns("synced_concepts")}
         if "sort_order" not in col_names:

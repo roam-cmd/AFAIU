@@ -44,6 +44,44 @@ class RefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=10)
 
 
+class VerifyEmailRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned.isdigit() or len(cleaned) != 6:
+            raise ValueError("Verification code must be 6 digits.")
+        return cleaned
+
+
+class ResendCodeRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+
+class RegisterResponse(BaseModel):
+    verification_required: bool = True
+    email: str
+    message: str
+
+
+class MessageResponse(BaseModel):
+    email: str
+    message: str
+
+
 class UserPublic(BaseModel):
     id: str
     email: str

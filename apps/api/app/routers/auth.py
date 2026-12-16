@@ -7,28 +7,54 @@ from app.core.security import get_current_user
 from app.models.entities import User
 from app.schemas.auth import (
     LoginRequest,
+    MessageResponse,
     RefreshRequest,
     RegisterRequest,
+    RegisterResponse,
+    ResendCodeRequest,
     TokenResponse,
     UserPublic,
+    VerifyEmailRequest,
 )
 from app.services.auth_service import (
     authenticate_user,
     refresh_tokens,
     register_user,
+    resend_verification_code,
+    verify_user_email,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("10/minute")
 def register(
     request: Request,
     payload: RegisterRequest,
     session: Session = Depends(get_session),
-) -> TokenResponse:
+) -> RegisterResponse:
     return register_user(session, payload)
+
+
+@router.post("/verify-email", response_model=TokenResponse)
+@limiter.limit("10/minute")
+def verify_email(
+    request: Request,
+    payload: VerifyEmailRequest,
+    session: Session = Depends(get_session),
+) -> TokenResponse:
+    return verify_user_email(session, payload)
+
+
+@router.post("/resend-code", response_model=MessageResponse)
+@limiter.limit("5/minute")
+def resend_code(
+    request: Request,
+    payload: ResendCodeRequest,
+    session: Session = Depends(get_session),
+) -> MessageResponse:
+    return resend_verification_code(session, payload.email)
 
 
 @router.post("/login", response_model=TokenResponse)
