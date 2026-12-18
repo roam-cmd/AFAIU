@@ -512,3 +512,11 @@
     - Updated `apps/mobile/src/services/cloudSyncService.ts` (`registerCloudAccount`, `verifyCloudEmail`, `resendVerificationCode`, `EmailNotVerifiedError`) and `apps/mobile/src/screens/SettingsScreen.tsx` to show an inline 6-digit verification code flow with **Verify & Sync** and **Resend Code**.
 - **Verification:** `uv run pytest` (`3/3` passed), `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3749` modules bundled cleanly).
 - **Next steps:** Set `BREVO_API_KEY` and `EMAIL_SENDER_ADDRESS` on Render, deploy `apps/api`, and run `--update` for the mobile OTA update.
+
+## 2026-12-18 — Added "Redo explanation with AI" (with `Conciseness` & Confirmation Guard)
+- **What changed:**
+  - Added `REDO_EXPLANATION_PRESETS` (including `Simpler terms & analogy`, `Conciseness`, `Better visuals & diagrams`, `More concrete examples`, `Rethink from scratch`) and `buildRedoLessonPrompt()` in `apps/mobile/src/services/aiLessonService.ts`.
+  - Added **Redo explanation with AI** in `apps/mobile/src/screens/LessonDetailScreen.tsx` supporting both **Redo with AI** (when an API key is connected) and **Copy Redo Prompt** + **Paste Updated JSON** (free mode), plus an `InlineConfirmCard` confirmation step (`Replace Current Explanation?`) before overwriting the lesson in-place (`same slug & category`, preserving folder, Journey links, and Feynman history).
+  - Wired `existingSections`, `hasAiKey`, and `onLessonUpdated` in `apps/mobile/App.tsx`.
+- **Verification:** `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3749` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

@@ -45,9 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.17",
+      "releaseLabel": "v1.1.19",
       "releaseNotes": [
-        "Fixed JSON lesson imports failing with 'No JSON object found' when the lesson text contains embedded code snippets."
+        "Added 'Redo explanation with AI' on lessons with 5 style presets including Simpler terms & analogy, Conciseness, Better visuals, Concrete examples, and Rethink from scratch.",
+        "Supports both in-app AI keys and free Copy Redo Prompt / Paste Updated JSON, with a confirmation step before replacing your lesson."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

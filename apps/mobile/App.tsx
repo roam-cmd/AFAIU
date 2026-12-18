@@ -835,6 +835,8 @@ function AfaiuApp() {
           concept={activeConcept}
           allConcepts={concepts}
           conceptLinks={conceptLinks}
+          existingSections={sectionNameList}
+          hasAiKey={hasAiKey}
           onBack={() => {
             setSelectedSlug(null);
             setMode(activeSectionName ? "section" : "home");
@@ -844,6 +846,18 @@ function AfaiuApp() {
             setEditDirty(false);
             setSelectedSlug(concept.slug);
             setMode("edit");
+          }}
+          onLessonUpdated={async (updatedConcept) => {
+            const [refreshedConcepts, refreshedSections, refreshedLinks] =
+              await Promise.all([
+                listConcepts(),
+                listSections(),
+                listConceptLinks(),
+              ]);
+            setConcepts(refreshedConcepts);
+            setSections(refreshedSections);
+            setConceptLinks(refreshedLinks);
+            setSelectedSlug(updatedConcept.slug);
           }}
           onOpenLesson={(slug) => {
             setSelectedSlug(slug);

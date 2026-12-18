@@ -951,6 +951,65 @@ Return ONLY compact JSON using the numeric IDs above (no cycles, max 2 parents p
   return { edges, providerLabel, usedFallback };
 }
 
+export const REDO_EXPLANATION_PRESETS = [
+  {
+    id: "simpler",
+    label: "Simpler terms & analogy",
+    instruction:
+      "Rewrite using simpler, everyday language and a clear real-world analogy.",
+  },
+  {
+    id: "concise",
+    label: "Conciseness",
+    instruction:
+      "Make the explanation short, crisp, and punchy — remove redundant or repetitive wording while keeping every core concept accurate and easy to understand.",
+  },
+  {
+    id: "visuals",
+    label: "Better visuals & diagrams",
+    instruction:
+      "Replace text-heavy sections with clearer visual blocks (flow_diagram, architecture_card, visual_compare, cell_matrix, slot_lanes, or card_grid).",
+  },
+  {
+    id: "examples",
+    label: "More concrete examples",
+    instruction:
+      "Add concrete, step-by-step real-world examples or practical scenarios.",
+  },
+  {
+    id: "rethink",
+    label: "Rethink from scratch",
+    instruction:
+      "Rethink the entire lesson structure and mental model from a fresh angle.",
+  },
+] as const;
+
+export function buildRedoLessonPrompt(params: {
+  currentLesson: {
+    title: string;
+    category: string;
+    tagline: string;
+    blocks: unknown[];
+  };
+  instruction: string;
+  existingSections: string[];
+}): string {
+  const schemaGuide = buildLessonPromptTemplate(params.existingSections, "enhance");
+  return `${schemaGuide}
+
+You are REDOING an EXISTING lesson because the user wants a better explanation.
+Keep the same topic, accurate facts, and category ("${params.currentLesson.category}") unless the user asks otherwise.
+Remember: flow_diagram nodes MUST use {"id","label","sublabel"} (never title/detail).
+
+CURRENT LESSON JSON:
+${JSON.stringify(params.currentLesson)}
+
+HOW TO REDO THIS EXPLANATION:
+${params.instruction.trim()}
+
+Return ONLY the updated single JSON object inside a \`\`\`json code block matching the exact schema:`;
+}
+
 export async function refineLessonWithAi(params: {
   currentLesson: {
     title: string;
@@ -965,20 +1024,7 @@ export async function refineLessonWithAi(params: {
   providerLabel: string;
   usedFallback: boolean;
 }> {
-  const schemaGuide = buildLessonPromptTemplate(params.existingSections, "enhance");
-  const prompt = `${schemaGuide}
-
-You are editing an EXISTING lesson based on the user's instruction.
-Preserve accurate facts and existing blocks unless the user asks to change, add, or remove them.
- remember: flow_diagram nodes MUST use {"id","label","sublabel"} (never title/detail).
-
-CURRENT LESSON JSON:
-${JSON.stringify(params.currentLesson)}
-
-USER EDIT INSTRUCTION:
-${params.instruction.trim()}
-
-Return ONLY the updated single JSON object matching the exact schema (no markdown prose):`;
+  const prompt = buildRedoLessonPrompt(params);
 
   const { rawText, providerLabel, usedFallback } =
     await runJsonPromptWithFallback(prompt, 0.25);

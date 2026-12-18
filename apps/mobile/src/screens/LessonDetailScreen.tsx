@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
 import {
   ArrowRight,
   Brain,
+  Check,
+  Copy,
   GitFork,
   Link2,
   Pencil,
   Plus,
+  RefreshCw,
+  Sparkles,
   Unlink,
 } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
@@ -21,9 +26,21 @@ import { LessonRenderer } from "@/components/lessons/LessonRenderer";
 import { FeynmanHistoryFlow } from "@/components/visuals/FeynmanHistoryFlow";
 import {
   listFeynmanAttempts,
+  saveCustomConcept,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
-import type { ConceptLink, FeynmanAttempt } from "@/schemas/lesson";
+import {
+  extractJsonObject,
+  normalizeFlexibleLessonJson,
+  type ConceptLink,
+  type FeynmanAttempt,
+  type UserImportConcept,
+} from "@/schemas/lesson";
+import {
+  REDO_EXPLANATION_PRESETS,
+  buildRedoLessonPrompt,
+  refineLessonWithAi,
+} from "@/services/aiLessonService";
 
 export type ConnectMode = "prereq" | "next" | "related";
 
@@ -31,8 +48,11 @@ interface LessonDetailScreenProps {
   concept: ConceptWithProgress;
   allConcepts: ConceptWithProgress[];
   conceptLinks: ConceptLink[];
+  existingSections: string[];
+  hasAiKey: boolean;
   onBack: () => void;
   onEdit: (concept: ConceptWithProgress) => void;
+  onLessonUpdated: (updated: ConceptWithProgress) => Promise<void>;
   onOpenLesson: (slug: string) => void;
   onStartFeynman: (concept: ConceptWithProgress) => void;
   onConnectLesson: (targetConceptId: string, mode: ConnectMode) => Promise<void>;
@@ -45,8 +65,11 @@ export function LessonDetailScreen({
   concept,
   allConcepts,
   conceptLinks,
+  existingSections,
+  hasAiKey,
   onBack,
   onEdit,
+  onLessonUpdated,
   onOpenLesson,
   onStartFeynman,
   onConnectLesson,
@@ -57,6 +80,22 @@ export function LessonDetailScreen({
   const isDone = concept.completedAt !== null;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [attempts, setAttempts] = useState<FeynmanAttempt[]>([]);
+
+  // Redo Explanation with AI state
+  const [showRedoCard, setShowRedoCard] = useState(false);
+  const [selectedRedoPresets, setSelectedRedoPresets] = useState<string[]>([
+    "simpler",
+  ]);
+  const [redoNote, setRedoNote] = useState("");
+  const [redoJsonDraft, setRedoJsonDraft] = useState("");
+  const [redoBusy, setRedoBusy] = useState(false);
+  const [redoCopied, setRedoCopied] = useState(false);
+  const [redoError, setRedoError] = useState<string | null>(null);
+  const [redoNotice, setRedoNotice] = useState<string | null>(null);
+  const [pendingRedoConcept, setPendingRedoConcept] = useState<{
+    concept: UserImportConcept;
+    sourceLabel: string;
+  } | null>(null);
 
   // Connected Lessons UI state
   const [showConnector, setShowConnector] = useState(false);
@@ -70,6 +109,10 @@ export function LessonDetailScreen({
     setShowConnector(false);
     setExpandedLinkId(null);
     setConfirmingDelete(false);
+    setShowRedoCard(false);
+    setPendingRedoConcept(null);
+    setRedoError(null);
+    setRedoNotice(null);
     void listFeynmanAttempts(concept.id).then((rows) => {
       if (!cancelled) setAttempts(rows);
     });
@@ -140,6 +183,128 @@ export function LessonDetailScreen({
       setSearchQuery("");
     } finally {
       setBusyLink(false);
+    }
+  };
+
+  const buildRedoInstructionText = () => {
+    const presetInstructions = REDO_EXPLANATION_PRESETS.filter((p) =>
+      selectedRedoPresets.includes(p.id)
+    ).map((p) => `- ${p.label}: ${p.instruction}`);
+    const note = redoNote.trim();
+    if (note) {
+      presetInstructions.push(`- User note: ${note}`);
+    }
+    if (presetInstructions.length === 0) {
+      return "Explain this concept more clearly with better structure and examples.";
+    }
+    return presetInstructions.join("\n");
+  };
+
+  const toggleRedoPreset = (presetId: string) => {
+    setSelectedRedoPresets((prev) =>
+      prev.includes(presetId)
+        ? prev.filter((id) => id !== presetId)
+        : [...prev, presetId]
+    );
+  };
+
+  const handleCopyRedoPrompt = async () => {
+    setRedoError(null);
+    const prompt = buildRedoLessonPrompt({
+      currentLesson: {
+        title: concept.title,
+        category: concept.category,
+        tagline: concept.tagline,
+        blocks: concept.blocks,
+      },
+      instruction: buildRedoInstructionText(),
+      existingSections,
+    });
+    await Clipboard.setStringAsync(prompt);
+    setRedoCopied(true);
+    setRedoNotice("Redo prompt copied. Paste it into ChatGPT, Gemini, or Claude.");
+    setTimeout(() => setRedoCopied(false), 2200);
+  };
+
+  const handleRedoWithApi = async () => {
+    setRedoError(null);
+    setRedoNotice(null);
+    setRedoBusy(true);
+    try {
+      const result = await refineLessonWithAi({
+        currentLesson: {
+          title: concept.title,
+          category: concept.category,
+          tagline: concept.tagline,
+          blocks: concept.blocks,
+        },
+        instruction: buildRedoInstructionText(),
+        existingSections,
+      });
+      setPendingRedoConcept({
+        concept: result.concept,
+        sourceLabel: `Generated via ${result.providerLabel}`,
+      });
+    } catch (err) {
+      setRedoError(
+        err instanceof Error
+          ? err.message
+          : "Could not redo explanation with AI."
+      );
+    } finally {
+      setRedoBusy(false);
+    }
+  };
+
+  const handleStagePastedRedoJson = async (rawSource?: string) => {
+    setRedoError(null);
+    setRedoNotice(null);
+    try {
+      const text = rawSource ?? (redoJsonDraft.trim() || (await Clipboard.getStringAsync()));
+      if (!text.trim()) {
+        setRedoError("Clipboard is empty. Copy the updated JSON from your AI chat first.");
+        return;
+      }
+      setRedoJsonDraft(text);
+      const decoded: unknown = JSON.parse(extractJsonObject(text));
+      const parsed = normalizeFlexibleLessonJson(decoded);
+      setPendingRedoConcept({
+        concept: parsed,
+        sourceLabel: `Parsed "${parsed.title}" (${parsed.blocks.length} block${parsed.blocks.length === 1 ? "" : "s"})`,
+      });
+    } catch (err) {
+      setRedoError(
+        err instanceof Error
+          ? err.message
+          : "Could not parse updated lesson JSON."
+      );
+    }
+  };
+
+  const handleConfirmApplyRedo = async () => {
+    if (!pendingRedoConcept) return;
+    setRedoBusy(true);
+    setRedoError(null);
+    try {
+      const next = pendingRedoConcept.concept;
+      const saved = await saveCustomConcept({
+        slug: concept.slug,
+        title: next.title,
+        category: concept.category,
+        tagline: next.tagline,
+        blocks: next.blocks,
+      });
+      setPendingRedoConcept(null);
+      setShowRedoCard(false);
+      setRedoJsonDraft("");
+      setRedoNotice("Explanation updated.");
+      await onLessonUpdated(saved);
+    } catch (err) {
+      setRedoError(
+        err instanceof Error ? err.message : "Failed to save updated explanation."
+      );
+    } finally {
+      setRedoBusy(false);
     }
   };
 
@@ -405,6 +570,157 @@ export function LessonDetailScreen({
             >
               {isDone ? "Completed — Mark Unread" : "Mark Lesson Complete"}
             </Button>
+            <Button
+              variant="outline"
+              icon={<RefreshCw size={14} color="#FFFFFF" />}
+              onPress={() => {
+                setRedoError(null);
+                setRedoNotice(null);
+                setPendingRedoConcept(null);
+                setShowRedoCard((prev) => !prev);
+              }}
+            >
+              {showRedoCard ? "Close Redo Explanation" : "Redo explanation with AI"}
+            </Button>
+
+            {showRedoCard ? (
+              <Animated.View entering={FadeInDown.duration(160)}>
+                <Card className="p-4 border-border bg-card gap-3">
+                  <View className="gap-1">
+                    <Text className="text-xs font-semibold uppercase tracking-widest text-foreground">
+                      Redo Explanation with AI
+                    </Text>
+                    <Text className="text-xs text-muted-foreground leading-5">
+                      Pick what should change. Your folder, Journey links, and Feynman history stay intact.
+                    </Text>
+                  </View>
+
+                  <View className="flex-row flex-wrap gap-1.5">
+                    {REDO_EXPLANATION_PRESETS.map((preset) => {
+                      const active = selectedRedoPresets.includes(preset.id);
+                      return (
+                        <Pressable
+                          key={preset.id}
+                          onPress={() => toggleRedoPreset(preset.id)}
+                          className={`rounded-full border px-3 py-1.5 flex-row items-center gap-1.5 active:opacity-80 ${
+                            active
+                              ? "border-foreground bg-foreground"
+                              : "border-border bg-background"
+                          }`}
+                        >
+                          {active ? (
+                            <Check size={12} color="#000000" strokeWidth={2.5} />
+                          ) : null}
+                          <Text
+                            className={`text-xs font-semibold ${
+                              active ? "text-background" : "text-foreground"
+                            }`}
+                          >
+                            {preset.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <Input
+                    value={redoNote}
+                    onChangeText={setRedoNote}
+                    placeholder="Optional: what didn't click, or an analogy you prefer..."
+                    multiline
+                  />
+
+                  {pendingRedoConcept ? (
+                    <InlineConfirmCard
+                      title="Replace Current Explanation?"
+                      message={`${pendingRedoConcept.sourceLabel}. Replace "${concept.title}"? Your folder, connections, and Feynman history will be preserved.`}
+                      confirmLabel={redoBusy ? "Saving..." : "Replace Explanation"}
+                      cancelLabel="Keep Original"
+                      onCancel={() => setPendingRedoConcept(null)}
+                      onConfirm={() => void handleConfirmApplyRedo()}
+                    />
+                  ) : (
+                    <View className="gap-2">
+                      {hasAiKey ? (
+                        <Button
+                          variant="default"
+                          icon={<Sparkles size={14} color="#000000" />}
+                          loading={redoBusy}
+                          disabled={
+                            selectedRedoPresets.length === 0 && !redoNote.trim()
+                          }
+                          onPress={() => void handleRedoWithApi()}
+                        >
+                          Redo with AI
+                        </Button>
+                      ) : null}
+
+                      <View className="flex-row gap-2">
+                        <Button
+                          variant={hasAiKey ? "outline" : "default"}
+                          size="sm"
+                          className="flex-1"
+                          icon={
+                            <Copy
+                              size={13}
+                              color={hasAiKey ? "#FFFFFF" : "#000000"}
+                            />
+                          }
+                          onPress={() => void handleCopyRedoPrompt()}
+                        >
+                          {redoCopied ? "Copied Prompt!" : "Copy Redo Prompt"}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="flex-1"
+                          disabled={redoBusy}
+                          onPress={() => void handleStagePastedRedoJson()}
+                        >
+                          Paste Updated JSON
+                        </Button>
+                      </View>
+
+                      <Input
+                        value={redoJsonDraft}
+                        onChangeText={setRedoJsonDraft}
+                        placeholder="Or paste updated lesson JSON here..."
+                        multiline
+                      />
+
+                      {redoJsonDraft.trim() ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onPress={() =>
+                            void handleStagePastedRedoJson(redoJsonDraft)
+                          }
+                        >
+                          Preview & Replace from Box
+                        </Button>
+                      ) : null}
+                    </View>
+                  )}
+
+                  {redoNotice ? (
+                    <View className="rounded-lg border border-border bg-secondary px-3 py-2">
+                      <Text className="text-xs text-foreground leading-5">
+                        {redoNotice}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {redoError ? (
+                    <View className="rounded-lg border border-foreground bg-foreground px-3 py-2">
+                      <Text className="text-xs font-medium text-background leading-5">
+                        {redoError}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Card>
+              </Animated.View>
+            ) : null}
+
             <Button
               variant="outline"
               onPress={() => onEdit(concept)}
