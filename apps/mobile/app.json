@@ -45,10 +45,11 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.19",
+      "releaseLabel": "v1.1.20",
       "releaseNotes": [
-        "Added 'Redo explanation with AI' on lessons with 5 style presets including Simpler terms & analogy, Conciseness, Better visuals, Concrete examples, and Rethink from scratch.",
-        "Supports both in-app AI keys and free Copy Redo Prompt / Paste Updated JSON, with a confirmation step before replacing your lesson."
+        "Added a swipeable 6-Style AI Prompt Blueprint Carousel on Add Lesson with live monochrome wireframe previews (Full & Thorough, Concise, Short Summary, Visuals-Only, Practice & Quiz, and Keep Exact Words).",
+        "Every style blueprint card includes a 1-tap Copy Prompt button that works with free AI chats as well as in-app AI keys.",
+        "Added Forgot Password recovery on Sign In using a 6-digit email reset code with strength checks and show/hide password toggles."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

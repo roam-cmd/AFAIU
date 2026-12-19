@@ -71,6 +71,52 @@ class ResendCodeRequest(BaseModel):
         return str(value).strip().lower()
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned.isdigit() or len(cleaned) != 6:
+            raise ValueError("Reset code must be 6 digits.")
+        return cleaned
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_password_strength(cls, value: str) -> str:
+        errors: list[str] = []
+        if len(value) < 8:
+            errors.append("at least 8 characters")
+        if not re.search(r"[A-Z]", value):
+            errors.append("1 uppercase letter")
+        if not re.search(r"[a-z]", value):
+            errors.append("1 lowercase letter")
+        if not re.search(r"[0-9]", value):
+            errors.append("1 number")
+        if not re.search(r"[^A-Za-z0-9]", value):
+            errors.append("1 special character")
+        if errors:
+            raise ValueError(f"Password must include {', '.join(errors)}.")
+        return value
+
+
 class RegisterResponse(BaseModel):
     verification_required: bool = True
     email: str

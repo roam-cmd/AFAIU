@@ -38,6 +38,17 @@ def sent_codes_fixture(monkeypatch):
     return codes
 
 
+@pytest.fixture(name="sent_reset_codes")
+def sent_reset_codes_fixture(monkeypatch):
+    codes: dict[str, str] = {}
+
+    def _capture(to_email: str, code: str) -> None:
+        codes[to_email] = code
+
+    monkeypatch.setattr("app.services.auth_service.send_password_reset_email", _capture)
+    return codes
+
+
 def test_health_check(client: TestClient):
     res = client.get("/health")
     assert res.status_code == 200
@@ -288,3 +299,83 @@ def test_delta_sync_last_write_wins(client: TestClient, sent_codes: dict[str, st
     assert ext_body["feynman_attempts"][0]["ai_clarity_score"] == 5
     assert len(ext_body["concept_links"]) == 1
     assert ext_body["concept_links"][0]["relation"] == "prerequisite"
+
+
+def test_forgot_and_reset_password_flow(
+    client: TestClient,
+    sent_codes: dict[str, str],
+    sent_reset_codes: dict[str, str],
+):
+    # Register & verify account
+    client.post(
+        "/auth/register",
+        json={"email": "resetme@example.com", "password": "OldPassword1!"},
+    )
+    client.post(
+        "/auth/verify-email",
+        json={"email": "resetme@example.com", "code": sent_codes["resetme@example.com"]},
+    )
+
+    # Unknown email returns generic 200 without sending a code
+    unknown = client.post(
+        "/auth/forgot-password",
+        json={"email": "nobody@example.com"},
+    )
+    assert unknown.status_code == 200
+    assert "nobody@example.com" not in sent_reset_codes
+
+    # Known email sends a 6-digit reset code
+    req = client.post(
+        "/auth/forgot-password",
+        json={"email": "ResetMe@Example.com"},
+    )
+    assert req.status_code == 200
+    reset_code = sent_reset_codes["resetme@example.com"]
+    assert len(reset_code) == 6 and reset_code.isdigit()
+
+    # Weak new password rejected
+    weak = client.post(
+        "/auth/reset-password",
+        json={
+            "email": "resetme@example.com",
+            "code": reset_code,
+            "new_password": "weak",
+        },
+    )
+    assert weak.status_code == 422
+
+    # Wrong code rejected
+    wrong = client.post(
+        "/auth/reset-password",
+        json={
+            "email": "resetme@example.com",
+            "code": "000000" if reset_code != "000000" else "999999",
+            "new_password": "NewPassword1!",
+        },
+    )
+    assert wrong.status_code == 400
+
+    # Valid code resets password and returns fresh tokens
+    ok = client.post(
+        "/auth/reset-password",
+        json={
+            "email": "resetme@example.com",
+            "code": reset_code,
+            "new_password": "NewPassword1!",
+        },
+    )
+    assert ok.status_code == 200
+    assert ok.json()["access_token"]
+
+    # Old password fails, new password succeeds
+    old_login = client.post(
+        "/auth/login",
+        json={"email": "resetme@example.com", "password": "OldPassword1!"},
+    )
+    assert old_login.status_code == 401
+
+    new_login = client.post(
+        "/auth/login",
+        json={"email": "resetme@example.com", "password": "NewPassword1!"},
+    )
+    assert new_login.status_code == 200

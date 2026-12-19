@@ -22,6 +22,9 @@ class User(SQLModel, table=True):
     verification_code_hash: str | None = Field(default=None)
     verification_expires_at: str | None = Field(default=None)
     verification_attempts: int = Field(default=0)
+    reset_code_hash: str | None = Field(default=None)
+    reset_expires_at: str | None = Field(default=None)
+    reset_attempts: int = Field(default=0)
     created_at: str = Field(default_factory=utc_now_iso)
     updated_at: str = Field(default_factory=utc_now_iso)
 

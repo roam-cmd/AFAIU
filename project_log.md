@@ -529,3 +529,16 @@
   - Added unit test assertions for all 6 prompt styles in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-19 — Added Forgot Password Flow (Brevo 6-Digit OTP)
+- **What changed:**
+  - **Backend (`apps/api/`):**
+    - Added `reset_code_hash`, `reset_expires_at`, and `reset_attempts` to `User` (`entities.py`) and safe idempotent `ALTER TABLE users` migrations in `database.py`.
+    - Refactored `apps/api/app/services/email_service.py` to share `_send_brevo_email` and added `send_password_reset_email`.
+    - Added `POST /auth/forgot-password` (enumeration-safe generic `200`, sends 6-digit OTP if account exists) and `POST /auth/reset-password` (validates code/expiry/max 5 attempts, enforces password strength, updates password, marks email verified, returns fresh JWT tokens) in `schemas/auth.py`, `services/auth_service.py`, and `routers/auth.py`.
+    - Added `test_forgot_and_reset_password_flow` in `apps/api/tests/test_auth_and_sync.py`.
+  - **Mobile (`apps/mobile/`):**
+    - Added `requestPasswordReset` and `resetCloudPassword` in `apps/mobile/src/services/cloudSyncService.ts`.
+    - Added the **Forgot password?** link and inline 2-step reset flow (email → 6-digit code + new password + confirm password with eye toggles & strength pills) in `apps/mobile/src/screens/SettingsScreen.tsx`.
+- **Verification:** `uv run pytest` (`4/4` passed), `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
+- **Next steps:** Deploy `apps/api` to Render (using your existing Brevo env vars) and run `--update` for the mobile OTA update.

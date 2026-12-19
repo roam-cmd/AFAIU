@@ -239,6 +239,65 @@ export async function resendVerificationCode(
   return data.message || "A new 6-digit verification code has been sent.";
 }
 
+export async function requestPasswordReset(
+  email: string,
+  onStatus?: (msg: string) => void
+): Promise<string> {
+  const normalizedEmail = email.trim().toLowerCase();
+  onStatus?.("Sending reset code...");
+  const res = await fetchWithColdStartNotice(
+    `${getCloudServerUrl()}/auth/forgot-password`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: normalizedEmail }),
+    },
+    onStatus
+  );
+
+  if (!res.ok) {
+    throw new Error(await extractApiError(res, "Could not request password reset"));
+  }
+
+  const data = (await res.json()) as { message?: string };
+  return (
+    data.message ||
+    "If an account exists for that email, a 6-digit reset code has been sent."
+  );
+}
+
+export async function resetCloudPassword(
+  email: string,
+  code: string,
+  newPassword: string,
+  onStatus?: (msg: string) => void
+): Promise<CloudSessionState> {
+  const normalizedEmail = email.trim().toLowerCase();
+  onStatus?.("Resetting password...");
+  const res = await fetchWithColdStartNotice(
+    `${getCloudServerUrl()}/auth/reset-password`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: normalizedEmail,
+        code: code.trim(),
+        new_password: newPassword,
+      }),
+    },
+    onStatus
+  );
+
+  if (!res.ok) {
+    throw new Error(await extractApiError(res, "Could not reset password"));
+  }
+
+  const data = (await res.json()) as AuthResponse;
+  await persistAuth(data);
+  await syncNow(onStatus);
+  return getCloudSession();
+}
+
 export async function loginCloudAccount(
   email: string,
   password: string,

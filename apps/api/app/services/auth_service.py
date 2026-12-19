@@ -20,11 +20,15 @@ from app.schemas.auth import (
     MessageResponse,
     RegisterRequest,
     RegisterResponse,
+    ResetPasswordRequest,
     TokenResponse,
     UserPublic,
     VerifyEmailRequest,
 )
-from app.services.email_service import send_verification_email
+from app.services.email_service import (
+    send_password_reset_email,
+    send_verification_email,
+)
 
 MAX_VERIFICATION_ATTEMPTS = 5
 
@@ -168,6 +172,78 @@ def authenticate_user(session: Session, payload: LoginRequest) -> TokenResponse:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="EMAIL_NOT_VERIFIED: Enter the 6-digit verification code sent to your email.",
         )
+    return _to_token_response(user)
+
+
+def request_password_reset(session: Session, email: str) -> MessageResponse:
+    normalized = email.strip().lower()
+    generic = MessageResponse(
+        email=normalized,
+        message="If an account exists for that email, a 6-digit reset code has been sent.",
+    )
+    user = get_user_by_email(session, normalized)
+    if user is None:
+        return generic
+
+    settings = get_settings()
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = (
+        datetime.now(timezone.utc)
+        + timedelta(minutes=settings.verification_code_expire_minutes)
+    ).isoformat()
+    user.reset_code_hash = _hash_verification_code(user.id, f"reset:{code}")
+    user.reset_expires_at = expires_at
+    user.reset_attempts = 0
+    user.updated_at = utc_now_iso()
+    save_user(session, user)
+    send_password_reset_email(user.email, code)
+    return generic
+
+
+def reset_user_password(
+    session: Session, payload: ResetPasswordRequest
+) -> TokenResponse:
+    user = get_user_by_email(session, payload.email)
+    if user is None or not user.reset_code_hash or not user.reset_expires_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset code. Request a new code.",
+        )
+
+    expires_at = datetime.fromisoformat(user.reset_expires_at)
+    if datetime.now(timezone.utc) > expires_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Reset code expired. Request a new code.",
+        )
+
+    expected_hash = _hash_verification_code(user.id, f"reset:{payload.code}")
+    if not hmac.compare_digest(expected_hash, user.reset_code_hash):
+        user.reset_attempts += 1
+        if user.reset_attempts >= MAX_VERIFICATION_ATTEMPTS:
+            user.reset_code_hash = None
+            user.reset_expires_at = None
+            save_user(session, user)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Too many wrong codes. Request a new reset code.",
+            )
+        save_user(session, user)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid reset code.",
+        )
+
+    user.password_hash = hash_password(payload.new_password)
+    user.email_verified = True
+    user.reset_code_hash = None
+    user.reset_expires_at = None
+    user.reset_attempts = 0
+    user.verification_code_hash = None
+    user.verification_expires_at = None
+    user.verification_attempts = 0
+    user.updated_at = utc_now_iso()
+    save_user(session, user)
     return _to_token_response(user)
 
 

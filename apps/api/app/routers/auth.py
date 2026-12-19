@@ -6,12 +6,14 @@ from app.core.rate_limit import limiter
 from app.core.security import get_current_user
 from app.models.entities import User
 from app.schemas.auth import (
+    ForgotPasswordRequest,
     LoginRequest,
     MessageResponse,
     RefreshRequest,
     RegisterRequest,
     RegisterResponse,
     ResendCodeRequest,
+    ResetPasswordRequest,
     TokenResponse,
     UserPublic,
     VerifyEmailRequest,
@@ -20,7 +22,9 @@ from app.services.auth_service import (
     authenticate_user,
     refresh_tokens,
     register_user,
+    request_password_reset,
     resend_verification_code,
+    reset_user_password,
     verify_user_email,
 )
 
@@ -55,6 +59,26 @@ def resend_code(
     session: Session = Depends(get_session),
 ) -> MessageResponse:
     return resend_verification_code(session, payload.email)
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+@limiter.limit("5/minute")
+def forgot_password(
+    request: Request,
+    payload: ForgotPasswordRequest,
+    session: Session = Depends(get_session),
+) -> MessageResponse:
+    return request_password_reset(session, payload.email)
+
+
+@router.post("/reset-password", response_model=TokenResponse)
+@limiter.limit("10/minute")
+def reset_password(
+    request: Request,
+    payload: ResetPasswordRequest,
+    session: Session = Depends(get_session),
+) -> TokenResponse:
+    return reset_user_password(session, payload)
 
 
 @router.post("/login", response_model=TokenResponse)

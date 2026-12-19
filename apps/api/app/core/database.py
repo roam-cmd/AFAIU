@@ -50,6 +50,20 @@ def init_db() -> None:
                         "ALTER TABLE users ADD COLUMN verification_attempts INTEGER NOT NULL DEFAULT 0"
                     )
                 )
+            if "reset_code_hash" not in user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN reset_code_hash TEXT")
+                )
+            if "reset_expires_at" not in user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN reset_expires_at TEXT")
+                )
+            if "reset_attempts" not in user_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN reset_attempts INTEGER NOT NULL DEFAULT 0"
+                    )
+                )
 
     if inspector.has_table("synced_concepts"):
         col_names = {c["name"] for c in inspector.get_columns("synced_concepts")}

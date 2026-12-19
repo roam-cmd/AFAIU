@@ -28,7 +28,9 @@ import {
   getCloudSession,
   loginCloudAccount,
   registerCloudAccount,
+  requestPasswordReset,
   resendVerificationCode,
+  resetCloudPassword,
   signOutCloudAccount,
   syncNow,
   verifyCloudEmail,
@@ -81,6 +83,12 @@ export function SettingsScreen({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
   const [verificationCode, setVerificationCode] = useState("");
+  const [resetStep, setResetStep] = useState<"none" | "request" | "confirm">("none");
+  const [resetCode, setResetCode] = useState("");
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [resetConfirmPassword, setResetConfirmPassword] = useState("");
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
@@ -117,6 +125,11 @@ export function SettingsScreen({
   const passwordChecks = useMemo(
     () => evaluatePasswordStrength(passwordInput),
     [passwordInput]
+  );
+
+  const resetPasswordChecks = useMemo(
+    () => evaluatePasswordStrength(resetNewPassword),
+    [resetNewPassword]
   );
 
   const setProviderNotice = (provider: AiProviderId, message: string | null) => {
@@ -257,6 +270,73 @@ export function SettingsScreen({
     } catch (err) {
       setCloudNotice(
         err instanceof Error ? err.message : "Could not resend verification code."
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const exitResetFlow = () => {
+    setResetStep("none");
+    setResetCode("");
+    setResetNewPassword("");
+    setResetConfirmPassword("");
+    setShowResetPassword(false);
+    setShowResetConfirmPassword(false);
+    setCloudNotice(null);
+  };
+
+  const handleRequestPasswordReset = async () => {
+    const trimmedEmail = emailInput.trim();
+    if (!trimmedEmail) return;
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      const msg = await requestPasswordReset(trimmedEmail, setCloudNotice);
+      setResetStep("confirm");
+      setResetCode("");
+      setCloudNotice(msg);
+    } catch (err) {
+      setCloudNotice(
+        err instanceof Error ? err.message : "Could not request password reset."
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async () => {
+    const trimmedEmail = emailInput.trim();
+    if (!trimmedEmail || resetCode.trim().length !== 6) return;
+    if (!resetPasswordChecks.valid) {
+      setCloudNotice("Meet all password requirements before resetting.");
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setCloudNotice("Passwords do not match.");
+      return;
+    }
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      const nextSession = await resetCloudPassword(
+        trimmedEmail,
+        resetCode.trim(),
+        resetNewPassword,
+        setCloudNotice
+      );
+      setCloud(nextSession);
+      setEmailInput("");
+      setPasswordInput("");
+      setConfirmPasswordInput("");
+      setShowPassword(false);
+      setShowConfirmPassword(false);
+      exitResetFlow();
+      await onLibrarySynced();
+      setCloudNotice("Password reset! Signed in & library synced.");
+    } catch (err) {
+      setCloudNotice(
+        err instanceof Error ? err.message : "Could not reset password."
       );
     } finally {
       setCloudBusy(false);
@@ -695,6 +775,190 @@ export function SettingsScreen({
                   </Button>
                 </View>
               </View>
+            ) : resetStep !== "none" ? (
+              <View className="gap-3">
+                <View className="gap-1">
+                  <Text className="text-sm font-bold text-foreground">
+                    Reset your password
+                  </Text>
+                  <Text className="text-xs text-muted-foreground leading-5">
+                    {resetStep === "request"
+                      ? "Enter your account email and we'll send a 6-digit reset code."
+                      : `Enter the 6-digit code sent to ${emailInput.trim()} and choose a new password. Check spam/junk if you don't see it.`}
+                  </Text>
+                </View>
+
+                {resetStep === "request" ? (
+                  <>
+                    <Input
+                      value={emailInput}
+                      onChangeText={setEmailInput}
+                      placeholder="Email address"
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                    />
+                    <Button
+                      variant="default"
+                      loading={cloudBusy}
+                      disabled={!emailInput.trim()}
+                      onPress={() => void handleRequestPasswordReset()}
+                    >
+                      Send Reset Code
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={cloudBusy}
+                      onPress={exitResetFlow}
+                    >
+                      Back to Sign In
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Input
+                      value={resetCode}
+                      onChangeText={(val) =>
+                        setResetCode(val.replace(/[^0-9]/g, "").slice(0, 6))
+                      }
+                      placeholder="6-digit reset code"
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={{ fontFamily: "monospace", letterSpacing: 6 }}
+                    />
+
+                    <Input
+                      value={resetNewPassword}
+                      onChangeText={setResetNewPassword}
+                      placeholder="New password"
+                      secureTextEntry={!showResetPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      trailingIcon={
+                        <Pressable
+                          onPress={() => setShowResetPassword((prev) => !prev)}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            showResetPassword ? "Hide new password" : "Show new password"
+                          }
+                        >
+                          {showResetPassword ? (
+                            <EyeOff size={18} color="#A1A1AA" />
+                          ) : (
+                            <Eye size={18} color="#A1A1AA" />
+                          )}
+                        </Pressable>
+                      }
+                    />
+
+                    <View className="flex-row flex-wrap gap-1.5">
+                      {[
+                        { ok: resetPasswordChecks.hasMinLength, label: "8+ chars" },
+                        { ok: resetPasswordChecks.hasUpper, label: "1 uppercase" },
+                        { ok: resetPasswordChecks.hasLower, label: "1 lowercase" },
+                        { ok: resetPasswordChecks.hasNumber, label: "1 number" },
+                        { ok: resetPasswordChecks.hasSpecial, label: "1 special" },
+                      ].map((rule) => (
+                        <View
+                          key={rule.label}
+                          className={`rounded-full border px-2.5 py-1 ${
+                            rule.ok
+                              ? "border-foreground bg-foreground"
+                              : "border-border bg-background"
+                          }`}
+                        >
+                          <Text
+                            className={`text-[10px] font-semibold ${
+                              rule.ok ? "text-background" : "text-muted-foreground"
+                            }`}
+                          >
+                            {`${rule.ok ? "✓" : "○"} ${rule.label}`}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+
+                    <Input
+                      value={resetConfirmPassword}
+                      onChangeText={setResetConfirmPassword}
+                      placeholder="Confirm new password"
+                      secureTextEntry={!showResetConfirmPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      trailingIcon={
+                        <Pressable
+                          onPress={() => setShowResetConfirmPassword((prev) => !prev)}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            showResetConfirmPassword
+                              ? "Hide confirm password"
+                              : "Show confirm password"
+                          }
+                        >
+                          {showResetConfirmPassword ? (
+                            <EyeOff size={18} color="#A1A1AA" />
+                          ) : (
+                            <Eye size={18} color="#A1A1AA" />
+                          )}
+                        </Pressable>
+                      }
+                    />
+
+                    {resetConfirmPassword.length > 0 ? (
+                      <Text
+                        className={`text-[11px] font-medium ${
+                          resetNewPassword === resetConfirmPassword
+                            ? "text-foreground"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        {resetNewPassword === resetConfirmPassword
+                          ? "✓ Passwords match"
+                          : "○ Passwords do not match"}
+                      </Text>
+                    ) : null}
+
+                    <Button
+                      variant="default"
+                      loading={cloudBusy}
+                      disabled={
+                        resetCode.trim().length !== 6 ||
+                        !resetPasswordChecks.valid ||
+                        resetNewPassword !== resetConfirmPassword
+                      }
+                      onPress={() => void handleConfirmPasswordReset()}
+                    >
+                      Reset Password & Sign In
+                    </Button>
+
+                    <View className="flex-row gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1"
+                        disabled={cloudBusy}
+                        onPress={() => void handleRequestPasswordReset()}
+                      >
+                        Resend Code
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1"
+                        disabled={cloudBusy}
+                        onPress={exitResetFlow}
+                      >
+                        Back
+                      </Button>
+                    </View>
+                  </>
+                )}
+              </View>
             ) : (
               <>
                 {/* Sign In / Register Toggle */}
@@ -843,7 +1107,19 @@ export function SettingsScreen({
                       </Text>
                     ) : null}
                   </>
-                ) : null}
+                ) : (
+                  <Pressable
+                    onPress={() => {
+                      setCloudNotice(null);
+                      setResetStep("request");
+                    }}
+                    className="self-end py-0.5 active:opacity-70"
+                  >
+                    <Text className="text-xs font-medium text-muted-foreground underline">
+                      Forgot password?
+                    </Text>
+                  </Pressable>
+                )}
 
                 <View className="gap-1">
                   <Text
