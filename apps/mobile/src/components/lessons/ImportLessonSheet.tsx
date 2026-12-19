@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
 import * as Clipboard from "expo-clipboard";
+import { Check, Copy } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -9,12 +10,14 @@ import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Input } from "@/components/ui/input";
 import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
+import { StyleWireframePreview } from "@/components/visuals/StyleWireframePreview";
 import {
   importConceptJson,
   saveCustomConcept,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
 import {
+  LESSON_STYLE_PRESETS,
   buildLessonPromptTemplate,
   extractJsonObject,
   looksLikeLessonJsonPayload,
@@ -55,12 +58,11 @@ export function ImportLessonSheet({
   onImported,
   onRequestClose,
 }: ImportLessonSheetProps) {
-  const [copied, setCopied] = useState(false);
+  const [copiedMode, setCopiedMode] = useState<AiConversionMode | null>(null);
   const [activeAction, setActiveAction] = useState<
     "ai" | "offline" | "json" | "saveDraft" | null
   >(null);
   const [error, setError] = useState<string | null>(null);
-  const [showFreeHelper, setShowFreeHelper] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [forceNotesMode, setForceNotesMode] = useState(false);
   const [useAutoFolder, setUseAutoFolder] = useState(true);
@@ -121,12 +123,20 @@ export function ImportLessonSheet({
     setConfirmClear(true);
   };
 
-  const handleCopyPrompt = async () => {
+  const handleCopyPrompt = async (modeOverride?: AiConversionMode) => {
+    const modeToCopy = modeOverride ?? draft.aiMode;
     const inlineNotes = !isJson && draft.content.trim() ? draft.content.trim() : undefined;
-    const template = buildLessonPromptTemplate(sections, draft.aiMode, inlineNotes);
+    const template = buildLessonPromptTemplate(sections, modeToCopy, inlineNotes);
     await Clipboard.setStringAsync(template);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    onChangeDraft((prev) => ({
+      ...prev,
+      aiMode: modeToCopy,
+      aiDraft: prev.aiMode === modeToCopy ? prev.aiDraft : null,
+    }));
+    setCopiedMode(modeToCopy);
+    setTimeout(() => {
+      setCopiedMode((prev) => (prev === modeToCopy ? null : prev));
+    }, 2000);
   };
 
   const handleSaveJson = async () => {
@@ -459,83 +469,118 @@ export function ImportLessonSheet({
             </View>
           ) : (
             <>
-              {/* Unified Style Toggle (drives both In-App AI and Free Copy Prompt) */}
-              <View className="gap-2">
-                <Text
-                  variant="small"
-                  className="uppercase tracking-widest text-muted-foreground"
-                >
-                  Lesson Style
-                </Text>
-                <View className="flex-row gap-2">
-                  <Pressable
-                    onPress={() =>
-                      onChangeDraft((prev) => ({
-                        ...prev,
-                        aiMode: "enhance",
-                        aiDraft: null,
-                      }))
-                    }
-                    className={`flex-1 rounded-md border px-3 py-2.5 min-h-11 justify-center ${
-                      draft.aiMode === "enhance"
-                        ? "border-foreground bg-foreground"
-                        : "border-border bg-background"
-                    }`}
+              {/* Unified 6-Style Blueprint Carousel (drives In-App AI & 1-tap Copy Prompt) */}
+              <View className="gap-2.5">
+                <View className="flex-row items-center justify-between">
+                  <Text
+                    variant="small"
+                    className="uppercase tracking-widest text-muted-foreground"
                   >
-                    <Text
-                      className={`text-xs font-semibold text-center ${
-                        draft.aiMode === "enhance"
-                          ? "text-background"
-                          : "text-foreground"
-                      }`}
-                    >
-                      Simplify & Visualize
-                    </Text>
-                    <Text
-                      className={`text-[11px] text-center mt-0.5 ${
-                        draft.aiMode === "enhance"
-                          ? "text-background/70"
-                          : "text-muted-foreground"
-                      }`}
-                    >
-                      Short cards & diagrams
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() =>
-                      onChangeDraft((prev) => ({
-                        ...prev,
-                        aiMode: "exact",
-                        aiDraft: null,
-                      }))
-                    }
-                    className={`flex-1 rounded-md border px-3 py-2.5 min-h-11 justify-center ${
-                      draft.aiMode === "exact"
-                        ? "border-foreground bg-foreground"
-                        : "border-border bg-background"
-                    }`}
-                  >
-                    <Text
-                      className={`text-xs font-semibold text-center ${
-                        draft.aiMode === "exact"
-                          ? "text-background"
-                          : "text-foreground"
-                      }`}
-                    >
-                      Keep Exact Words
-                    </Text>
-                    <Text
-                      className={`text-[11px] text-center mt-0.5 ${
-                        draft.aiMode === "exact"
-                          ? "text-background/70"
-                          : "text-muted-foreground"
-                      }`}
-                    >
-                      No rewriting
-                    </Text>
-                  </Pressable>
+                    Lesson Style Blueprints
+                  </Text>
+                  <Text className="text-[11px] text-muted-foreground">
+                    Swipe to preview
+                  </Text>
                 </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 10, paddingRight: 8 }}
+                >
+                  {LESSON_STYLE_PRESETS.map((preset) => {
+                    const isSelected = draft.aiMode === preset.id;
+                    const isCopied = copiedMode === preset.id;
+                    return (
+                      <Pressable
+                        key={preset.id}
+                        onPress={() =>
+                          onChangeDraft((prev) => ({
+                            ...prev,
+                            aiMode: preset.id,
+                            aiDraft: prev.aiMode === preset.id ? prev.aiDraft : null,
+                          }))
+                        }
+                        style={{ width: 224 }}
+                        className={`rounded-xl border p-3 gap-2.5 ${
+                          isSelected
+                            ? "border-foreground bg-elevated"
+                            : "border-border bg-card"
+                        }`}
+                      >
+                        <View className="flex-row items-center justify-between gap-1.5">
+                          <Badge variant={isSelected ? "default" : "outline"}>
+                            {preset.badge}
+                          </Badge>
+                          {isSelected ? (
+                            <View className="w-5 h-5 rounded-full bg-foreground items-center justify-center">
+                              <Check size={12} color="#000000" strokeWidth={2.8} />
+                            </View>
+                          ) : (
+                            <View className="w-5 h-5 rounded-full border border-border" />
+                          )}
+                        </View>
+
+                        <StyleWireframePreview
+                          mode={preset.id}
+                          active={isSelected}
+                        />
+
+                        <View className="gap-0.5">
+                          <Text className="text-sm font-bold text-foreground">
+                            {preset.title}
+                          </Text>
+                          <Text
+                            numberOfLines={2}
+                            className="text-[11px] text-muted-foreground leading-4 min-h-8"
+                          >
+                            {preset.description}
+                          </Text>
+                        </View>
+
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            void handleCopyPrompt(preset.id);
+                          }}
+                          className={`flex-row items-center justify-center gap-1.5 rounded-lg border py-2 min-h-9 active:opacity-80 ${
+                            isCopied
+                              ? "border-foreground bg-foreground"
+                              : "border-border bg-background"
+                          }`}
+                        >
+                          {isCopied ? (
+                            <Check size={12} color="#000000" strokeWidth={2.5} />
+                          ) : (
+                            <Copy size={12} color="#FFFFFF" />
+                          )}
+                          <Text
+                            className={`text-xs font-semibold ${
+                              isCopied ? "text-background" : "text-foreground"
+                            }`}
+                          >
+                            {isCopied ? "Prompt Copied!" : "Copy Prompt"}
+                          </Text>
+                        </Pressable>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {!hasAiKey ? (
+                  <View className="flex-row items-center justify-between gap-2 pt-0.5">
+                    <Text className="text-[11px] text-muted-foreground flex-1 leading-4">
+                      Free flow: tap Copy Prompt → paste into ChatGPT/Gemini → paste reply above.
+                    </Text>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onPress={onOpenSettings}
+                    >
+                      Add AI Key
+                    </Button>
+                  </View>
+                ) : null}
               </View>
 
               {/* AI Draft Preview (shows section suggestion only AFTER AI generates — zero duplicate picker!) */}
@@ -636,54 +681,6 @@ export function ImportLessonSheet({
           )}
         </Card>
 
-        {/* Clean Collapsible Helper for Free ChatGPT / Gemini Prompt Flow */}
-        <Card className="p-4 mt-4 border-border bg-card gap-3">
-          <Pressable
-            onPress={() => setShowFreeHelper((prev) => !prev)}
-            className="flex-row items-center justify-between"
-          >
-            <View className="flex-1 pr-2">
-              <Text className="text-sm font-semibold text-foreground">
-                Use ChatGPT or Gemini for free
-              </Text>
-              <Text className="text-xs text-muted-foreground mt-0.5">
-                Get diagrams & quizzes without an API key
-              </Text>
-            </View>
-            <Text className="text-xs font-semibold text-foreground">
-              {showFreeHelper ? "Hide" : "Show"}
-            </Text>
-          </Pressable>
-
-          {showFreeHelper ? (
-            <View className="gap-2.5 pt-1">
-              <Text className="text-xs text-muted-foreground leading-5">
-                1. Tap Copy Prompt below and paste it into ChatGPT or Gemini along with your notes.{"\n"}
-                2. Copy its reply, come back here, and tap Paste above.
-              </Text>
-              <View className="flex-row gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex-1"
-                  onPress={() => void handleCopyPrompt()}
-                >
-                  {copied ? "Prompt Copied!" : "Copy Prompt"}
-                </Button>
-                {!hasAiKey ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="flex-1"
-                    onPress={onOpenSettings}
-                  >
-                    Add AI Key
-                  </Button>
-                ) : null}
-              </View>
-            </View>
-          ) : null}
-        </Card>
       </KeyboardScrollView>
     </Animated.View>
   );

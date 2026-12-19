@@ -520,3 +520,12 @@
   - Wired `existingSections`, `hasAiKey`, and `onLessonUpdated` in `apps/mobile/App.tsx`.
 - **Verification:** `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3749` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-19 — Added 6-Style AI Prompt Blueprint Carousel with Wireframe Previews
+- **What changed:**
+  - Expanded `AiConversionMode` in `apps/mobile/src/schemas/lesson.ts` to 6 distinct modes (`enhance`, `concise`, `short`, `visuals`, `practice`, `exact`), added `LESSON_STYLE_PRESETS`, and tailored `buildLessonPromptTemplate()` instructions, allowed block lists, and example payloads for each mode (including strictly banning `micro_cards` in `visuals` mode).
+  - Created `apps/mobile/src/components/visuals/StyleWireframePreview.tsx` rendering annotated monochrome skeleton/wireframe previews (`CARDS`, `FLOW`, `TIGHT`, `TABLE`, `TL;DR`, `MATRIX`, `COMPARE`, `FLASH`, `QUIZ`, `SIM`, `EXACT`) with a subtle `react-native-reanimated` pulse on the active card.
+  - Replaced the 2-button `Lesson Style` toggle and hidden free-helper drawer in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` with a horizontal swipeable 6-card Blueprint Carousel with direct 1-tap `Copy Prompt` buttons.
+  - Added unit test assertions for all 6 prompt styles in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

@@ -585,51 +585,250 @@ export function normalizeFlexibleLessonJson(decoded: unknown): UserImportConcept
   });
 }
 
-export type AiConversionMode = "enhance" | "exact";
+export type AiConversionMode =
+  | "enhance"
+  | "concise"
+  | "short"
+  | "visuals"
+  | "practice"
+  | "exact";
 
-export function buildLessonPromptTemplate(
-  existingSections: string[],
-  mode: AiConversionMode = "enhance",
-  rawNotes?: string
-): string {
-  const sectionLine =
-    existingSections.length > 0
-      ? `Existing sections: ${JSON.stringify(existingSections)}. Pick the best matching existing section for "category", OR suggest a concise new section name if none fit.`
-      : `Choose a concise section name for "category" (e.g. "Biology", "History", "Finance", "Software").`;
+export interface LessonStylePreset {
+  id: AiConversionMode;
+  title: string;
+  badge: string;
+  description: string;
+}
 
-  const modeInstruction =
-    mode === "exact"
-      ? `STRICT FIDELITY MODE (100% COMPLETE): Preserve 100% of the user's exact wording, explanations, examples, code snippets, numbers, edge cases, and quiz questions verbatim. Do NOT summarize away, rewrite, or omit ANY details—split long sections across multiple cards and blocks so nothing is lost.`
-      : `AI ENHANCE MODE (100% COMPLETE): Include EVERYTHING from the notes/explanation above — every section, sub-point, example, code snippet, edge case, warning, and takeaway. Do NOT summarize away, condense, or drop details; instead, split rich explanations across MORE cards and matching visual blocks so every detail stays scannable, and add helpful mental models, diagrams, and quizzes.`;
+export const LESSON_STYLE_PRESETS: LessonStylePreset[] = [
+  {
+    id: "enhance",
+    title: "Full & Thorough",
+    badge: "100% COMPLETE",
+    description: "Every detail, diagram, example, and quiz.",
+  },
+  {
+    id: "concise",
+    title: "Concise",
+    badge: "ZERO FLUFF",
+    description: "All topics kept in tight 1-line points.",
+  },
+  {
+    id: "short",
+    title: "Short Summary",
+    badge: "60s TL;DR",
+    description: "Top 3–4 takeaways plus 1 quick visual.",
+  },
+  {
+    id: "visuals",
+    title: "Visuals-Only",
+    badge: "NO PROSE",
+    description: "Diagrams, matrices, tables, and grids only.",
+  },
+  {
+    id: "practice",
+    title: "Practice & Quiz",
+    badge: "80% RECALL",
+    description: "1 anchor card plus flashcards, quizzes & sims.",
+  },
+  {
+    id: "exact",
+    title: "Keep Exact Words",
+    badge: "VERBATIM",
+    description: "Preserves original wording without rewriting.",
+  },
+];
 
-  const trimmedNotes = rawNotes?.trim() ?? "";
-  const sourceBlock = trimmedNotes
-    ? `SOURCE NOTES TO CONVERT:\n${trimmedNotes}`
-    : `SOURCE TO CONVERT:\n- If notes or text are provided below this instruction, convert that text.\n- If nothing is provided below this instruction, convert YOUR PREVIOUS EXPLANATION / RESPONSE above in this conversation (do NOT ask me to paste notes).`;
-
-  return `Convert the source explanation/notes into a SINGLE valid JSON object wrapped inside a \`\`\`json code block (important: MUST be inside a \`\`\`json code block so the Copy button works cleanly; avoid nested double quotes inside "code" strings).
-
-${modeInstruction}
-
-CRITICAL COMPLETENESS RULE:
-- Do NOT leave out or compress parts of the explanation. Every point, example, step, comparison, and caveat in the source text must appear in the JSON.
-- If the explanation has many details, add more cards in "micro_cards" or more blocks in "blocks" rather than shortening the content.
-
-${sectionLine}
-
-Use the richest matching blocks from: "micro_cards", "visual_compare", "card_grid", "slot_lanes", "cell_matrix", "callout_card", "architecture_card", "step_timeline", "comparison_table", "flow_diagram", "flashcards", "quiz_card", "command_builder", "terminal_sim", "predict_output".
-- Inline formatting inside summaries, bullets, details, and callouts: **bold**, *italic*, ~~strikethrough~~, \`inline code\`, and <kbd>Key</kbd> keycaps.
-- Optional "icon" on micro_cards, visual_compare rows, architecture_card nodes, flow_diagram nodes, and step_timeline steps: pick from ["monitor","server","database","shield","lock","key","cloud","terminal","box","cart","wallet","tag","refresh","git-branch","layers","cpu","globe","file","check","zap","clock","bell","users","code"].
-- Optional "badge" on micro_cards (e.g. "Recommended", "Pitfall", "Fast") and optional "checklist" ([{ "icon", "label", "status": "included"|"excluded"|"neutral" }]) or "diff" (["- old line", "+ new line"]).
-
-Required JSON shape:
-{
-  "title": "Short Concept Title",
-  "category": "Section Name",
-  "tagline": "One crisp sentence (max 14 words).",
-  "sectionReason": "Why this belongs in the chosen or newly suggested section.",
-  "blocks": [
+function getModePromptConfig(mode: AiConversionMode): {
+  modeInstruction: string;
+  completenessRule: string;
+  allowedBlocksLine: string;
+  blocksSnippet: string;
+} {
+  switch (mode) {
+    case "concise":
+      return {
+        modeInstruction: `CONCISE MODE (ALL TOPICS, ZERO FLUFF): Cover 100% of the topics, concepts, edge cases, and examples in the source text, but strip ALL filler, repetition, and wordy phrasing. Use crisp 1-line bullets, punchy summaries (max 1 short sentence per card), and compact visual blocks.`,
+        completenessRule: `CONCISENESS RULE:
+- Keep EVERY distinct topic/concept from the source, but express each point in the fewest clear words possible.
+- Avoid redundant intros, repeated summaries, or multi-sentence paragraphs.`,
+        allowedBlocksLine: `Use the most compact matching blocks from: "micro_cards", "visual_compare", "card_grid", "slot_lanes", "cell_matrix", "callout_card", "architecture_card", "step_timeline", "comparison_table", "flow_diagram", "flashcards", "quiz_card", "command_builder", "terminal_sim", "predict_output".`,
+        blocksSnippet: `    {
+      "type": "micro_cards",
+      "heading": "Key Points",
+      "cards": [
+        { "icon": "zap", "badge": "Core", "title": "Short Title", "summary": "One crisp line.", "bullets": ["Tight fact 1", "Tight fact 2"] }
+      ]
+    },
     {
+      "type": "comparison_table",
+      "heading": "Quick Comparison",
+      "headers": ["Aspect", "Option A", "Option B"],
+      "rows": [["Key diff", "Short A", "Short B"]]
+    },
+    {
+      "type": "callout_card",
+      "heading": "Rule of Thumb",
+      "variant": "tip",
+      "body": "One-sentence takeaway."
+    }`,
+      };
+
+    case "short":
+      return {
+        modeInstruction: `SHORT SUMMARY MODE (60-SECOND TL;DR): Distill the source into a fast, high-impact 1-minute cheat sheet. Include ONLY the top 3–4 essential takeaways in 1 compact "micro_cards" block plus 1 clear visual block (e.g., "architecture_card", "flow_diagram", "comparison_table", or "card_grid").`,
+        completenessRule: `BREVITY RULE:
+- Produce ONLY 2 blocks total (1 compact "micro_cards" with 3–4 short cards + 1 visual block).
+- Do NOT include long lists, extra quizzes, or minor edge cases — focus strictly on what someone must remember in 60 seconds.`,
+        allowedBlocksLine: `Use 1 "micro_cards" block (3–4 short cards) + 1 visual block from: "flow_diagram", "architecture_card", "visual_compare", "card_grid", "slot_lanes", "cell_matrix", "comparison_table".`,
+        blocksSnippet: `    {
+      "type": "micro_cards",
+      "heading": "TL;DR (Top 3–4 Takeaways)",
+      "cards": [
+        { "icon": "zap", "title": "Core Idea", "summary": "1 short sentence." },
+        { "icon": "layers", "title": "How It Works", "summary": "1 short sentence." },
+        { "icon": "check", "title": "Why It Matters", "summary": "1 short sentence." }
+      ]
+    },
+    {
+      "type": "architecture_card",
+      "heading": "At a Glance",
+      "caption": "1-sentence visual summary.",
+      "layers": [
+        { "nodes": [{ "icon": "git-branch", "title": "Input / Trigger", "subtitle": "Starting point" }] },
+        { "connectorLabel": "Produces", "nodes": [{ "icon": "check", "title": "Outcome", "subtitle": "Key result" }] }
+      ]
+    }`,
+      };
+
+    case "visuals":
+      return {
+        modeInstruction: `VISUALS-ONLY MODE (STRICTLY NO PROSE CARDS): Express 100% of the topic purely through visual blocks and 1-line captions. Do NOT use "micro_cards" or "callout_card" prose paragraphs at all.`,
+        completenessRule: `STRICT VISUAL RULE:
+- NEVER output "micro_cards" or text-heavy paragraphs.
+- Translate EVERY concept, relationship, step, comparison, and sequence into visual blocks ("flow_diagram", "architecture_card", "visual_compare", "cell_matrix", "slot_lanes", "card_grid", "step_timeline", "comparison_table") with crisp 1-line labels and captions.`,
+        allowedBlocksLine: `Allowed blocks ONLY: "flow_diagram", "architecture_card", "visual_compare", "cell_matrix", "slot_lanes", "card_grid", "step_timeline", "comparison_table". (DO NOT use "micro_cards", "callout_card", "flashcards", or "quiz_card".)`,
+        blocksSnippet: `    {
+      "type": "architecture_card",
+      "heading": "How the Parts Connect",
+      "caption": "1-line caption explaining the structure.",
+      "layers": [
+        { "nodes": [{ "icon": "git-branch", "title": "Root / Entry", "subtitle": "Top-level item" }] },
+        { "connectorLabel": "Splits into", "nodes": [{ "icon": "layers", "title": "Left Branch", "subtitle": "Path A" }, { "icon": "layers", "title": "Right Branch", "subtitle": "Path B" }] }
+      ]
+    },
+    {
+      "type": "visual_compare",
+      "heading": "Before vs. After",
+      "caption": "Visual check of what changes.",
+      "panels": [
+        {
+          "title": "Approach A",
+          "badge": "Broad",
+          "verdict": "bad",
+          "rows": [
+            { "icon": "file", "label": "Item 1", "status": "included" },
+            { "icon": "lock", "label": "Extra item", "status": "included" }
+          ]
+        },
+        {
+          "title": "Approach B",
+          "badge": "Focused",
+          "verdict": "good",
+          "rows": [
+            { "icon": "file", "label": "Item 1", "status": "included" },
+            { "icon": "lock", "label": "Extra item", "status": "excluded" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "cell_matrix",
+      "heading": "Step-by-Step Grid",
+      "badge": "Visual scan",
+      "columns": 5,
+      "cells": [
+        { "label": "1", "state": "scanned" },
+        { "label": "2", "state": "scanned" },
+        { "label": "3", "state": "match" },
+        { "label": "4", "state": "skipped" },
+        { "label": "5", "state": "skipped" }
+      ],
+      "caption": "Inspect items until the match is found.",
+      "footerBadge": "3 items checked"
+    },
+    {
+      "type": "comparison_table",
+      "heading": "Side-by-Side Matrix",
+      "headers": ["Aspect", "Option A", "Option B"],
+      "rows": [["Key trait", "Value A", "Value B"]]
+    }`,
+      };
+
+    case "practice":
+      return {
+        modeInstruction: `PRACTICE & QUIZ-HEAVY MODE (80% ACTIVE RECALL): Start with EXACTLY 1 compact anchor "micro_cards" block (1–2 short cards summarizing the core mental model), then make ~80% of the lesson interactive recall blocks: rich "flashcards", a multi-question "quiz_card" (4–6 varied questions covering definitions, scenarios, and pitfalls), plus "command_builder" / "predict_output" / "terminal_sim" whenever commands, syntax, or code appear in the topic.`,
+        completenessRule: `ACTIVE RECALL RULE:
+- Include only 1 short anchor "micro_cards" block (no long lecture cards).
+- Put the majority of the concepts into "flashcards" (4–6 cards) and "quiz_card" (4–6 questions with clear explanations).
+- Whenever CLI commands, formulas, or code snippets apply, add "command_builder", "predict_output", or "terminal_sim".`,
+        allowedBlocksLine: `Use 1 short "micro_cards" anchor block + interactive recall blocks from: "flashcards", "quiz_card", "command_builder", "predict_output", "terminal_sim".`,
+        blocksSnippet: `    {
+      "type": "micro_cards",
+      "heading": "Quick Anchor",
+      "cards": [
+        { "icon": "layers", "badge": "Overview", "title": "Core Mental Model", "summary": "1–2 crisp sentences before jumping into active recall." }
+      ]
+    },
+    {
+      "type": "flashcards",
+      "heading": "Recall Deck",
+      "cards": [
+        { "front": "What is the key role of X?", "back": "Crisp direct answer." },
+        { "front": "When would you avoid Y?", "back": "Concise scenario answer." }
+      ]
+    },
+    {
+      "type": "quiz_card",
+      "heading": "Scenario & Recall Quiz",
+      "questions": [
+        { "question": "Which option best handles scenario A?", "options": ["Choice A", "Choice B", "Choice C"], "correctIndex": 1, "explanation": "Why B is right." },
+        { "question": "What common mistake should you avoid?", "options": ["Mistake 1", "Correct practice", "Mistake 2"], "correctIndex": 1, "explanation": "Why option 2 is safer." }
+      ]
+    }`,
+      };
+
+    case "exact":
+      return {
+        modeInstruction: `STRICT FIDELITY MODE (100% COMPLETE): Preserve 100% of the user's exact wording, explanations, examples, code snippets, numbers, edge cases, and quiz questions verbatim. Do NOT summarize away, rewrite, or omit ANY details—split long sections across multiple cards and blocks so nothing is lost.`,
+        completenessRule: `CRITICAL COMPLETENESS RULE:
+- Do NOT leave out, paraphrase, or compress ANY part of the source text.
+- If the explanation has many details, add more cards in "micro_cards" or more blocks in "blocks" rather than shortening the content.`,
+        allowedBlocksLine: `Use the richest matching blocks from: "micro_cards", "visual_compare", "card_grid", "slot_lanes", "cell_matrix", "callout_card", "architecture_card", "step_timeline", "comparison_table", "flow_diagram", "flashcards", "quiz_card", "command_builder", "terminal_sim", "predict_output".`,
+        blocksSnippet: `    {
+      "type": "micro_cards",
+      "heading": "Core Breakdown",
+      "cards": [
+        { "icon": "layers", "badge": "Exact", "title": "Section Title", "summary": "Verbatim 1–2 sentences from the source.", "bullets": ["Exact point 1", "Exact point 2"] }
+      ]
+    },
+    {
+      "type": "callout_card",
+      "heading": "Key Note",
+      "variant": "note",
+      "body": "Exact caveat or takeaway from the source."
+    }`,
+      };
+
+    case "enhance":
+    default:
+      return {
+        modeInstruction: `AI ENHANCE MODE (100% COMPLETE): Include EVERYTHING from the notes/explanation above — every section, sub-point, example, code snippet, edge case, warning, and takeaway. Do NOT summarize away, condense, or drop details; instead, split rich explanations across MORE cards and matching visual blocks so every detail stays scannable, and add helpful mental models, diagrams, and quizzes.`,
+        completenessRule: `CRITICAL COMPLETENESS RULE:
+- Do NOT leave out or compress parts of the explanation. Every point, example, step, comparison, and caveat in the source text must appear in the JSON.
+- If the explanation has many details, add more cards in "micro_cards" or more blocks in "blocks" rather than shortening the content.`,
+        allowedBlocksLine: `Use the richest matching blocks from: "micro_cards", "visual_compare", "card_grid", "slot_lanes", "cell_matrix", "callout_card", "architecture_card", "step_timeline", "comparison_table", "flow_diagram", "flashcards", "quiz_card", "command_builder", "terminal_sim", "predict_output".`,
+        blocksSnippet: `    {
       "type": "micro_cards",
       "heading": "Core Breakdown",
       "cards": [
@@ -751,7 +950,50 @@ Required JSON shape:
       "questions": [
         { "question": "Clear question?", "options": ["Choice A", "Choice B", "Choice C"], "correctIndex": 1, "explanation": "Why B is right." }
       ]
-    }
+    }`,
+      };
+  }
+}
+
+export function buildLessonPromptTemplate(
+  existingSections: string[],
+  mode: AiConversionMode = "enhance",
+  rawNotes?: string
+): string {
+  const sectionLine =
+    existingSections.length > 0
+      ? `Existing sections: ${JSON.stringify(existingSections)}. Pick the best matching existing section for "category", OR suggest a concise new section name if none fit.`
+      : `Choose a concise section name for "category" (e.g. "Biology", "History", "Finance", "Software").`;
+
+  const { modeInstruction, completenessRule, allowedBlocksLine, blocksSnippet } =
+    getModePromptConfig(mode);
+
+  const trimmedNotes = rawNotes?.trim() ?? "";
+  const sourceBlock = trimmedNotes
+    ? `SOURCE NOTES TO CONVERT:\n${trimmedNotes}`
+    : `SOURCE TO CONVERT:\n- If notes or text are provided below this instruction, convert that text.\n- If nothing is provided below this instruction, convert YOUR PREVIOUS EXPLANATION / RESPONSE above in this conversation (do NOT ask me to paste notes).`;
+
+  return `Convert the source explanation/notes into a SINGLE valid JSON object wrapped inside a \`\`\`json code block (important: MUST be inside a \`\`\`json code block so the Copy button works cleanly; avoid nested double quotes inside "code" strings).
+
+${modeInstruction}
+
+${completenessRule}
+
+${sectionLine}
+
+${allowedBlocksLine}
+- Inline formatting inside summaries, bullets, details, and callouts: **bold**, *italic*, ~~strikethrough~~, \`inline code\`, and <kbd>Key</kbd> keycaps.
+- Optional "icon" on micro_cards, visual_compare rows, architecture_card nodes, flow_diagram nodes, and step_timeline steps: pick from ["monitor","server","database","shield","lock","key","cloud","terminal","box","cart","wallet","tag","refresh","git-branch","layers","cpu","globe","file","check","zap","clock","bell","users","code"].
+- Optional "badge" on micro_cards (e.g. "Recommended", "Pitfall", "Fast") and optional "checklist" ([{ "icon", "label", "status": "included"|"excluded"|"neutral" }]) or "diff" (["- old line", "+ new line"]).
+
+Required JSON shape:
+{
+  "title": "Short Concept Title",
+  "category": "Section Name",
+  "tagline": "One crisp sentence (max 14 words).",
+  "sectionReason": "Why this belongs in the chosen or newly suggested section.",
+  "blocks": [
+${blocksSnippet}
   ]
 }
 

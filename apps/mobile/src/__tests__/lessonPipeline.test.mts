@@ -109,6 +109,19 @@ test("buildLessonPromptTemplate includes user sections and supports enhance vs e
   const withNotesPrompt = buildLessonPromptTemplate(["General"], "enhance", "TCP uses a 3-way handshake.");
   assert.ok(withNotesPrompt.includes("SOURCE NOTES TO CONVERT:"));
   assert.ok(withNotesPrompt.includes("TCP uses a 3-way handshake."));
+
+  const concisePrompt = buildLessonPromptTemplate(["General"], "concise");
+  assert.ok(concisePrompt.includes("CONCISE MODE"));
+
+  const shortPrompt = buildLessonPromptTemplate(["General"], "short");
+  assert.ok(shortPrompt.includes("SHORT SUMMARY MODE"));
+
+  const visualsPrompt = buildLessonPromptTemplate(["General"], "visuals");
+  assert.ok(visualsPrompt.includes("VISUALS-ONLY MODE"));
+  assert.ok(visualsPrompt.includes('NEVER output "micro_cards"'));
+
+  const practicePrompt = buildLessonPromptTemplate(["General"], "practice");
+  assert.ok(practicePrompt.includes("PRACTICE & QUIZ-HEAVY MODE"));
 });
 
 test("UserImportConceptSchema rejects malformed payloads", () => {
