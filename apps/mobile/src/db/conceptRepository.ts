@@ -1226,34 +1226,46 @@ export async function applySyncSnapshot(
 
   await db.withTransactionAsync(async () => {
     for (const sec of snapshot.sections) {
-      const existing = await db.getFirstAsync<{ updated_at: string }>(
-        `SELECT updated_at FROM sections WHERE id = ?`,
+      const existingById = await db.getFirstAsync<{ id: string; updated_at: string }>(
+        `SELECT id, updated_at FROM sections WHERE id = ?`,
         [sec.id]
       );
+      const existing =
+        existingById ??
+        (await db.getFirstAsync<{ id: string; updated_at: string }>(
+          `SELECT id, updated_at FROM sections WHERE name = ?`,
+          [sec.name]
+        ));
       if (!existing) {
         await db.runAsync(
-          `INSERT OR REPLACE INTO sections (id, name, description, sort_order, updated_at, deleted_at)
+          `INSERT INTO sections (id, name, description, sort_order, updated_at, deleted_at)
            VALUES (?, ?, ?, ?, ?, ?)`,
           [sec.id, sec.name, sec.description, sec.sort_order, sec.updated_at, sec.deleted_at]
         );
       } else if (isIncomingNewer(sec.updated_at, existing.updated_at)) {
         await db.runAsync(
-          `UPDATE sections SET name = ?, description = ?, sort_order = ?, updated_at = ?, deleted_at = ?
+          `UPDATE sections SET id = ?, name = ?, description = ?, sort_order = ?, updated_at = ?, deleted_at = ?
            WHERE id = ?`,
-          [sec.name, sec.description, sec.sort_order, sec.updated_at, sec.deleted_at, sec.id]
+          [sec.id, sec.name, sec.description, sec.sort_order, sec.updated_at, sec.deleted_at, existing.id]
         );
       }
     }
 
     for (const c of snapshot.concepts) {
-      const existing = await db.getFirstAsync<{ updated_at: string }>(
-        `SELECT updated_at FROM concepts WHERE id = ?`,
+      const existingById = await db.getFirstAsync<{ id: string; updated_at: string }>(
+        `SELECT id, updated_at FROM concepts WHERE id = ?`,
         [c.id]
       );
+      const existing =
+        existingById ??
+        (await db.getFirstAsync<{ id: string; updated_at: string }>(
+          `SELECT id, updated_at FROM concepts WHERE slug = ?`,
+          [c.slug]
+        ));
       const blocksStr = JSON.stringify(c.blocks);
       if (!existing) {
         await db.runAsync(
-          `INSERT OR REPLACE INTO concepts (
+          `INSERT INTO concepts (
              id, slug, title, category, tagline, source_hash, sort_order,
              is_custom_override, updated_at, deleted_at, blocks_json
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1288,7 +1300,7 @@ export async function applySyncSnapshot(
             c.updated_at,
             c.deleted_at,
             blocksStr,
-            c.id,
+            existing.id,
           ]
         );
       }

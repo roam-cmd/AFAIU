@@ -102,7 +102,7 @@ async function fetchWithColdStartNotice(
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
-      throw new Error("Server took too long to wake up. Please tap Sync Now again.");
+      throw new Error("Server took too long to wake up. Please try again.");
     }
     throw err;
   } finally {

@@ -45,11 +45,11 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.20",
+      "releaseLabel": "v1.1.21",
       "releaseNotes": [
-        "Added a swipeable 6-Style AI Prompt Blueprint Carousel on Add Lesson with live monochrome wireframe previews (Full & Thorough, Concise, Short Summary, Visuals-Only, Practice & Quiz, and Keep Exact Words).",
-        "Every style blueprint card includes a 1-tap Copy Prompt button that works with free AI chats as well as in-app AI keys.",
-        "Added Forgot Password recovery on Sign In using a 6-digit email reset code with strength checks and show/hide password toggles."
+        "Improved cloud sync conflict safety so newer local folders and lessons are preserved when syncing across devices.",
+        "Fixed folder sort mode carrying over from a previously opened folder when the new folder has no saved sort preference.",
+        "Improved Cell Matrix scan animation stability and generalized server wake-up timeout messages."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

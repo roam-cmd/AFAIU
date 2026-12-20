@@ -1387,22 +1387,24 @@ function CellMatrixView({
 
   useEffect(() => {
     if (!isPlaying) return;
-    const timer = setInterval(() => {
-      setScanCursor((prev) => {
-        const next = prev === null ? 0 : prev + 1;
-        if (next >= block.cells.length) {
-          setIsPlaying(false);
-          return null;
-        }
-        if (block.cells[next]?.state === "match") {
-          setIsPlaying(false);
-          return next;
-        }
-        return next;
-      });
+    if (scanCursor !== null && block.cells[scanCursor]?.state === "match") {
+      setIsPlaying(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const next = scanCursor === null ? 0 : scanCursor + 1;
+      if (next >= block.cells.length) {
+        setIsPlaying(false);
+        setScanCursor(null);
+        return;
+      }
+      setScanCursor(next);
+      if (block.cells[next]?.state === "match") {
+        setIsPlaying(false);
+      }
     }, 320);
-    return () => clearInterval(timer);
-  }, [isPlaying, block.cells]);
+    return () => clearTimeout(timer);
+  }, [isPlaying, scanCursor, block.cells]);
 
   const rows: (typeof block.cells)[] = [];
   for (let i = 0; i < block.cells.length; i += block.columns) {

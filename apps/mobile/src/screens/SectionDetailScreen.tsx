@@ -71,8 +71,8 @@ export function SectionDetailScreen({
     setStatusFilter("all");
     setSearchQuery("");
     void getAppMeta(metaKey).then((saved) => {
-      if (!cancelled && isValidSortMode(saved)) {
-        setSortMode(saved);
+      if (!cancelled) {
+        setSortMode(isValidSortMode(saved) ? saved : "custom");
       }
     });
     return () => {
