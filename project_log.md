@@ -542,3 +542,17 @@
     - Added the **Forgot password?** link and inline 2-step reset flow (email → 6-digit code + new password + confirm password with eye toggles & strength pills) in `apps/mobile/src/screens/SettingsScreen.tsx`.
 - **Verification:** `uv run pytest` (`4/4` passed), `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
 - **Next steps:** Deploy `apps/api` to Render (using your existing Brevo env vars) and run `--update` for the mobile OTA update.
+
+## 2026-12-20 — Full Project Bug & Security Audit
+- **What changed:**
+  - **Security (`apps/api/app/services/auth_service.py`):** Fixed `POST /auth/verify-email` so calling it on an already-verified account returns `400 Bad Request` instead of issuing JWT tokens without checking the code or password. Added regression test in `apps/api/tests/test_auth_and_sync.py`.
+  - **Timestamp safety (`apps/api/app/services/auth_service.py`):** Added `_parse_iso_utc()` helper for OTP expiry checks in `verify_user_email` and `reset_user_password` so naive or malformed timestamps cannot raise `500` errors.
+  - **Sync batch deduplication (`apps/api/app/repositories/sync_repo.py`):** Added `_dedupe_by_key()` across all 6 `merge_*` functions to keep the newest record per key and prevent `IntegrityError` on duplicate IDs within a single `/sync` payload.
+  - **Mobile SQLite sync safety (`apps/mobile/src/db/conceptRepository.ts`):** Updated `applySyncSnapshot()` to match existing sections by `id` or `name` and concepts by `id` or `slug`, preserving newer local rows and avoiding `INSERT OR REPLACE` foreign-key orphans.
+  - **UI & state fixes (`apps/mobile/`):**
+    - `SectionDetailScreen.tsx`: Reset `sortMode` back to `"custom"` when opening a folder without a saved sort preference (instead of leaking the previous folder's sort mode).
+    - `LessonRenderer.tsx`: Removed `setIsPlaying(false)` side effect from inside `setScanCursor` updater in `CellMatrixView`.
+    - `cloudSyncService.ts`: Generalized cold-start timeout message (`"Please try again."`).
+    - Removed empty unused dead file `apps/mobile/src/services/folderOrganize.ts`.
+- **Verification:** `uv run python -m compileall -q app tests` (exit 0), `uv run pytest -v` (`4/4` passed), `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
+- **Next steps:** Deploy `apps/api` to Render and run `--update` for the mobile OTA update when ready.

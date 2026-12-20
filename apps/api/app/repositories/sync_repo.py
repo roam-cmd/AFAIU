@@ -1,5 +1,24 @@
+from collections.abc import Callable
 from datetime import datetime, timezone
+from typing import TypeVar
 from sqlmodel import Session, select
+
+T = TypeVar("T")
+
+
+def _dedupe_by_key(
+    items: list[T],
+    key_fn: Callable[[T], str],
+    updated_at_fn: Callable[[T], str],
+) -> list[T]:
+    """Keep only the newest record per key within a single sync batch."""
+    by_key: dict[str, T] = {}
+    for item in items:
+        key = key_fn(item)
+        existing = by_key.get(key)
+        if existing is None or _is_newer_or_equal(updated_at_fn(item), updated_at_fn(existing)):
+            by_key[key] = item
+    return list(by_key.values())
 from app.models.entities import (
     SyncedConcept,
     SyncedConceptLink,
@@ -37,7 +56,7 @@ def merge_sections(
     session: Session, user_id: str, incoming: list[SyncSectionPayload]
 ) -> int:
     merged = 0
-    for item in incoming:
+    for item in _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at):
         existing = session.get(SyncedSection, (user_id, item.id))
         if existing is None:
             session.add(
@@ -67,7 +86,7 @@ def merge_concepts(
     session: Session, user_id: str, incoming: list[SyncConceptPayload]
 ) -> int:
     merged = 0
-    for item in incoming:
+    for item in _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at):
         existing = session.get(SyncedConcept, (user_id, item.id))
         if existing is None:
             session.add(
@@ -107,7 +126,7 @@ def merge_progress(
     session: Session, user_id: str, incoming: list[SyncProgressPayload]
 ) -> int:
     merged = 0
-    for item in incoming:
+    for item in _dedupe_by_key(incoming, lambda x: x.concept_id, lambda x: x.updated_at):
         existing = session.get(SyncedProgress, (user_id, item.concept_id))
         if existing is None:
             session.add(
@@ -141,7 +160,7 @@ def merge_journey_graphs(
     session: Session, user_id: str, incoming: list[SyncJourneyGraphPayload]
 ) -> int:
     merged = 0
-    for item in incoming:
+    for item in _dedupe_by_key(incoming, lambda x: x.scope, lambda x: x.updated_at):
         existing = session.get(SyncedJourneyGraph, (user_id, item.scope))
         if existing is None:
             session.add(
@@ -245,7 +264,7 @@ def merge_feynman_attempts(
     session: Session, user_id: str, incoming: list[SyncFeynmanAttemptPayload]
 ) -> int:
     merged = 0
-    for item in incoming:
+    for item in _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at):
         existing = session.get(SyncedFeynmanAttempt, (user_id, item.id))
         if existing is None:
             session.add(
@@ -291,7 +310,7 @@ def merge_concept_links(
     session: Session, user_id: str, incoming: list[SyncConceptLinkPayload]
 ) -> int:
     merged = 0
-    for item in incoming:
+    for item in _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at):
         existing = session.get(SyncedConceptLink, (user_id, item.id))
         if existing is None:
             session.add(

@@ -33,6 +33,17 @@ from app.services.email_service import (
 MAX_VERIFICATION_ATTEMPTS = 5
 
 
+def _parse_iso_utc(value: str) -> datetime | None:
+    try:
+        cleaned = value.strip().replace("Z", "+00:00")
+        dt = datetime.fromisoformat(cleaned)
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except (ValueError, AttributeError):
+        return None
+
+
 def _hash_verification_code(user_id: str, code: str) -> str:
     secret = get_settings().jwt_secret
     return hashlib.sha256(f"{user_id}:{code}:{secret}".encode("utf-8")).hexdigest()
@@ -100,15 +111,18 @@ def verify_user_email(session: Session, payload: VerifyEmailRequest) -> TokenRes
             detail="Account not found.",
         )
     if user.email_verified:
-        return _to_token_response(user)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email is already verified. Please sign in with your password.",
+        )
     if not user.verification_code_hash or not user.verification_expires_at:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No active verification code. Tap Resend Code.",
         )
 
-    expires_at = datetime.fromisoformat(user.verification_expires_at)
-    if datetime.now(timezone.utc) > expires_at:
+    expires_at = _parse_iso_utc(user.verification_expires_at)
+    if expires_at is None or datetime.now(timezone.utc) > expires_at:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Verification code expired. Tap Resend Code.",
@@ -210,8 +224,8 @@ def reset_user_password(
             detail="Invalid or expired reset code. Request a new code.",
         )
 
-    expires_at = datetime.fromisoformat(user.reset_expires_at)
-    if datetime.now(timezone.utc) > expires_at:
+    expires_at = _parse_iso_utc(user.reset_expires_at)
+    if expires_at is None or datetime.now(timezone.utc) > expires_at:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Reset code expired. Request a new code.",

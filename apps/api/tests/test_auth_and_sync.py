@@ -125,6 +125,14 @@ def test_register_password_constraints_and_auth_flow(
     )
     assert dup.status_code == 409
 
+    # Calling /auth/verify-email on an already-verified account must NOT hand out tokens
+    reverify = client.post(
+        "/auth/verify-email",
+        json={"email": "learner@example.com", "code": "000000"},
+    )
+    assert reverify.status_code == 400
+    assert "access_token" not in reverify.json()
+
     # Login succeeds once verified
     login = client.post(
         "/auth/login",
