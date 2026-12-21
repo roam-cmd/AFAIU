@@ -567,20 +567,59 @@ export function ImportLessonSheet({
                   })}
                 </ScrollView>
 
-                {!hasAiKey ? (
-                  <View className="flex-row items-center justify-between gap-2 pt-0.5">
-                    <Text className="text-[11px] text-muted-foreground flex-1 leading-4">
-                      Free flow: tap Copy Prompt → paste into ChatGPT/Gemini → paste reply above.
-                    </Text>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onPress={onOpenSettings}
-                    >
-                      Add AI Key
-                    </Button>
+                {/* Step-by-step instructions for using Lesson Style Blueprint prompts */}
+                <View className="rounded-lg border border-border bg-background/80 p-3 gap-2">
+                  <Text
+                    style={{ fontFamily: "monospace" }}
+                    className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground"
+                  >
+                    How to use these prompts
+                  </Text>
+                  <View className="gap-1.5">
+                    {[
+                      {
+                        step: "1",
+                        text: "Swipe & pick a style above, then tap Copy Prompt. (If you already typed notes in the box, they are included automatically.)",
+                      },
+                      {
+                        step: "2",
+                        text: "Paste into ChatGPT, Gemini, or Claude — inside an existing chat to convert its reply above, or with your notes pasted below it.",
+                      },
+                      {
+                        step: "3",
+                        text: "Copy the ```json code block reply, come back here, tap Paste at the top, pick a folder, and tap Save.",
+                      },
+                    ].map((item) => (
+                      <View key={item.step} className="flex-row items-start gap-2">
+                        <View className="w-4 h-4 rounded-full bg-secondary border border-border items-center justify-center mt-0.5">
+                          <Text
+                            style={{ fontFamily: "monospace" }}
+                            className="text-[9px] font-bold text-foreground"
+                          >
+                            {item.step}
+                          </Text>
+                        </View>
+                        <Text className="text-[11px] text-muted-foreground flex-1 leading-4">
+                          {item.text}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
-                ) : null}
+                  {!hasAiKey ? (
+                    <View className="flex-row items-center justify-between gap-2 pt-1.5 border-t border-border">
+                      <Text className="text-[11px] text-muted-foreground flex-1 leading-4">
+                        Want 1-tap generation inside the app?
+                      </Text>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onPress={onOpenSettings}
+                      >
+                        Add AI Key
+                      </Button>
+                    </View>
+                  ) : null}
+                </View>
               </View>
 
               {/* AI Draft Preview (shows section suggestion only AFTER AI generates — zero duplicate picker!) */}

@@ -38,9 +38,11 @@ import {
 } from "../components/visuals/flowLayout.ts";
 import {
   buildAdaptiveWarmUp,
+  buildLessonDigest,
   calculateNextReview,
   evaluateOfflineFeynman,
   extractBuildingBlocks,
+  extractKeyConcepts,
   isReviewDue,
   shuffleBuildingBlocks,
 } from "../services/feynmanEngine.ts";
@@ -712,4 +714,72 @@ test("extractJsonObject preserves raw JSON that contains inner markdown code fen
   const extracted = extractJsonObject(raw);
   const parsed = JSON.parse(extracted) as { title: string };
   assert.equal(parsed.title, "HTTP Caching");
+});
+
+test("extractKeyConcepts prefers explicit keyTerms, extracts bold/code terms, and filters generic headings", () => {
+  const withExplicit = ConceptSchema.parse({
+    id: "kt-1",
+    slug: "explicit-terms",
+    title: "Resource Ownership",
+    category: "Security",
+    tagline: "Enforce who owns each record.",
+    sourceHash: "h1",
+    updatedAt: "2026-12-21T00:00:00Z",
+    keyTerms: ["foreign key", "user_id", "IDOR"],
+    blocks: [
+      {
+        type: "micro_cards",
+        heading: "Core Breakdown",
+        cards: [{ title: "Why It Matters", summary: "Stops unauthorized reads." }],
+      },
+    ],
+  });
+  assert.deepEqual(extractKeyConcepts(withExplicit), [
+    "foreign key",
+    "user_id",
+    "IDOR",
+  ]);
+
+  const legacy = ConceptSchema.parse({
+    id: "kt-2",
+    slug: "legacy-terms",
+    title: "Database Indexing",
+    category: "Databases",
+    tagline: "Speed up lookups with sorted indexes.",
+    sourceHash: "h2",
+    updatedAt: "2026-12-21T00:00:00Z",
+    blocks: [
+      {
+        type: "micro_cards",
+        heading: "Core Breakdown",
+        cards: [
+          {
+            title: "Why It Matters",
+            summary: "A **B-Tree** index avoids `Seq Scan` on large tables.",
+          },
+          {
+            title: "Common Pitfalls",
+            summary: "Too many indexes slow down `INSERT` writes.",
+          },
+        ],
+      },
+    ],
+  });
+  const extracted = extractKeyConcepts(legacy);
+  assert.ok(extracted.includes("B-Tree"));
+  assert.ok(extracted.includes("Seq Scan"));
+  assert.ok(!extracted.includes("Why It Matters"));
+  assert.ok(!extracted.includes("Common Pitfalls"));
+
+  const digest = buildLessonDigest(legacy);
+  assert.ok(digest.includes("B-Tree"));
+  assert.ok(digest.includes("Seq Scan"));
+
+  const report = evaluateOfflineFeynman(
+    legacy,
+    "It uses a B-Tree to find rows faster.",
+    "Watch out for Seq Scan and INSERT cost."
+  );
+  assert.ok(report.covered.includes("B-Tree"));
+  assert.ok(report.covered.includes("Seq Scan"));
 });

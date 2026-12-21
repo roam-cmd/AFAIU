@@ -45,10 +45,13 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.22",
+      "releaseLabel": "v1.1.23",
       "releaseNotes": [
-        "Faster local storage and cloud sync performance using batched database lookups and tuned SQLite write settings.",
-        "Smoother scrolling and rendering on folder lists and rich visual lessons."
+        "Fixed due Feynman review notifications so unreviewed lessons also trigger alerts on scheduled reminder days.",
+        "Added a 3-step 'How to use these prompts' guide below the Lesson Style Blueprints carousel.",
+        "Fixed Gemini 404 retry errors by skipping deprecated models immediately, and saved Feynman follow-up Q&As into attempt history.",
+        "Added a 'How do you implement this?' box in Feynman Mode with a persistent 'Not applicable' toggle, full lesson AI grading, and more accurate keywords.",
+        "Replaced the old Redo explanation presets on lessons with the swipeable Lesson Style Blueprints carousel."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

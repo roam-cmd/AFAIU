@@ -152,12 +152,20 @@ export async function syncSpacedReviewNotifications(
     const byDate = new Map<string, string[]>();
 
     for (const c of concepts) {
-      if (!c.nextReviewAt) continue;
-      const dueDate = new Date(c.nextReviewAt);
-      if (Number.isNaN(dueDate.getTime())) continue;
-      let key = toLocalDateKey(dueDate);
-      if (key <= todayKey) {
+      let key: string;
+      if (!c.nextReviewAt) {
+        // Match isReviewDue(null) === true so unreviewed/due lessons trigger alerts too
         key = todaySlotStillAhead ? todayKey : tomorrowKey;
+      } else {
+        const dueDate = new Date(c.nextReviewAt);
+        if (Number.isNaN(dueDate.getTime())) {
+          key = todaySlotStillAhead ? todayKey : tomorrowKey;
+        } else {
+          key = toLocalDateKey(dueDate);
+          if (key <= todayKey) {
+            key = todaySlotStillAhead ? todayKey : tomorrowKey;
+          }
+        }
       }
       const titles = byDate.get(key) ?? [];
       titles.push(c.title);
@@ -185,15 +193,15 @@ export async function syncSpacedReviewNotifications(
       const count = titles.length;
       const preview =
         count === 1
-          ? `"${titles[0]}" is ready for a quick Feynman recall check.`
-          : `${titles.slice(0, 2).join(", ")}${count > 2 ? ` +${count - 2} more` : ""} are ready for spaced review.`;
+          ? `"${titles[0]}" is ready for a quick Feynman review.`
+          : `${titles.slice(0, 2).join(", ")}${count > 2 ? ` +${count - 2} more` : ""} are ready for Feynman review.`;
 
       await Notifications.scheduleNotificationAsync({
         content: {
           title:
             count === 1
-              ? "1 Lesson Due for Spaced Review"
-              : `${count} Lessons Due for Spaced Review`,
+              ? "1 Lesson Due for Feynman Review"
+              : `${count} Lessons Due for Feynman Review`,
           body: preview,
           sound: true,
         },

@@ -539,7 +539,9 @@ export function SettingsScreen({
                   Due-Day Android Alerts
                 </Text>
                 <Text className="text-xs text-muted-foreground mt-0.5 leading-5">
-                  Fires only on calendar days when lessons are actually due for review.
+                  {notif.enabled
+                    ? "Active — fires on days when lessons are due for Feynman review."
+                    : "Currently OFF — toggle ON to receive Android alerts for due Feynman reviews."}
                 </Text>
               </View>
               <Pressable

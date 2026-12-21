@@ -86,6 +86,7 @@ const PREFERRED_OPENROUTER_MODELS = [
 ];
 
 let cachedWorkingGeminiModel: string | null = null;
+const deadGeminiModels = new Set<string>();
 let cachedWorkingOpenRouterModel: string | null = null;
 let cachedKeys: Record<AiProviderId, string | null> | null = null;
 let cachedPrimary: AiProviderId | null = null;
@@ -373,18 +374,21 @@ async function callGeminiJson(
   let lastError = "Gemini request failed.";
   const tried = new Set<string>();
 
-  if (cachedWorkingGeminiModel) {
+  if (cachedWorkingGeminiModel && !deadGeminiModels.has(cachedWorkingGeminiModel)) {
     tried.add(cachedWorkingGeminiModel);
     const fast = await tryModel(cachedWorkingGeminiModel);
     if (fast.ok) return fast.text;
     lastError = fast.error;
+    if (fast.error.includes("(404 ")) {
+      deadGeminiModels.add(cachedWorkingGeminiModel);
+    }
     if (!fast.retryable) throw new Error(lastError);
     cachedWorkingGeminiModel = null;
   }
 
   const ranked = await listRankedGeminiModels(apiKey);
-  for (const model of ranked.slice(0, 5)) {
-    if (tried.has(model)) continue;
+  for (const model of ranked.slice(0, 8)) {
+    if (tried.has(model) || deadGeminiModels.has(model)) continue;
     tried.add(model);
     const res = await tryModel(model);
     if (res.ok) {
@@ -392,6 +396,9 @@ async function callGeminiJson(
       return res.text;
     }
     lastError = res.error;
+    if (res.error.includes("(404 ")) {
+      deadGeminiModels.add(model);
+    }
     if (!res.retryable) throw new Error(lastError);
   }
 
@@ -774,12 +781,20 @@ export async function spotFeynmanGapsWithAi(params: {
   conceptTitle: string;
   referenceSummary: string;
   userExplanation: string;
+  userImplementation?: string;
 }): Promise<AiFeynmanFeedback> {
+  const implLine = params.userImplementation?.trim()
+    ? `\nStudent's implementation answer: ${params.userImplementation.trim()}`
+    : `\nStudent's implementation answer: Not applicable / conceptual topic.`;
+
   const prompt = `You are a friendly, curious beginner testing a student's Feynman Technique explanation.
 Concept: ${params.conceptTitle}
-Reference truth: ${params.referenceSummary}
-Student's explanation: ${params.userExplanation}
+Reference lesson digest:
+${params.referenceSummary}
 
+Student's explanation: ${params.userExplanation}${implLine}
+
+Evaluate both the conceptual explanation and (if provided) how they implement it in practice.
 If the student says they don't know or scores 1-2, DO NOT just scold them—give a warm 1-2 sentence plain-English "miniExplanation" teaching the exact missing concept so they can try explaining it again.
 
 Return ONLY a compact JSON object (no markdown fences):
@@ -822,13 +837,20 @@ export async function evaluateFeynmanFollowUpWithAi(params: {
   conceptTitle: string;
   referenceSummary: string;
   previousExplanation: string;
+  userImplementation?: string;
   followUpQuestion: string;
   userFollowUpAnswer: string;
 }): Promise<AiFeynmanFeedback> {
+  const implLine = params.userImplementation?.trim()
+    ? `\nOriginal implementation answer: ${params.userImplementation.trim()}`
+    : "";
+
   const prompt = `You are a friendly, curious beginner verifying if a student closed the gap in their Feynman explanation.
 Concept: ${params.conceptTitle}
-Reference truth: ${params.referenceSummary}
-Original explanation: ${params.previousExplanation}
+Reference lesson digest:
+${params.referenceSummary}
+
+Original explanation: ${params.previousExplanation}${implLine}
 Your follow-up question: ${params.followUpQuestion}
 Student's follow-up answer: ${params.userFollowUpAnswer}
 
@@ -951,39 +973,6 @@ Return ONLY compact JSON using the numeric IDs above (no cycles, max 2 parents p
   return { edges, providerLabel, usedFallback };
 }
 
-export const REDO_EXPLANATION_PRESETS = [
-  {
-    id: "simpler",
-    label: "Simpler terms & analogy",
-    instruction:
-      "Rewrite using simpler, everyday language and a clear real-world analogy.",
-  },
-  {
-    id: "concise",
-    label: "Conciseness",
-    instruction:
-      "Make the explanation short, crisp, and punchy — remove redundant or repetitive wording while keeping every core concept accurate and easy to understand.",
-  },
-  {
-    id: "visuals",
-    label: "Better visuals & diagrams",
-    instruction:
-      "Replace text-heavy sections with clearer visual blocks (flow_diagram, architecture_card, visual_compare, cell_matrix, slot_lanes, or card_grid).",
-  },
-  {
-    id: "examples",
-    label: "More concrete examples",
-    instruction:
-      "Add concrete, step-by-step real-world examples or practical scenarios.",
-  },
-  {
-    id: "rethink",
-    label: "Rethink from scratch",
-    instruction:
-      "Rethink the entire lesson structure and mental model from a fresh angle.",
-  },
-] as const;
-
 export function buildRedoLessonPrompt(params: {
   currentLesson: {
     title: string;
@@ -993,19 +982,21 @@ export function buildRedoLessonPrompt(params: {
   };
   instruction: string;
   existingSections: string[];
+  mode?: AiConversionMode;
 }): string {
-  const schemaGuide = buildLessonPromptTemplate(params.existingSections, "enhance");
+  const mode = params.mode ?? "enhance";
+  const schemaGuide = buildLessonPromptTemplate(params.existingSections, mode);
   return `${schemaGuide}
 
-You are REDOING an EXISTING lesson because the user wants a better explanation.
+You are REDOING an EXISTING lesson using the style mode above because the user wants a better explanation.
 Keep the same topic, accurate facts, and category ("${params.currentLesson.category}") unless the user asks otherwise.
 Remember: flow_diagram nodes MUST use {"id","label","sublabel"} (never title/detail).
 
 CURRENT LESSON JSON:
 ${JSON.stringify(params.currentLesson)}
 
-HOW TO REDO THIS EXPLANATION:
-${params.instruction.trim()}
+USER INSTRUCTIONS:
+${params.instruction.trim() || "Redo this lesson cleanly following the selected Lesson Style Blueprint above."}
 
 Return ONLY the updated single JSON object inside a \`\`\`json code block matching the exact schema:`;
 }
@@ -1019,6 +1010,7 @@ export async function refineLessonWithAi(params: {
   };
   instruction: string;
   existingSections: string[];
+  mode?: AiConversionMode;
 }): Promise<{
   concept: UserImportConcept;
   providerLabel: string;
@@ -1027,7 +1019,7 @@ export async function refineLessonWithAi(params: {
   const prompt = buildRedoLessonPrompt(params);
 
   const { rawText, providerLabel, usedFallback } =
-    await runJsonPromptWithFallback(prompt, 0.25);
+    await runJsonPromptWithFallback(prompt, params.mode === "exact" ? 0.1 : 0.25);
 
   const decoded: unknown = JSON.parse(extractJsonObject(rawText));
   const concept = normalizeFlexibleLessonJson(decoded);

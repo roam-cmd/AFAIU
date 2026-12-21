@@ -572,3 +572,34 @@
     - Wrapped `FolderCard` in `React.memo` and memoized `buildFolderPath()` with `useMemo` (`FolderCard.tsx`).
 - **Verification:** `uv run python -m compileall -q app tests` (exit 0), `uv run pytest -v` (`4/4` passed), `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
 - **Next steps:** Deploy `apps/api` to Render and run `--update` for the mobile OTA update.
+
+## 2026-12-21 — Fixed Due Feynman Review Notifications & Added Blueprint Step-by-Step Guide
+- **What changed:**
+  - Updated `syncSpacedReviewNotifications()` in `apps/mobile/src/services/reviewNotificationService.ts` to include lessons with `nextReviewAt === null` (matching `isReviewDue(null) === true`) and malformed dates in the due-today/tomorrow reminder bucket, and updated notification copy to mention **Feynman review**.
+  - Clarified ON/OFF status text for **Due-Day Android Alerts** in `apps/mobile/src/screens/SettingsScreen.tsx`.
+  - Added a 3-step **"How to use these prompts"** inline guide directly beneath the **Lesson Style Blueprints** carousel in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` (visible for all users, explaining pick/copy -> paste into AI chat -> copy ` ```json ` reply & save).
+- **Verification:** `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-21 — Fixed Gemini 404 Model Retries & Saved Feynman Follow-Up Answers
+- **What changed:**
+  - Updated `callGeminiJson()` in `apps/mobile/src/services/aiLessonService.ts` to record `404` models in `deadGeminiModels` so deprecated models (such as `gemini-2.5-flash-lite`) are skipped immediately instead of retried, and expanded candidate fallback scan from 5 to 8 ranked models.
+  - Updated `apps/mobile/src/screens/FeynmanScreen.tsx` to track `followUpHistory` (`{ question, answer }[]`) across follow-up rounds and append each `Follow-up N — Q / A` cleanly into `feynmanNote` and `attempt.explanation` when saving the attempt (so follow-up answers appear in **Feynman Explanation History** with zero DB migration needed).
+- **Verification:** `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-21 — Added Feynman "How do you implement this?" Field & Accurate Keyword Extraction
+- **What changed:**
+  - **Implementation recall (`apps/mobile/src/screens/FeynmanScreen.tsx`):** Added **"How do you implement this?"** on Step 2 with a persistent per-lesson **Not applicable** toggle (`app_meta` key `feynman_impl_na:<conceptId>`). Required either an implementation answer or **Not applicable** before **Check My Explanation** unlocks. Recorded `Implementation: ...` in saved attempts and displayed it on Step 3.
+  - **Full lesson-digest AI grading (`apps/mobile/src/services/feynmanEngine.ts`, `apps/mobile/src/services/aiLessonService.ts`):** Added `buildLessonDigest()` so AI Gap Spotter and follow-up checks evaluate against real lesson content + both explanation and implementation answers.
+  - **Accurate keywords (`apps/mobile/src/schemas/lesson.ts`, `apps/mobile/src/services/feynmanEngine.ts`, `FeynmanScreen.tsx`):** Added optional `keyTerms` to `ConceptSchema`, `UserImportConceptSchema`, and `buildLessonPromptTemplate()`. Upgraded `extractKeyConcepts()` to prefer explicit `keyTerms`, extract real `` `code` `` and `**bold**` technical terms (filtering generic headings like `"Why It Matters"` and `"Common Pitfalls"`), match across explanation + implementation, and hide offline keyword chips once AI feedback loads.
+  - Added unit test coverage in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm test` (`24/24` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-21 — Replaced Redo Presets with Lesson Style Blueprints Carousel
+- **What changed:**
+  - Updated `buildRedoLessonPrompt()` and `refineLessonWithAi()` in `apps/mobile/src/services/aiLessonService.ts` to accept `mode?: AiConversionMode` (removing `REDO_EXPLANATION_PRESETS`), routing the selected Blueprint style directly into `buildLessonPromptTemplate()`.
+  - Updated `apps/mobile/src/screens/LessonDetailScreen.tsx` to replace the old pill chips inside **Redo explanation with AI** with the horizontal **Lesson Style Blueprints** carousel (`LESSON_STYLE_PRESETS` + `StyleWireframePreview` + 1-tap `Copy Prompt` per card), while keeping the optional note box, `Redo with AI`, `Copy Redo Prompt`, `Paste Updated JSON`, raw JSON box, `Preview & Replace from Box`, and `InlineConfirmCard` confirmation guard.
+- **Verification:** `npm test` (`24/24` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

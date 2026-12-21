@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
 import {
@@ -24,20 +24,22 @@ import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import { LessonRenderer } from "@/components/lessons/LessonRenderer";
 import { FeynmanHistoryFlow } from "@/components/visuals/FeynmanHistoryFlow";
+import { StyleWireframePreview } from "@/components/visuals/StyleWireframePreview";
 import {
   listFeynmanAttempts,
   saveCustomConcept,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
 import {
+  LESSON_STYLE_PRESETS,
   extractJsonObject,
   normalizeFlexibleLessonJson,
+  type AiConversionMode,
   type ConceptLink,
   type FeynmanAttempt,
   type UserImportConcept,
 } from "@/schemas/lesson";
 import {
-  REDO_EXPLANATION_PRESETS,
   buildRedoLessonPrompt,
   refineLessonWithAi,
 } from "@/services/aiLessonService";
@@ -83,13 +85,11 @@ export function LessonDetailScreen({
 
   // Redo Explanation with AI state
   const [showRedoCard, setShowRedoCard] = useState(false);
-  const [selectedRedoPresets, setSelectedRedoPresets] = useState<string[]>([
-    "simpler",
-  ]);
+  const [redoMode, setRedoMode] = useState<AiConversionMode>("enhance");
   const [redoNote, setRedoNote] = useState("");
   const [redoJsonDraft, setRedoJsonDraft] = useState("");
   const [redoBusy, setRedoBusy] = useState(false);
-  const [redoCopied, setRedoCopied] = useState(false);
+  const [redoCopiedMode, setRedoCopiedMode] = useState<AiConversionMode | null>(null);
   const [redoError, setRedoError] = useState<string | null>(null);
   const [redoNotice, setRedoNotice] = useState<string | null>(null);
   const [pendingRedoConcept, setPendingRedoConcept] = useState<{
@@ -186,29 +186,9 @@ export function LessonDetailScreen({
     }
   };
 
-  const buildRedoInstructionText = () => {
-    const presetInstructions = REDO_EXPLANATION_PRESETS.filter((p) =>
-      selectedRedoPresets.includes(p.id)
-    ).map((p) => `- ${p.label}: ${p.instruction}`);
-    const note = redoNote.trim();
-    if (note) {
-      presetInstructions.push(`- User note: ${note}`);
-    }
-    if (presetInstructions.length === 0) {
-      return "Explain this concept more clearly with better structure and examples.";
-    }
-    return presetInstructions.join("\n");
-  };
-
-  const toggleRedoPreset = (presetId: string) => {
-    setSelectedRedoPresets((prev) =>
-      prev.includes(presetId)
-        ? prev.filter((id) => id !== presetId)
-        : [...prev, presetId]
-    );
-  };
-
-  const handleCopyRedoPrompt = async () => {
+  const handleCopyRedoPrompt = async (modeOverride?: AiConversionMode) => {
+    const modeToUse = modeOverride ?? redoMode;
+    setRedoMode(modeToUse);
     setRedoError(null);
     const prompt = buildRedoLessonPrompt({
       currentLesson: {
@@ -217,13 +197,16 @@ export function LessonDetailScreen({
         tagline: concept.tagline,
         blocks: concept.blocks,
       },
-      instruction: buildRedoInstructionText(),
+      instruction: redoNote.trim(),
       existingSections,
+      mode: modeToUse,
     });
     await Clipboard.setStringAsync(prompt);
-    setRedoCopied(true);
+    setRedoCopiedMode(modeToUse);
     setRedoNotice("Redo prompt copied. Paste it into ChatGPT, Gemini, or Claude.");
-    setTimeout(() => setRedoCopied(false), 2200);
+    setTimeout(() => {
+      setRedoCopiedMode((prev) => (prev === modeToUse ? null : prev));
+    }, 2200);
   };
 
   const handleRedoWithApi = async () => {
@@ -238,8 +221,9 @@ export function LessonDetailScreen({
           tagline: concept.tagline,
           blocks: concept.blocks,
         },
-        instruction: buildRedoInstructionText(),
+        instruction: redoNote.trim(),
         existingSections,
+        mode: redoMode,
       });
       setPendingRedoConcept({
         concept: result.concept,
@@ -595,38 +579,102 @@ export function LessonDetailScreen({
                     </Text>
                   </View>
 
-                  <View className="flex-row flex-wrap gap-1.5">
-                    {REDO_EXPLANATION_PRESETS.map((preset) => {
-                      const active = selectedRedoPresets.includes(preset.id);
-                      return (
-                        <Pressable
-                          key={preset.id}
-                          onPress={() => toggleRedoPreset(preset.id)}
-                          className={`rounded-full border px-3 py-1.5 flex-row items-center gap-1.5 active:opacity-80 ${
-                            active
-                              ? "border-foreground bg-foreground"
-                              : "border-border bg-background"
-                          }`}
-                        >
-                          {active ? (
-                            <Check size={12} color="#000000" strokeWidth={2.5} />
-                          ) : null}
-                          <Text
-                            className={`text-xs font-semibold ${
-                              active ? "text-background" : "text-foreground"
+                  <View className="gap-2">
+                    <View className="flex-row items-center justify-between">
+                      <Text
+                        variant="small"
+                        className="uppercase tracking-widest text-muted-foreground"
+                      >
+                        Lesson Style Blueprints
+                      </Text>
+                      <Text className="text-[11px] text-muted-foreground">
+                        Swipe to preview
+                      </Text>
+                    </View>
+
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 10, paddingRight: 8 }}
+                    >
+                      {LESSON_STYLE_PRESETS.map((preset) => {
+                        const isSelected = redoMode === preset.id;
+                        const isCopied = redoCopiedMode === preset.id;
+                        return (
+                          <Pressable
+                            key={preset.id}
+                            onPress={() => setRedoMode(preset.id)}
+                            style={{ width: 220 }}
+                            className={`rounded-xl border p-3 gap-2.5 ${
+                              isSelected
+                                ? "border-foreground bg-elevated"
+                                : "border-border bg-background"
                             }`}
                           >
-                            {preset.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
+                            <View className="flex-row items-center justify-between gap-1.5">
+                              <Badge variant={isSelected ? "default" : "outline"}>
+                                {preset.badge}
+                              </Badge>
+                              {isSelected ? (
+                                <View className="w-5 h-5 rounded-full bg-foreground items-center justify-center">
+                                  <Check size={12} color="#000000" strokeWidth={2.8} />
+                                </View>
+                              ) : (
+                                <View className="w-5 h-5 rounded-full border border-border" />
+                              )}
+                            </View>
+
+                            <StyleWireframePreview
+                              mode={preset.id}
+                              active={isSelected}
+                            />
+
+                            <View className="gap-0.5">
+                              <Text className="text-sm font-bold text-foreground">
+                                {preset.title}
+                              </Text>
+                              <Text
+                                numberOfLines={2}
+                                className="text-[11px] text-muted-foreground leading-4 min-h-8"
+                              >
+                                {preset.description}
+                              </Text>
+                            </View>
+
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                void handleCopyRedoPrompt(preset.id);
+                              }}
+                              className={`flex-row items-center justify-center gap-1.5 rounded-lg border py-2 min-h-9 active:opacity-80 ${
+                                isCopied
+                                  ? "border-foreground bg-foreground"
+                                  : "border-border bg-card"
+                              }`}
+                            >
+                              {isCopied ? (
+                                <Check size={12} color="#000000" strokeWidth={2.5} />
+                              ) : (
+                                <Copy size={12} color="#FFFFFF" />
+                              )}
+                              <Text
+                                className={`text-xs font-semibold ${
+                                  isCopied ? "text-background" : "text-foreground"
+                                }`}
+                              >
+                                {isCopied ? "Prompt Copied!" : "Copy Prompt"}
+                              </Text>
+                            </Pressable>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
                   </View>
 
                   <Input
                     value={redoNote}
                     onChangeText={setRedoNote}
-                    placeholder="Optional: what didn't click, or an analogy you prefer..."
+                    placeholder="Optional: how would you like this explained?"
                     multiline
                   />
 
@@ -646,9 +694,6 @@ export function LessonDetailScreen({
                           variant="default"
                           icon={<Sparkles size={14} color="#000000" />}
                           loading={redoBusy}
-                          disabled={
-                            selectedRedoPresets.length === 0 && !redoNote.trim()
-                          }
                           onPress={() => void handleRedoWithApi()}
                         >
                           Redo with AI
@@ -668,7 +713,9 @@ export function LessonDetailScreen({
                           }
                           onPress={() => void handleCopyRedoPrompt()}
                         >
-                          {redoCopied ? "Copied Prompt!" : "Copy Redo Prompt"}
+                          {redoCopiedMode === redoMode
+                            ? "Copied Prompt!"
+                            : "Copy Redo Prompt"}
                         </Button>
                         <Button
                           variant="outline"

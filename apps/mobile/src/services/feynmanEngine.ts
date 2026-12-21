@@ -237,30 +237,107 @@ const STOP_WORDS = new Set([
   "which", "while", "why", "will", "with", "work", "works", "your",
 ]);
 
-function extractKeyConcepts(concept: Concept): string[] {
-  const candidates: string[] = [];
+const GENERIC_HEADING_PATTERNS = [
+  /^(mental model|key points?|key ideas?|key rules?|overview|core breakdown|core idea|core concept|summary|takeaways?|why it matters|how it works|common pitfalls?|pitfalls?|mistakes?|best practices?|recommendations?|rule of thumb|before vs\.? after|comparison|example|examples|notes?|important|warning|tip|tldr|tl;dr|quick anchor|deep dive|at a glance)$/i,
+];
+
+function isGenericHeading(text: string): boolean {
+  const cleaned = text
+    .replace(/^\d+[.)]\s*/, "")
+    .replace(/[^\w\s./+-]/g, "")
+    .trim();
+  if (cleaned.length < 2) return true;
+  return GENERIC_HEADING_PATTERNS.some((re) => re.test(cleaned));
+}
+
+function extractInlineTerms(text: string): string[] {
+  const found: string[] = [];
+  const codeMatches = text.match(/`([^`]{2,40})`/g) ?? [];
+  for (const raw of codeMatches) {
+    found.push(raw.slice(1, -1).trim());
+  }
+  const boldMatches = text.match(/\*\*([^*]{2,40})\*\*/g) ?? [];
+  for (const raw of boldMatches) {
+    found.push(raw.slice(2, -2).trim());
+  }
+  return found;
+}
+
+export function extractKeyConcepts(
+  concept: Concept,
+  extraKeyTerms?: string[]
+): string[] {
+  const explicit =
+    concept.keyTerms && concept.keyTerms.length > 0
+      ? concept.keyTerms
+      : extraKeyTerms && extraKeyTerms.length > 0
+        ? extraKeyTerms
+        : null;
+
+  if (explicit) {
+    const cleanedExplicit: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of explicit) {
+      const cleaned = raw.trim();
+      const key = cleaned.toLowerCase();
+      if (cleaned.length >= 2 && !seen.has(key)) {
+        seen.add(key);
+        cleanedExplicit.push(cleaned);
+      }
+    }
+    if (cleanedExplicit.length > 0) {
+      return cleanedExplicit.slice(0, 6);
+    }
+  }
+
+  const primaryTerms: string[] = [];
+  const fallbackTerms: string[] = [];
 
   for (const block of concept.blocks) {
     if (block.type === "micro_cards") {
       for (const card of block.cards) {
-        if (card.title && !/^(mental model|key point|overview|core breakdown)$/i.test(card.title)) {
-          candidates.push(card.title);
-        }
         if (card.command) {
           const firstToken = card.command.trim().split(/\s+/)[0];
           if (firstToken && firstToken.length >= 2) {
-            candidates.push(firstToken);
+            primaryTerms.push(firstToken);
           }
+        }
+        primaryTerms.push(...extractInlineTerms(card.summary));
+        for (const bullet of card.bullets ?? []) {
+          primaryTerms.push(...extractInlineTerms(bullet));
+        }
+        if (card.title && !isGenericHeading(card.title)) {
+          fallbackTerms.push(card.title);
+        }
+      }
+    } else if (block.type === "callout_card") {
+      primaryTerms.push(...extractInlineTerms(block.body));
+    } else if (block.type === "step_timeline") {
+      for (const step of block.steps) {
+        primaryTerms.push(...extractInlineTerms(step.detail));
+        if (step.title && !isGenericHeading(step.title)) {
+          fallbackTerms.push(step.title);
         }
       }
     } else if (block.type === "flow_diagram") {
       for (const node of block.nodes) {
-        candidates.push(node.label);
+        if (!isGenericHeading(node.label)) {
+          fallbackTerms.push(node.label);
+        }
       }
     } else if (block.type === "architecture_card") {
       for (const layer of block.layers) {
         for (const node of layer.nodes) {
-          candidates.push(node.title);
+          if (!isGenericHeading(node.title)) {
+            fallbackTerms.push(node.title);
+          }
+        }
+      }
+    } else if (block.type === "terminal_sim") {
+      for (const step of block.steps) {
+        const firstToken = step.command.trim().split(/\s+/)[0];
+        if (firstToken && firstToken.length >= 2) {
+          primaryTerms.push(firstToken);
         }
       }
     }
@@ -268,18 +345,77 @@ function extractKeyConcepts(concept: Concept): string[] {
 
   const unique: string[] = [];
   const seen = new Set<string>();
-  for (const raw of candidates) {
-    const cleaned = raw
-      .replace(/^\d+[.)]\s*/, "")
-      .replace(/[^\w\s./+-]/g, "")
-      .trim();
-    const key = cleaned.toLowerCase();
-    if (cleaned.length >= 2 && !seen.has(key) && !STOP_WORDS.has(key)) {
-      seen.add(key);
-      unique.push(cleaned);
+  const addList = (list: string[]) => {
+    for (const raw of list) {
+      const cleaned = raw
+        .replace(/^\d+[.)]\s*/, "")
+        .replace(/[^\w\s./+-]/g, "")
+        .trim();
+      const key = cleaned.toLowerCase();
+      if (
+        cleaned.length >= 2 &&
+        cleaned.length <= 36 &&
+        !seen.has(key) &&
+        !STOP_WORDS.has(key) &&
+        !isGenericHeading(cleaned)
+      ) {
+        seen.add(key);
+        unique.push(cleaned);
+      }
     }
+  };
+
+  addList(primaryTerms);
+  if (unique.length < 4) {
+    addList(fallbackTerms);
   }
   return unique.slice(0, 6);
+}
+
+/**
+ * Builds a compact reference digest from the lesson's actual blocks so AI Gap
+ * Spotter evaluates against full lesson content instead of only the 1-line tagline.
+ */
+export function buildLessonDigest(concept: Concept): string {
+  const lines: string[] = [concept.tagline];
+
+  for (const block of concept.blocks) {
+    if (lines.join("\n").length > 1400) break;
+    if (block.type === "micro_cards") {
+      for (const card of block.cards.slice(0, 5)) {
+        const cmd = card.command ? ` [cmd: ${card.command}]` : "";
+        const bullets =
+          card.bullets && card.bullets.length > 0
+            ? ` (${card.bullets.slice(0, 3).join("; ")})`
+            : "";
+        lines.push(`- ${card.title}${cmd}: ${card.summary}${bullets}`);
+      }
+    } else if (block.type === "callout_card") {
+      lines.push(`- Note (${block.heading}): ${block.body}`);
+    } else if (block.type === "step_timeline") {
+      lines.push(
+        `- Steps: ${block.steps.map((s) => `${s.title}: ${s.detail}`).join(" -> ")}`
+      );
+    } else if (block.type === "terminal_sim") {
+      lines.push(
+        `- Commands: ${block.steps.map((s) => `${s.command} (${s.note})`).join("; ")}`
+      );
+    } else if (block.type === "comparison_table") {
+      lines.push(`- Table (${block.heading}): ${block.headers.join(" | ")}`);
+    } else if (block.type === "flow_diagram") {
+      lines.push(
+        `- Flow (${block.heading}): ${block.nodes.map((n) => n.label).join(" -> ")}`
+      );
+    } else if (block.type === "architecture_card") {
+      lines.push(
+        `- Structure (${block.heading}): ${block.layers
+          .map((l) => l.nodes.map((n) => n.title).join("/"))
+          .join(" -> ")}`
+      );
+    }
+  }
+
+  return lines.join("\n").slice(0, 1600);
 }
 
 function getCoreMentalModel(concept: Concept): string {
@@ -294,15 +430,20 @@ function getCoreMentalModel(concept: Concept): string {
 
 export function evaluateOfflineFeynman(
   concept: Concept,
-  userExplanation: string
+  userExplanation: string,
+  userImplementation?: string,
+  extraKeyTerms?: string[]
 ): OfflineFeynmanReport {
-  const normalizedUser = userExplanation.toLowerCase();
-  const words = userExplanation
+  const combinedText = [userExplanation, userImplementation ?? ""]
+    .filter((s) => s.trim().length > 0)
+    .join(" ");
+  const normalizedUser = combinedText.toLowerCase();
+  const words = combinedText
     .trim()
     .split(/\s+/)
     .filter((w) => w.length > 0);
 
-  const keyTerms = extractKeyConcepts(concept);
+  const keyTerms = extractKeyConcepts(concept, extraKeyTerms);
   const covered: string[] = [];
   const missed: string[] = [];
 

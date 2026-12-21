@@ -290,6 +290,7 @@ export const ConceptSchema = z.object({
   isCustomOverride: z.boolean().default(false),
   updatedAt: z.string().min(1),
   deletedAt: z.string().nullable().default(null),
+  keyTerms: z.array(z.string().min(1)).optional(),
   blocks: z.array(LessonBlockSchema).min(1),
 });
 
@@ -332,6 +333,7 @@ export const UserImportConceptSchema = z.object({
   category: z.string().min(1).default("General"),
   tagline: z.string().min(1),
   sectionReason: z.string().optional(),
+  keyTerms: z.array(z.string().min(1)).optional(),
   blocks: z.array(LessonBlockSchema).min(1),
 });
 
@@ -992,6 +994,7 @@ Required JSON shape:
   "category": "Section Name",
   "tagline": "One crisp sentence (max 14 words).",
   "sectionReason": "Why this belongs in the chosen or newly suggested section.",
+  "keyTerms": ["real concept term 1", "real concept term 2", "real concept term 3"],
   "blocks": [
 ${blocksSnippet}
   ]

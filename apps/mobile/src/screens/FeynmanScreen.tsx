@@ -5,7 +5,7 @@ import {
   View,
 } from "react-native";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
-import { ChevronDown, ChevronUp, Sparkles } from "lucide-react-native";
+import { Check, ChevronDown, ChevronUp, Sparkles } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -16,7 +16,9 @@ import { Text } from "@/components/ui/text";
 import { BuildingBlocksFlowCanvas } from "@/components/visuals/BuildingBlocksFlowCanvas";
 import { FeynmanHistoryFlow } from "@/components/visuals/FeynmanHistoryFlow";
 import {
+  getAppMeta,
   listFeynmanAttempts,
+  setAppMeta,
   type ConceptWithProgress,
   type FeynmanAttemptInput,
 } from "@/db/conceptRepository";
@@ -28,6 +30,7 @@ import {
 } from "@/services/aiLessonService";
 import {
   buildAdaptiveWarmUp,
+  buildLessonDigest,
   calculateNextReview,
   evaluateOfflineFeynman,
   isReviewDue,
@@ -87,12 +90,19 @@ export function FeynmanScreen({
 
   // Step 2: Teach It Simply (always starts blank for genuine no-peeking recall)
   const [explanation, setExplanation] = useState("");
+  const [implementation, setImplementation] = useState("");
+  const [implNotApplicable, setImplNotApplicable] = useState(false);
+  const implMetaKey = `feynman_impl_na:${concept.id}`;
+  const lessonDigest = useMemo(() => buildLessonDigest(concept), [concept]);
 
   // Step 3: Offline + Optional AI Gap Spotter + Close-the-Gap Reply
   const [offlineReport, setOfflineReport] = useState<OfflineFeynmanReport | null>(null);
   const [aiFeedback, setAiFeedback] = useState<AiFeynmanFeedback | null>(null);
   const [followUpReply, setFollowUpReply] = useState("");
   const [followUpRounds, setFollowUpRounds] = useState(0);
+  const [followUpHistory, setFollowUpHistory] = useState<
+    Array<{ question: string; answer: string }>
+  >([]);
   const [loadingAi, setLoadingAi] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -110,10 +120,15 @@ export function FeynmanScreen({
         setPastAttempts(rows);
       }
     });
+    void getAppMeta(implMetaKey).then((val) => {
+      if (!cancelled) {
+        setImplNotApplicable(val === "1");
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [concept.id]);
+  }, [concept.id, implMetaKey]);
 
   const toggleBlock = (id: string) => {
     setWarmUpChecked(false);
@@ -131,20 +146,35 @@ export function FeynmanScreen({
 
   const handleExplanationChange = (text: string) => {
     setExplanation(text);
-    onDirtyChange(text.trim().length > 0);
+    onDirtyChange(text.trim().length > 0 || implementation.trim().length > 0);
+  };
+
+  const handleImplementationChange = (text: string) => {
+    setImplementation(text);
+    onDirtyChange(explanation.trim().length > 0 || text.trim().length > 0);
+  };
+
+  const handleToggleImplNotApplicable = () => {
+    setImplNotApplicable((prev) => {
+      const next = !prev;
+      void setAppMeta(implMetaKey, next ? "1" : "0");
+      return next;
+    });
   };
 
   const runAiGapCheck = useCallback(
-    async (mentalModelOverride?: string) => {
+    async () => {
       if (!explanation.trim()) return;
       setLoadingAi(true);
       setAiError(null);
       try {
         const feedback = await spotFeynmanGapsWithAi({
           conceptTitle: concept.title,
-          referenceSummary:
-            mentalModelOverride ?? offlineReport?.mentalModel ?? concept.tagline,
+          referenceSummary: lessonDigest,
           userExplanation: explanation.trim(),
+          userImplementation: implNotApplicable
+            ? undefined
+            : implementation.trim() || undefined,
         });
         setAiFeedback(feedback);
         setFollowUpRounds(0);
@@ -157,7 +187,7 @@ export function FeynmanScreen({
         setLoadingAi(false);
       }
     },
-    [concept.title, concept.tagline, explanation, offlineReport?.mentalModel]
+    [concept.title, lessonDigest, explanation, implementation, implNotApplicable]
   );
 
   // If the user just connected an AI key from Settings and returned to Step 3, auto-run AI check!
@@ -170,31 +200,42 @@ export function FeynmanScreen({
   }, [hasAiKey, step, aiFeedback, loadingAi, runAiGapCheck]);
 
   const handleRunOfflineCheck = () => {
-    const report = evaluateOfflineFeynman(concept, explanation);
+    const activeImpl = implNotApplicable ? undefined : implementation.trim();
+    const report = evaluateOfflineFeynman(concept, explanation, activeImpl);
     setOfflineReport(report);
     setAiFeedback(null);
     setFollowUpReply("");
     setFollowUpRounds(0);
+    setFollowUpHistory([]);
     setAiError(null);
     setStep("check");
     if (hasAiKey) {
-      void runAiGapCheck(report.mentalModel);
+      void runAiGapCheck();
     }
   };
 
   const handleSubmitFollowUp = async () => {
-    if (!aiFeedback || !followUpReply.trim()) return;
+    const trimmedAnswer = followUpReply.trim();
+    if (!aiFeedback || !trimmedAnswer) return;
+    const askedQuestion = aiFeedback.followUpQuestion;
     setLoadingAi(true);
     setAiError(null);
     try {
       const updated = await evaluateFeynmanFollowUpWithAi({
         conceptTitle: concept.title,
-        referenceSummary: offlineReport?.mentalModel ?? concept.tagline,
+        referenceSummary: lessonDigest,
         previousExplanation: explanation.trim(),
-        followUpQuestion: aiFeedback.followUpQuestion,
-        userFollowUpAnswer: followUpReply.trim(),
+        userImplementation: implNotApplicable
+          ? undefined
+          : implementation.trim() || undefined,
+        followUpQuestion: askedQuestion,
+        userFollowUpAnswer: trimmedAnswer,
       });
       setAiFeedback(updated);
+      setFollowUpHistory((prev) => [
+        ...prev,
+        { question: askedQuestion, answer: trimmedAnswer },
+      ]);
       setFollowUpRounds((prev) => prev + 1);
       setFollowUpReply("");
     } catch (err) {
@@ -226,6 +267,19 @@ export function FeynmanScreen({
         rating
       );
       const offlineCoverageScore = computeOfflineCoverageScore(offlineReport);
+      const implSummary = implNotApplicable
+        ? "\n\nImplementation: Not applicable"
+        : implementation.trim()
+          ? `\n\nImplementation:\n${implementation.trim()}`
+          : "";
+      const fullExplanation = [
+        explanation.trim(),
+        implSummary,
+        ...followUpHistory.map(
+          (entry, idx) =>
+            `\n\nFollow-up ${idx + 1} — Q: ${entry.question}\nA: ${entry.answer}`
+        ),
+      ].join("");
       onDirtyChange(false);
       await onCompleteReview({
         conceptId: concept.id,
@@ -233,10 +287,10 @@ export function FeynmanScreen({
         intervalDays: scheduled.intervalDays,
         easeFactor: scheduled.easeFactor,
         repetitions: scheduled.repetitions,
-        feynmanNote: explanation.trim(),
+        feynmanNote: fullExplanation,
         markCompleted: true,
         attempt: {
-          explanation: explanation.trim(),
+          explanation: fullExplanation,
           selfRating: rating,
           aiClarityScore: aiFeedback?.clarityScore ?? null,
           offlineCoverageScore,
@@ -612,9 +666,64 @@ export function FeynmanScreen({
                     className="min-h-36 py-3"
                   />
 
+                  <View className="gap-2 pt-2 border-t border-border">
+                    <View className="flex-row items-center justify-between gap-2">
+                      <Text className="text-xs uppercase tracking-widest text-muted-foreground flex-1">
+                        How do you implement this?
+                      </Text>
+                      <Pressable
+                        onPress={handleToggleImplNotApplicable}
+                        className={`flex-row items-center gap-1 rounded-full border px-2.5 py-1 active:opacity-80 ${
+                          implNotApplicable
+                            ? "border-foreground bg-foreground"
+                            : "border-border bg-background"
+                        }`}
+                      >
+                        {implNotApplicable ? (
+                          <Check size={11} color="#000000" strokeWidth={2.6} />
+                        ) : null}
+                        <Text
+                          className={`text-[11px] font-semibold ${
+                            implNotApplicable
+                              ? "text-background"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          Not applicable
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    {implNotApplicable ? (
+                      <View className="rounded-md border border-border bg-background px-3 py-2.5 opacity-70">
+                        <Text className="text-xs text-muted-foreground">
+                          Marked as Not applicable for this lesson (saved for future reviews). Tap above to re-enable.
+                        </Text>
+                      </View>
+                    ) : (
+                      <Input
+                        multiline
+                        numberOfLines={4}
+                        value={implementation}
+                        onChangeText={handleImplementationChange}
+                        onFocus={() => {
+                          setTimeout(() => {
+                            scrollRef.current?.scrollToEnd({ animated: true });
+                          }, 180);
+                        }}
+                        placeholder="Steps, code, query, command, or real-world action..."
+                        textAlignVertical="top"
+                        className="min-h-24 py-3"
+                      />
+                    )}
+                  </View>
+
                   <Button
                     variant="default"
-                    disabled={explanation.trim().length < 6}
+                    disabled={
+                      explanation.trim().length < 6 ||
+                      (!implNotApplicable && implementation.trim().length < 4)
+                    }
                     onPress={handleRunOfflineCheck}
                   >
                     Check My Explanation
@@ -628,10 +737,10 @@ export function FeynmanScreen({
               <Animated.View entering={FadeInDown.duration(200)} className="gap-4">
                 <Card className="p-4 border-border bg-card gap-3">
                   <Text className="text-xs uppercase tracking-widest text-muted-foreground">
-                    Offline Gap Check
+                    {aiFeedback ? "Your Recall Summary" : "Offline Gap Check"}
                   </Text>
 
-                  {offlineReport.covered.length > 0 ? (
+                  {!aiFeedback && offlineReport.covered.length > 0 ? (
                     <View className="gap-1.5">
                       <Text className="text-xs font-semibold text-foreground">
                         Mentioned
@@ -646,7 +755,7 @@ export function FeynmanScreen({
                     </View>
                   ) : null}
 
-                  {offlineReport.missed.length > 0 ? (
+                  {!aiFeedback && offlineReport.missed.length > 0 ? (
                     <View className="gap-1.5">
                       <Text className="text-xs font-semibold text-muted-foreground">
                         Possibly Missed
@@ -667,6 +776,17 @@ export function FeynmanScreen({
                     </Text>
                     <Text className="text-sm text-foreground leading-5">
                       {explanation.trim()}
+                    </Text>
+                  </View>
+
+                  <View className="rounded-md border border-border bg-background p-3 gap-1.5">
+                    <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                      Implementation
+                    </Text>
+                    <Text className="text-sm text-foreground leading-5">
+                      {implNotApplicable
+                        ? "Not applicable"
+                        : implementation.trim()}
                     </Text>
                   </View>
 
