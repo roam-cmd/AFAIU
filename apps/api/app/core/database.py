@@ -7,12 +7,20 @@ from app.core.config import get_settings
 def _build_engine():
     settings = get_settings()
     url = settings.normalized_database_url
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    if url.startswith("sqlite"):
+        return create_engine(
+            url,
+            echo=False,
+            pool_pre_ping=True,
+            connect_args={"check_same_thread": False},
+        )
     return create_engine(
         url,
         echo=False,
         pool_pre_ping=True,
-        connect_args=connect_args,
+        pool_size=5,
+        max_overflow=10,
+        pool_recycle=300,
     )
 
 
@@ -74,6 +82,37 @@ def init_db() -> None:
                         "ALTER TABLE synced_concepts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"
                     )
                 )
+
+    # Idempotent composite indexes for fast user-scoped delta sync queries
+    with engine.begin() as conn:
+        if inspector.has_table("synced_sections"):
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_synced_sections_user_deleted "
+                    "ON synced_sections (user_id, deleted_at)"
+                )
+            )
+        if inspector.has_table("synced_concepts"):
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_synced_concepts_user_deleted "
+                    "ON synced_concepts (user_id, deleted_at)"
+                )
+            )
+        if inspector.has_table("synced_feynman_attempts"):
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_synced_feynman_attempts_user_concept "
+                    "ON synced_feynman_attempts (user_id, concept_id)"
+                )
+            )
+        if inspector.has_table("synced_concept_links"):
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_synced_concept_links_user_deleted "
+                    "ON synced_concept_links (user_id, deleted_at)"
+                )
+            )
 
 
 def get_session() -> Generator[Session, None, None]:

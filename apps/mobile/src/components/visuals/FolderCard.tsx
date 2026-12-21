@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Pressable, View, type LayoutChangeEvent } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import Animated, {
@@ -44,7 +44,7 @@ function buildFolderPath(w: number, h: number): string {
   ].join(" ");
 }
 
-export function FolderCard({
+export const FolderCard = React.memo(function FolderCard({
   title,
   subtitle,
   status,
@@ -67,7 +67,7 @@ export function FolderCard({
     }
   };
 
-  const folderPath = buildFolderPath(width, CARD_HEIGHT);
+  const folderPath = useMemo(() => buildFolderPath(width, CARD_HEIGHT), [width]);
   const fillColor = isAllDone ? "#FFFFFF" : "#111113";
   const strokeColor = isAllDone ? "#FFFFFF" : "#27272A";
 
@@ -195,4 +195,4 @@ export function FolderCard({
       </Pressable>
     </Animated.View>
   );
-}
+});

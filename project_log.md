@@ -556,3 +556,19 @@
     - Removed empty unused dead file `apps/mobile/src/services/folderOrganize.ts`.
 - **Verification:** `uv run python -m compileall -q app tests` (exit 0), `uv run pytest -v` (`4/4` passed), `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
 - **Next steps:** Deploy `apps/api` to Render and run `--update` for the mobile OTA update when ready.
+
+## 2026-12-21 — Performance & Industry-Standard Optimizations (Backend + Mobile)
+- **What changed:**
+  - **Backend (`apps/api/`):**
+    - Eliminated N+1 `session.get()` queries in all 6 `merge_*` functions in `apps/api/app/repositories/sync_repo.py` by batch pre-fetching existing rows via `WHERE user_id = ? AND <key> IN (...)` (reducing 200+ round-trips on Postgres down to 1 query per table).
+    - Added `GZipMiddleware(minimum_size=500)` in `apps/api/app/main.py` to compress `/sync` JSON payloads over mobile networks.
+    - Tuned SQLAlchemy Postgres pool (`pool_size=5`, `max_overflow=10`, `pool_recycle=300`) and added idempotent composite indexes (`idx_synced_sections_user_deleted`, `idx_synced_concepts_user_deleted`, `idx_synced_feynman_attempts_user_concept`, `idx_synced_concept_links_user_deleted`) in `apps/api/app/core/database.py`.
+  - **Mobile SQLite (`apps/mobile/src/db/conceptRepository.ts`):**
+    - Added `PRAGMA synchronous = NORMAL;` alongside `WAL` mode for faster safe writes on Android.
+    - Memoized `initDatabase()` promise to avoid redundant concurrent DDL/PRAGMA checks (resetting on error for retry safety).
+    - Eliminated N+1 `SELECT` queries inside `applySyncSnapshot()` by pre-fetching lookup maps once per table inside the transaction.
+  - **Mobile Rendering (`apps/mobile/src/components/`):**
+    - Hoisted `FORMATTED_TEXT_REGEX` outside `FormattedText` and wrapped `LessonRenderer` in `React.memo` (`LessonRenderer.tsx`).
+    - Wrapped `FolderCard` in `React.memo` and memoized `buildFolderPath()` with `useMemo` (`FolderCard.tsx`).
+- **Verification:** `uv run python -m compileall -q app tests` (exit 0), `uv run pytest -v` (`4/4` passed), `npm test` (`23/23` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
+- **Next steps:** Deploy `apps/api` to Render and run `--update` for the mobile OTA update.

@@ -45,11 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.21",
+      "releaseLabel": "v1.1.22",
       "releaseNotes": [
-        "Improved cloud sync conflict safety so newer local folders and lessons are preserved when syncing across devices.",
-        "Fixed folder sort mode carrying over from a previously opened folder when the new folder has no saved sort preference.",
-        "Improved Cell Matrix scan animation stability and generalized server wake-up timeout messages."
+        "Faster local storage and cloud sync performance using batched database lookups and tuned SQLite write settings.",
+        "Smoother scrolling and rendering on folder lists and rich visual lessons."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

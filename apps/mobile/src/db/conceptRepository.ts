@@ -26,6 +26,7 @@ import type { JourneyEdge } from "@/services/journeyGraph";
 const DB_NAME = "omega_local.db";
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let initPromise: Promise<void> | null = null;
 
 interface ConceptRow {
   id: string;
@@ -107,10 +108,21 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
   return dbPromise;
 }
 
-export async function initDatabase(): Promise<void> {
+export function initDatabase(): Promise<void> {
+  if (!initPromise) {
+    initPromise = runInitDatabase().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+async function runInitDatabase(): Promise<void> {
   const db = await getDb();
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
     CREATE TABLE IF NOT EXISTS sections (
       id TEXT PRIMARY KEY NOT NULL,
       name TEXT UNIQUE NOT NULL,
@@ -1225,43 +1237,78 @@ export async function applySyncSnapshot(
   const db = await getDb();
 
   await db.withTransactionAsync(async () => {
+    const [
+      existingSectionRows,
+      existingConceptRows,
+      existingProgressRows,
+      existingGraphRows,
+      existingAttemptRows,
+      existingLinkRows,
+    ] = await Promise.all([
+      db.getAllAsync<{ id: string; name: string; updated_at: string }>(
+        `SELECT id, name, updated_at FROM sections`
+      ),
+      db.getAllAsync<{ id: string; slug: string; updated_at: string }>(
+        `SELECT id, slug, updated_at FROM concepts`
+      ),
+      db.getAllAsync<{ concept_id: string; updated_at: string }>(
+        `SELECT concept_id, updated_at FROM lesson_progress`
+      ),
+      db.getAllAsync<{ scope: string; updated_at: string }>(
+        `SELECT scope, updated_at FROM journey_graphs`
+      ),
+      db.getAllAsync<{ id: string; updated_at: string }>(
+        `SELECT id, updated_at FROM feynman_attempts`
+      ),
+      db.getAllAsync<{ id: string; updated_at: string }>(
+        `SELECT id, updated_at FROM concept_links`
+      ),
+    ]);
+
+    const secById = new Map(existingSectionRows.map((r) => [r.id, r]));
+    const secByName = new Map(existingSectionRows.map((r) => [r.name, r]));
+    const conById = new Map(existingConceptRows.map((r) => [r.id, r]));
+    const conBySlug = new Map(existingConceptRows.map((r) => [r.slug, r]));
+    const progByConceptId = new Map(
+      existingProgressRows.map((r) => [r.concept_id, r.updated_at])
+    );
+    const graphByScope = new Map(
+      existingGraphRows.map((r) => [r.scope, r.updated_at])
+    );
+    const attemptById = new Map(
+      existingAttemptRows.map((r) => [r.id, r.updated_at])
+    );
+    const linkById = new Map(
+      existingLinkRows.map((r) => [r.id, r.updated_at])
+    );
+
     for (const sec of snapshot.sections) {
-      const existingById = await db.getFirstAsync<{ id: string; updated_at: string }>(
-        `SELECT id, updated_at FROM sections WHERE id = ?`,
-        [sec.id]
-      );
-      const existing =
-        existingById ??
-        (await db.getFirstAsync<{ id: string; updated_at: string }>(
-          `SELECT id, updated_at FROM sections WHERE name = ?`,
-          [sec.name]
-        ));
+      const existing = secById.get(sec.id) ?? secByName.get(sec.name);
       if (!existing) {
         await db.runAsync(
           `INSERT INTO sections (id, name, description, sort_order, updated_at, deleted_at)
            VALUES (?, ?, ?, ?, ?, ?)`,
           [sec.id, sec.name, sec.description, sec.sort_order, sec.updated_at, sec.deleted_at]
         );
+        const rec = { id: sec.id, name: sec.name, updated_at: sec.updated_at };
+        secById.set(sec.id, rec);
+        secByName.set(sec.name, rec);
       } else if (isIncomingNewer(sec.updated_at, existing.updated_at)) {
         await db.runAsync(
           `UPDATE sections SET id = ?, name = ?, description = ?, sort_order = ?, updated_at = ?, deleted_at = ?
            WHERE id = ?`,
           [sec.id, sec.name, sec.description, sec.sort_order, sec.updated_at, sec.deleted_at, existing.id]
         );
+        secById.delete(existing.id);
+        secByName.delete(existing.name);
+        const rec = { id: sec.id, name: sec.name, updated_at: sec.updated_at };
+        secById.set(sec.id, rec);
+        secByName.set(sec.name, rec);
       }
     }
 
     for (const c of snapshot.concepts) {
-      const existingById = await db.getFirstAsync<{ id: string; updated_at: string }>(
-        `SELECT id, updated_at FROM concepts WHERE id = ?`,
-        [c.id]
-      );
-      const existing =
-        existingById ??
-        (await db.getFirstAsync<{ id: string; updated_at: string }>(
-          `SELECT id, updated_at FROM concepts WHERE slug = ?`,
-          [c.slug]
-        ));
+      const existing = conById.get(c.id) ?? conBySlug.get(c.slug);
       const blocksStr = JSON.stringify(c.blocks);
       if (!existing) {
         await db.runAsync(
@@ -1283,6 +1330,9 @@ export async function applySyncSnapshot(
             blocksStr,
           ]
         );
+        const rec = { id: c.id, slug: c.slug, updated_at: c.updated_at };
+        conById.set(c.id, rec);
+        conBySlug.set(c.slug, rec);
       } else if (isIncomingNewer(c.updated_at, existing.updated_at)) {
         await db.runAsync(
           `UPDATE concepts SET
@@ -1303,15 +1353,16 @@ export async function applySyncSnapshot(
             existing.id,
           ]
         );
+        conBySlug.delete(existing.slug);
+        const rec = { id: existing.id, slug: c.slug, updated_at: c.updated_at };
+        conById.set(existing.id, rec);
+        conBySlug.set(c.slug, rec);
       }
     }
 
     for (const p of snapshot.progress) {
-      const existing = await db.getFirstAsync<{ updated_at: string }>(
-        `SELECT updated_at FROM lesson_progress WHERE concept_id = ?`,
-        [p.concept_id]
-      );
-      if (!existing || isIncomingNewer(p.updated_at, existing.updated_at)) {
+      const existingUpdatedAt = progByConceptId.get(p.concept_id);
+      if (!existingUpdatedAt || isIncomingNewer(p.updated_at, existingUpdatedAt)) {
         await db.runAsync(
           `INSERT INTO lesson_progress (
              concept_id, completed_at, next_review_at, interval_days,
@@ -1336,15 +1387,13 @@ export async function applySyncSnapshot(
             p.updated_at,
           ]
         );
+        progByConceptId.set(p.concept_id, p.updated_at);
       }
     }
 
     for (const g of snapshot.journey_graphs) {
-      const existing = await db.getFirstAsync<{ updated_at: string }>(
-        `SELECT updated_at FROM journey_graphs WHERE scope = ?`,
-        [g.scope]
-      );
-      if (!existing || isIncomingNewer(g.updated_at, existing.updated_at)) {
+      const existingUpdatedAt = graphByScope.get(g.scope);
+      if (!existingUpdatedAt || isIncomingNewer(g.updated_at, existingUpdatedAt)) {
         await db.runAsync(
           `INSERT INTO journey_graphs (scope, signature, edges_json, provider_label, updated_at)
            VALUES (?, ?, ?, ?, ?)
@@ -1355,15 +1404,13 @@ export async function applySyncSnapshot(
              updated_at = excluded.updated_at`,
           [g.scope, g.signature, JSON.stringify(g.edges), g.provider_label, g.updated_at]
         );
+        graphByScope.set(g.scope, g.updated_at);
       }
     }
 
     for (const fa of snapshot.feynman_attempts ?? []) {
-      const existing = await db.getFirstAsync<{ updated_at: string }>(
-        `SELECT updated_at FROM feynman_attempts WHERE id = ?`,
-        [fa.id]
-      );
-      if (!existing || isIncomingNewer(fa.updated_at, existing.updated_at)) {
+      const existingUpdatedAt = attemptById.get(fa.id);
+      if (!existingUpdatedAt || isIncomingNewer(fa.updated_at, existingUpdatedAt)) {
         await db.runAsync(
           `INSERT OR REPLACE INTO feynman_attempts (
              id, concept_id, explanation, self_rating, ai_clarity_score,
@@ -1387,15 +1434,13 @@ export async function applySyncSnapshot(
             fa.deleted_at,
           ]
         );
+        attemptById.set(fa.id, fa.updated_at);
       }
     }
 
     for (const lnk of snapshot.concept_links ?? []) {
-      const existing = await db.getFirstAsync<{ updated_at: string }>(
-        `SELECT updated_at FROM concept_links WHERE id = ?`,
-        [lnk.id]
-      );
-      if (!existing || isIncomingNewer(lnk.updated_at, existing.updated_at)) {
+      const existingUpdatedAt = linkById.get(lnk.id);
+      if (!existingUpdatedAt || isIncomingNewer(lnk.updated_at, existingUpdatedAt)) {
         await db.runAsync(
           `INSERT INTO concept_links (
              id, source_id, target_id, relation, is_custom_override, updated_at, deleted_at
@@ -1416,6 +1461,7 @@ export async function applySyncSnapshot(
             lnk.deleted_at,
           ]
         );
+        linkById.set(lnk.id, lnk.updated_at);
       }
     }
   });

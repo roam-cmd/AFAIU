@@ -55,9 +55,22 @@ def _is_newer_or_equal(incoming: str, existing: str) -> bool:
 def merge_sections(
     session: Session, user_id: str, incoming: list[SyncSectionPayload]
 ) -> int:
+    deduped = _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at)
+    if not deduped:
+        return 0
+    ids = [item.id for item in deduped]
+    existing_map = {
+        row.id: row
+        for row in session.exec(
+            select(SyncedSection).where(
+                SyncedSection.user_id == user_id,
+                SyncedSection.id.in_(ids),  # type: ignore[attr-defined]
+            )
+        ).all()
+    }
     merged = 0
-    for item in _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at):
-        existing = session.get(SyncedSection, (user_id, item.id))
+    for item in deduped:
+        existing = existing_map.get(item.id)
         if existing is None:
             session.add(
                 SyncedSection(
@@ -85,9 +98,22 @@ def merge_sections(
 def merge_concepts(
     session: Session, user_id: str, incoming: list[SyncConceptPayload]
 ) -> int:
+    deduped = _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at)
+    if not deduped:
+        return 0
+    ids = [item.id for item in deduped]
+    existing_map = {
+        row.id: row
+        for row in session.exec(
+            select(SyncedConcept).where(
+                SyncedConcept.user_id == user_id,
+                SyncedConcept.id.in_(ids),  # type: ignore[attr-defined]
+            )
+        ).all()
+    }
     merged = 0
-    for item in _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at):
-        existing = session.get(SyncedConcept, (user_id, item.id))
+    for item in deduped:
+        existing = existing_map.get(item.id)
         if existing is None:
             session.add(
                 SyncedConcept(
@@ -125,9 +151,22 @@ def merge_concepts(
 def merge_progress(
     session: Session, user_id: str, incoming: list[SyncProgressPayload]
 ) -> int:
+    deduped = _dedupe_by_key(incoming, lambda x: x.concept_id, lambda x: x.updated_at)
+    if not deduped:
+        return 0
+    ids = [item.concept_id for item in deduped]
+    existing_map = {
+        row.concept_id: row
+        for row in session.exec(
+            select(SyncedProgress).where(
+                SyncedProgress.user_id == user_id,
+                SyncedProgress.concept_id.in_(ids),  # type: ignore[attr-defined]
+            )
+        ).all()
+    }
     merged = 0
-    for item in _dedupe_by_key(incoming, lambda x: x.concept_id, lambda x: x.updated_at):
-        existing = session.get(SyncedProgress, (user_id, item.concept_id))
+    for item in deduped:
+        existing = existing_map.get(item.concept_id)
         if existing is None:
             session.add(
                 SyncedProgress(
@@ -159,9 +198,22 @@ def merge_progress(
 def merge_journey_graphs(
     session: Session, user_id: str, incoming: list[SyncJourneyGraphPayload]
 ) -> int:
+    deduped = _dedupe_by_key(incoming, lambda x: x.scope, lambda x: x.updated_at)
+    if not deduped:
+        return 0
+    scopes = [item.scope for item in deduped]
+    existing_map = {
+        row.scope: row
+        for row in session.exec(
+            select(SyncedJourneyGraph).where(
+                SyncedJourneyGraph.user_id == user_id,
+                SyncedJourneyGraph.scope.in_(scopes),  # type: ignore[attr-defined]
+            )
+        ).all()
+    }
     merged = 0
-    for item in _dedupe_by_key(incoming, lambda x: x.scope, lambda x: x.updated_at):
-        existing = session.get(SyncedJourneyGraph, (user_id, item.scope))
+    for item in deduped:
+        existing = existing_map.get(item.scope)
         if existing is None:
             session.add(
                 SyncedJourneyGraph(
@@ -263,9 +315,22 @@ def list_user_journey_graphs(
 def merge_feynman_attempts(
     session: Session, user_id: str, incoming: list[SyncFeynmanAttemptPayload]
 ) -> int:
+    deduped = _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at)
+    if not deduped:
+        return 0
+    ids = [item.id for item in deduped]
+    existing_map = {
+        row.id: row
+        for row in session.exec(
+            select(SyncedFeynmanAttempt).where(
+                SyncedFeynmanAttempt.user_id == user_id,
+                SyncedFeynmanAttempt.id.in_(ids),  # type: ignore[attr-defined]
+            )
+        ).all()
+    }
     merged = 0
-    for item in _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at):
-        existing = session.get(SyncedFeynmanAttempt, (user_id, item.id))
+    for item in deduped:
+        existing = existing_map.get(item.id)
         if existing is None:
             session.add(
                 SyncedFeynmanAttempt(
@@ -309,9 +374,22 @@ def merge_feynman_attempts(
 def merge_concept_links(
     session: Session, user_id: str, incoming: list[SyncConceptLinkPayload]
 ) -> int:
+    deduped = _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at)
+    if not deduped:
+        return 0
+    ids = [item.id for item in deduped]
+    existing_map = {
+        row.id: row
+        for row in session.exec(
+            select(SyncedConceptLink).where(
+                SyncedConceptLink.user_id == user_id,
+                SyncedConceptLink.id.in_(ids),  # type: ignore[attr-defined]
+            )
+        ).all()
+    }
     merged = 0
-    for item in _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at):
-        existing = session.get(SyncedConceptLink, (user_id, item.id))
+    for item in deduped:
+        existing = existing_map.get(item.id)
         if existing is None:
             session.add(
                 SyncedConceptLink(

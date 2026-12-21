@@ -34,6 +34,9 @@ interface LessonRendererProps {
   blocks: LessonBlock[];
 }
 
+const FORMATTED_TEXT_REGEX =
+  /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|<kbd>[^<]+<\/kbd>)/g;
+
 function FormattedText({
   text,
   className,
@@ -41,9 +44,7 @@ function FormattedText({
   text: string;
   className?: string;
 }) {
-  const parts = text.split(
-    /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|<kbd>[^<]+<\/kbd>)/g
-  );
+  const parts = text.split(FORMATTED_TEXT_REGEX);
   return (
     <Text className={className}>
       {parts.map((part, idx) => {
@@ -115,7 +116,9 @@ function FormattedText({
   );
 }
 
-export function LessonRenderer({ blocks }: LessonRendererProps) {
+export const LessonRenderer = React.memo(function LessonRenderer({
+  blocks,
+}: LessonRendererProps) {
   return (
     <View className="gap-4">
       {blocks.map((block, index) => {
@@ -326,7 +329,7 @@ export function LessonRenderer({ blocks }: LessonRendererProps) {
       })}
     </View>
   );
-}
+});
 
 function ComparisonTableView({
   block,
