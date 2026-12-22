@@ -750,6 +750,7 @@ function AfaiuApp() {
         <PracticeScreen
           concepts={concepts}
           folderNames={sectionNameList}
+          hasAiKey={hasAiKey}
           onStartFeynmanConcept={(slug) => {
             setReviewQueueSlugs([]);
             setReviewQueueIndex(0);

@@ -4,8 +4,15 @@ import {
   extractJsonObject,
   normalizeFlexibleLessonJson,
   type AiConversionMode,
+  type Concept,
   type UserImportConcept,
 } from "@/schemas/lesson";
+import {
+  buildFolderQuizPrompt,
+  parseFolderQuizJson,
+  type FolderQuizMode,
+  type FolderQuizQuestion,
+} from "@/services/folderQuizService";
 
 import {
   buildProviderFallbackOrder,
@@ -1024,4 +1031,27 @@ export async function refineLessonWithAi(params: {
   const decoded: unknown = JSON.parse(extractJsonObject(rawText));
   const concept = normalizeFlexibleLessonJson(decoded);
   return { concept, providerLabel, usedFallback };
+}
+
+export async function generateFolderQuizWithAi(params: {
+  folderName: string;
+  concepts: Concept[];
+  difficultyMode: FolderQuizMode;
+  count: number;
+}): Promise<{
+  title: string;
+  questions: FolderQuizQuestion[];
+  providerLabel: string;
+  usedFallback: boolean;
+}> {
+  const prompt = buildFolderQuizPrompt(params);
+  const { rawText, providerLabel, usedFallback } =
+    await runJsonPromptWithFallback(prompt, 0.25, 32000);
+  const parsed = parseFolderQuizJson(rawText, params.concepts);
+  return {
+    title: parsed.title,
+    questions: parsed.questions,
+    providerLabel,
+    usedFallback,
+  };
 }

@@ -22,6 +22,11 @@ import {
 } from "@/db/welcomeLesson";
 import { slugify } from "@/services/markdownParser";
 import type { JourneyEdge } from "@/services/journeyGraph";
+import type {
+  FolderQuizMode,
+  FolderQuizQuestion,
+  SavedFolderQuiz,
+} from "@/services/folderQuizService";
 
 const DB_NAME = "omega_local.db";
 
@@ -193,10 +198,25 @@ async function runInitDatabase(): Promise<void> {
       key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS saved_quizzes (
+      id TEXT PRIMARY KEY NOT NULL,
+      folder_name TEXT NOT NULL,
+      title TEXT NOT NULL,
+      difficulty_mode TEXT NOT NULL DEFAULT 'mixed',
+      questions_json TEXT NOT NULL,
+      last_score INTEGER,
+      last_total INTEGER,
+      last_taken_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT,
+      is_custom_override INTEGER NOT NULL DEFAULT 1
+    );
     CREATE INDEX IF NOT EXISTS idx_concepts_deleted_cat ON concepts(deleted_at, category);
     CREATE INDEX IF NOT EXISTS idx_progress_next_review ON lesson_progress(next_review_at);
     CREATE INDEX IF NOT EXISTS idx_feynman_attempts_concept ON feynman_attempts(concept_id, deleted_at, created_at);
     CREATE INDEX IF NOT EXISTS idx_concept_links_active ON concept_links(deleted_at, source_id, target_id);
+    CREATE INDEX IF NOT EXISTS idx_saved_quizzes_active ON saved_quizzes(deleted_at, updated_at);
   `);
 
   // Safe idempotent migration for sections.description
@@ -1228,6 +1248,156 @@ export async function setAppMeta(key: string, value: string): Promise<void> {
     `INSERT INTO app_meta (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     [key, value]
+  );
+}
+
+interface SavedQuizRow {
+  id: string;
+  folder_name: string;
+  title: string;
+  difficulty_mode: string;
+  questions_json: string;
+  last_score: number | null;
+  last_total: number | null;
+  last_taken_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  is_custom_override: number;
+}
+
+export async function listSavedQuizzes(
+  folderName?: string
+): Promise<SavedFolderQuiz[]> {
+  const db = await getDb();
+  const rows = folderName
+    ? await db.getAllAsync<SavedQuizRow>(
+        `SELECT * FROM saved_quizzes WHERE deleted_at IS NULL AND folder_name = ? ORDER BY updated_at DESC`,
+        [folderName]
+      )
+    : await db.getAllAsync<SavedQuizRow>(
+        `SELECT * FROM saved_quizzes WHERE deleted_at IS NULL ORDER BY updated_at DESC`
+      );
+
+  const results: SavedFolderQuiz[] = [];
+  for (const r of rows) {
+    let questions: FolderQuizQuestion[] = [];
+    try {
+      const decoded = JSON.parse(r.questions_json) as unknown;
+      if (Array.isArray(decoded)) {
+        questions = decoded as FolderQuizQuestion[];
+      }
+    } catch {
+      continue;
+    }
+    if (questions.length === 0) continue;
+    const mode =
+      r.difficulty_mode === "easy" ||
+      r.difficulty_mode === "medium" ||
+      r.difficulty_mode === "difficult" ||
+      r.difficulty_mode === "mixed"
+        ? (r.difficulty_mode as FolderQuizMode)
+        : "mixed";
+    results.push({
+      id: r.id,
+      folderName: r.folder_name,
+      title: r.title,
+      difficultyMode: mode,
+      questions,
+      lastScore: r.last_score,
+      lastTotal: r.last_total,
+      lastTakenAt: r.last_taken_at,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      deletedAt: r.deleted_at,
+      isCustomOverride: r.is_custom_override === 1,
+    });
+  }
+  return results;
+}
+
+export async function saveFolderQuiz(input: {
+  id?: string;
+  folderName: string;
+  title: string;
+  difficultyMode: FolderQuizMode;
+  questions: FolderQuizQuestion[];
+  lastScore?: number | null;
+  lastTotal?: number | null;
+}): Promise<SavedFolderQuiz> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const id = input.id ?? generateId();
+  const score = input.lastScore ?? null;
+  const total = input.lastTotal ?? input.questions.length;
+  const takenAt = score !== null ? now : null;
+
+  await db.runAsync(
+    `INSERT INTO saved_quizzes (
+       id, folder_name, title, difficulty_mode, questions_json,
+       last_score, last_total, last_taken_at, created_at, updated_at,
+       deleted_at, is_custom_override
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)
+     ON CONFLICT(id) DO UPDATE SET
+       title = excluded.title,
+       difficulty_mode = excluded.difficulty_mode,
+       questions_json = excluded.questions_json,
+       last_score = excluded.last_score,
+       last_total = excluded.last_total,
+       last_taken_at = excluded.last_taken_at,
+       updated_at = excluded.updated_at,
+       deleted_at = NULL`,
+    [
+      id,
+      input.folderName,
+      input.title.trim() || `${input.folderName} Quiz`,
+      input.difficultyMode,
+      JSON.stringify(input.questions),
+      score,
+      total,
+      takenAt,
+      now,
+      now,
+    ]
+  );
+
+  return {
+    id,
+    folderName: input.folderName,
+    title: input.title.trim() || `${input.folderName} Quiz`,
+    difficultyMode: input.difficultyMode,
+    questions: input.questions,
+    lastScore: score,
+    lastTotal: total,
+    lastTakenAt: takenAt,
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+    isCustomOverride: true,
+  };
+}
+
+export async function updateSavedQuizScore(
+  quizId: string,
+  score: number,
+  total: number
+): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE saved_quizzes
+     SET last_score = ?, last_total = ?, last_taken_at = ?, updated_at = ?
+     WHERE id = ?`,
+    [score, total, now, now, quizId]
+  );
+}
+
+export async function deleteSavedQuiz(quizId: string): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE saved_quizzes SET deleted_at = ?, updated_at = ? WHERE id = ?`,
+    [now, now, quizId]
   );
 }
 

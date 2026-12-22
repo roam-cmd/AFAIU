@@ -45,13 +45,11 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.23",
+      "releaseLabel": "v1.1.24",
       "releaseNotes": [
-        "Fixed due Feynman review notifications so unreviewed lessons also trigger alerts on scheduled reminder days.",
-        "Added a 3-step 'How to use these prompts' guide below the Lesson Style Blueprints carousel.",
-        "Fixed Gemini 404 retry errors by skipping deprecated models immediately, and saved Feynman follow-up Q&As into attempt history.",
-        "Added a 'How do you implement this?' box in Feynman Mode with a persistent 'Not applicable' toggle, full lesson AI grading, and more accurate keywords.",
-        "Replaced the old Redo explanation presets on lessons with the swipeable Lesson Style Blueprints carousel."
+        "Added a dedicated Folder Multiple-Choice Quiz on Practice with Easy, Medium, Difficult, and Mixed modes (10, 15, 20, or custom up to 50 questions).",
+        "Supports in-app AI generation, Copy Quiz Prompt (with your folder's lessons embedded) + Paste Quiz JSON, and an instant offline quiz mode.",
+        "Added instant per-question explanations, difficulty breakdown, Lessons to Review, Retry Missed, and Saved Quiz Sessions you can retake or delete anytime."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

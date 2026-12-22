@@ -37,6 +37,12 @@ import {
   computeCanvasLayout,
 } from "../components/visuals/flowLayout.ts";
 import {
+  buildFolderQuizPrompt,
+  buildOfflineFolderQuiz,
+  clampQuizCount,
+  parseFolderQuizJson,
+} from "../services/folderQuizService.ts";
+import {
   buildAdaptiveWarmUp,
   buildLessonDigest,
   calculateNextReview,
@@ -782,4 +788,111 @@ test("extractKeyConcepts prefers explicit keyTerms, extracts bold/code terms, an
   );
   assert.ok(report.covered.includes("B-Tree"));
   assert.ok(report.covered.includes("Seq Scan"));
+});
+
+test("folderQuizService clamps count, builds embedded prompts, parses JSON, and creates offline quizzes", () => {
+  assert.equal(clampQuizCount(0), 1);
+  assert.equal(clampQuizCount(80), 50);
+  assert.equal(clampQuizCount(15), 15);
+
+  const sampleConcepts = [
+    ConceptSchema.parse({
+      id: "fq-1",
+      slug: "indexing",
+      title: "Database Indexing",
+      category: "Databases",
+      tagline: "Sorted trees speed up lookups.",
+      sourceHash: "h1",
+      updatedAt: "2026-12-22T00:00:00Z",
+      keyTerms: ["B-Tree", "Seq Scan"],
+      blocks: [
+        {
+          type: "micro_cards",
+          heading: "Core",
+          cards: [
+            { title: "B-Tree", summary: "Keeps keys sorted for log(n) lookup." },
+          ],
+        },
+        {
+          type: "quiz_card",
+          heading: "Check",
+          questions: [
+            {
+              question: "Why can too many indexes hurt write-heavy tables in production?",
+              options: ["Reads slow down", "Every INSERT/UPDATE updates every index", "Tables shrink"],
+              correctIndex: 1,
+              explanation: "Write amplification occurs on every modified index.",
+            },
+          ],
+        },
+      ],
+    }),
+    ConceptSchema.parse({
+      id: "fq-2",
+      slug: "pooling",
+      title: "Connection Pooling",
+      category: "Databases",
+      tagline: "Reuses open DB connections across requests.",
+      sourceHash: "h2",
+      updatedAt: "2026-12-22T00:00:00Z",
+      blocks: [
+        {
+          type: "micro_cards",
+          heading: "Core",
+          cards: [{ title: "Pool", summary: "Avoids TCP/auth handshake overhead." }],
+        },
+      ],
+    }),
+    ConceptSchema.parse({
+      id: "fq-3",
+      slug: "transactions",
+      title: "ACID Transactions",
+      category: "Databases",
+      tagline: "Groups SQL changes atomically.",
+      sourceHash: "h3",
+      updatedAt: "2026-12-22T00:00:00Z",
+      blocks: [
+        {
+          type: "micro_cards",
+          heading: "Core",
+          cards: [{ title: "Atomicity", summary: "All succeed or all roll back." }],
+        },
+      ],
+    }),
+  ];
+
+  const prompt = buildFolderQuizPrompt({
+    folderName: "Databases",
+    concepts: sampleConcepts,
+    difficultyMode: "difficult",
+    count: 15,
+  });
+  assert.ok(prompt.includes("EXACTLY 15"));
+  assert.ok(prompt.includes("Database Indexing"));
+  assert.ok(prompt.includes("Connection Pooling"));
+  assert.ok(prompt.includes("complex multi-step scenarios"));
+
+  const parsed = parseFolderQuizJson(
+    JSON.stringify({
+      title: "DB Mastery",
+      questions: [
+        {
+          question: "What happens during a rollback?",
+          options: ["Partial commit", "All writes undone", "Table dropped", "Index rebuilt"],
+          correctIndex: 1,
+          difficulty: "hard",
+          sourceLessonTitle: "ACID Transactions",
+          explanation: "Atomicity undoes all changes on failure.",
+        },
+      ],
+    }),
+    sampleConcepts
+  );
+  assert.equal(parsed.title, "DB Mastery");
+  assert.equal(parsed.questions[0]?.difficulty, "difficult");
+  assert.equal(parsed.questions[0]?.sourceLessonSlug, "transactions");
+
+  const offline = buildOfflineFolderQuiz(sampleConcepts, "mixed", 10);
+  assert.ok(offline.length >= 3);
+  assert.equal(offline[0]?.difficulty, "easy");
 });

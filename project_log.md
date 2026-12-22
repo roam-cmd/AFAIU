@@ -603,3 +603,14 @@
   - Updated `apps/mobile/src/screens/LessonDetailScreen.tsx` to replace the old pill chips inside **Redo explanation with AI** with the horizontal **Lesson Style Blueprints** carousel (`LESSON_STYLE_PRESETS` + `StyleWireframePreview` + 1-tap `Copy Prompt` per card), while keeping the optional note box, `Redo with AI`, `Copy Redo Prompt`, `Paste Updated JSON`, raw JSON box, `Preview & Replace from Box`, and `InlineConfirmCard` confirmation guard.
 - **Verification:** `npm test` (`24/24` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3750` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-22 — Added Dedicated Smart Folder Multiple-Choice Quiz & Saved Quiz Sessions
+- **What changed:**
+  - Created `apps/mobile/src/services/folderQuizService.ts` with strict Zod schemas (`QuizDifficultySchema`, `FolderQuizModeSchema`, `FolderQuizQuestionSchema`), `clampQuizCount` (`1–50`), `buildFolderQuizDigest()`, `buildFolderQuizPrompt()` (embedding actual folder lesson digests with tailored **Easy / Medium / Difficult / Mixed** criteria), `parseFolderQuizJson()`, and `buildOfflineFolderQuiz()`.
+  - Added `saved_quizzes` SQLite table (sync-ready with `id`, `updated_at`, `deleted_at`, `is_custom_override`) and CRUD helpers (`listSavedQuizzes`, `saveFolderQuiz`, `updateSavedQuizScore`, `deleteSavedQuiz`) in `apps/mobile/src/db/conceptRepository.ts`.
+  - Added `generateFolderQuizWithAi()` in `apps/mobile/src/services/aiLessonService.ts`.
+  - Created `apps/mobile/src/components/lessons/FolderQuizCard.tsx` (`FolderQuizSetupCard` + `FolderQuizRunner`) with folder picker, `Easy / Medium / Difficult / Mixed` selector, `10 / 15 / 20 / Custom (1–50)` count, in-app AI generation, **Copy Quiz Prompt** + **Paste Quiz JSON**, instant offline quiz, instant per-question feedback with explanation & source lesson tag, summary with difficulty breakdown + **Lessons to Review** + **Retry Missed**, **Save Quiz Session**, and **Saved Quiz Sessions** list with **Retake** & inline-confirmed **Delete**.
+  - Wired into `apps/mobile/src/screens/PracticeScreen.tsx` and `apps/mobile/App.tsx`.
+  - Enabled `"allowImportingTsExtensions": true` in `apps/mobile/tsconfig.json` and added unit tests in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm test` (`25/25` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3752` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

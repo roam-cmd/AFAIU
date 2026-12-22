@@ -6,8 +6,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
-import type { ConceptWithProgress } from "@/db/conceptRepository";
+import {
+  FolderQuizRunner,
+  FolderQuizSetupCard,
+  type ActiveFolderQuizSession,
+} from "@/components/lessons/FolderQuizCard";
+import {
+  deleteSavedQuiz,
+  listSavedQuizzes,
+  saveFolderQuiz,
+  updateSavedQuizScore,
+  type ConceptWithProgress,
+} from "@/db/conceptRepository";
 import { isReviewDue } from "@/services/feynmanEngine";
+import type { SavedFolderQuiz } from "@/services/folderQuizService";
 import {
   buildClozeCards,
   buildInterleavedDrill,
@@ -18,6 +30,7 @@ import {
 interface PracticeScreenProps {
   concepts: ConceptWithProgress[];
   folderNames: string[];
+  hasAiKey: boolean;
   onStartFeynmanConcept: (slug: string) => void;
   onStartDueReviewQueue: () => void;
   onClozeRated: (conceptId: string, gotIt: boolean) => Promise<void>;
@@ -35,6 +48,7 @@ const COUNT_OPTIONS: Array<{ value: CountChoice; label: string }> = [
 export function PracticeScreen({
   concepts,
   folderNames,
+  hasAiKey,
   onStartFeynmanConcept,
   onStartDueReviewQueue,
   onClozeRated,
@@ -46,7 +60,27 @@ export function PracticeScreen({
   const [clozeCount, setClozeCount] = useState<CountChoice>(5);
 
   // Active session state
-  const [activeMode, setActiveMode] = useState<"hub" | "drill" | "cloze">("hub");
+  const [activeMode, setActiveMode] = useState<
+    "hub" | "drill" | "cloze" | "folder_quiz"
+  >("hub");
+  const [activeFolderQuiz, setActiveFolderQuiz] =
+    useState<ActiveFolderQuizSession | null>(null);
+  const [savedQuizzes, setSavedQuizzes] = useState<SavedFolderQuiz[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listSavedQuizzes().then((rows) => {
+      if (!cancelled) setSavedQuizzes(rows);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refreshSavedQuizzes = async () => {
+    const rows = await listSavedQuizzes();
+    setSavedQuizzes(rows);
+  };
 
   // Drill runner state
   const [drillItems, setDrillItems] = useState<DrillItem[]>([]);
@@ -579,6 +613,42 @@ export function PracticeScreen({
     );
   }
 
+  // --- DEDICATED FOLDER MULTIPLE-CHOICE QUIZ RUNNER ---
+  if (activeMode === "folder_quiz" && activeFolderQuiz) {
+    return (
+      <FolderQuizRunner
+        session={activeFolderQuiz}
+        onExit={() => {
+          setActiveFolderQuiz(null);
+          setActiveMode("hub");
+          void refreshSavedQuizzes();
+        }}
+        onSaveSession={async (input) => {
+          const saved = await saveFolderQuiz({
+            id: input.id,
+            folderName: input.folderName,
+            title: input.title,
+            difficultyMode: input.difficultyMode,
+            questions: input.questions,
+            lastScore: input.score,
+            lastTotal: input.questions.length,
+          });
+          await refreshSavedQuizzes();
+          return saved.id;
+        }}
+        onUpdateSavedScore={async (quizId, score, total) => {
+          await updateSavedQuizScore(quizId, score, total);
+          await refreshSavedQuizzes();
+        }}
+        onReviewLesson={(slug) => {
+          setActiveFolderQuiz(null);
+          setActiveMode("hub");
+          onStartFeynmanConcept(slug);
+        }}
+      />
+    );
+  }
+
   // --- PRACTICE HUB ---
   return (
     <View className="flex-1 bg-transparent">
@@ -596,6 +666,22 @@ export function PracticeScreen({
         </View>
 
         <View className="gap-4">
+          {/* 0. Dedicated Smart Folder Multiple-Choice Quiz */}
+          <FolderQuizSetupCard
+            concepts={concepts}
+            folderNames={folderNames}
+            hasAiKey={hasAiKey}
+            savedQuizzes={savedQuizzes}
+            onStartQuiz={(session) => {
+              setActiveFolderQuiz(session);
+              setActiveMode("folder_quiz");
+            }}
+            onDeleteSavedQuiz={async (quizId) => {
+              await deleteSavedQuiz(quizId);
+              await refreshSavedQuizzes();
+            }}
+          />
+
           {/* 1. Interleaved Quick Drill */}
           <Card className="p-4 border-border bg-card gap-3.5">
             <View className="flex-row items-center justify-between gap-2">
