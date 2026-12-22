@@ -666,38 +666,15 @@ export function FeynmanScreen({
                     className="min-h-36 py-3"
                   />
 
-                  <View className="gap-2 pt-2 border-t border-border">
-                    <View className="flex-row items-center justify-between gap-2">
-                      <Text className="text-xs uppercase tracking-widest text-muted-foreground flex-1">
-                        How do you implement this?
-                      </Text>
-                      <Pressable
-                        onPress={handleToggleImplNotApplicable}
-                        className={`flex-row items-center gap-1 rounded-full border px-2.5 py-1 active:opacity-80 ${
-                          implNotApplicable
-                            ? "border-foreground bg-foreground"
-                            : "border-border bg-background"
-                        }`}
-                      >
-                        {implNotApplicable ? (
-                          <Check size={11} color="#000000" strokeWidth={2.6} />
-                        ) : null}
-                        <Text
-                          className={`text-[11px] font-semibold ${
-                            implNotApplicable
-                              ? "text-background"
-                              : "text-muted-foreground"
-                          }`}
-                        >
-                          Not applicable
-                        </Text>
-                      </Pressable>
-                    </View>
+                  <View className="gap-2.5 pt-2 border-t border-border">
+                    <Text className="text-xs uppercase tracking-widest text-muted-foreground">
+                      How do you implement this?
+                    </Text>
 
                     {implNotApplicable ? (
-                      <View className="rounded-md border border-border bg-background px-3 py-2.5 opacity-70">
-                        <Text className="text-xs text-muted-foreground">
-                          Marked as Not applicable for this lesson (saved for future reviews). Tap above to re-enable.
+                      <View className="rounded-md border border-border bg-background px-3 py-2.5">
+                        <Text className="text-xs text-muted-foreground leading-5">
+                          Marked as Not applicable for this lesson (saved for future reviews).
                         </Text>
                       </View>
                     ) : (
@@ -716,7 +693,30 @@ export function FeynmanScreen({
                         className="min-h-24 py-3"
                       />
                     )}
+
+                    <Button
+                      variant={implNotApplicable ? "default" : "outline"}
+                      size="sm"
+                      icon={
+                        implNotApplicable ? (
+                          <Check size={14} color="#000000" strokeWidth={2.5} />
+                        ) : undefined
+                      }
+                      onPress={handleToggleImplNotApplicable}
+                    >
+                      {implNotApplicable
+                        ? "Not applicable (Tap to add implementation)"
+                        : "Not applicable to this concept"}
+                    </Button>
                   </View>
+
+                  {explanation.trim().length >= 6 &&
+                  !implNotApplicable &&
+                  implementation.trim().length < 4 ? (
+                    <Text className="text-[11px] text-muted-foreground leading-4">
+                      Add an implementation note above, or tap &quot;Not applicable to this concept&quot; to continue.
+                    </Text>
+                  ) : null}
 
                   <Button
                     variant="default"

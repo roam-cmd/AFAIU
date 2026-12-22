@@ -691,6 +691,50 @@ export async function testProviderConnection(
   return PREFERRED_CLAUDE_MODELS[0];
 }
 
+export function formatFriendlyAiError(
+  providerLabel: string,
+  rawMessage: string
+): string {
+  const lower = rawMessage.toLowerCase();
+  if (
+    lower.includes("429") ||
+    lower.includes("quota") ||
+    lower.includes("rate limit") ||
+    lower.includes("rate-limit") ||
+    lower.includes("resource_exhausted")
+  ) {
+    return `${providerLabel}: Free quota limit reached for now. Try again later, switch primary AI in Settings, or use Copy Prompt.`;
+  }
+  if (
+    lower.includes("401") ||
+    lower.includes("403") ||
+    lower.includes("api key") ||
+    lower.includes("unauthorized") ||
+    lower.includes("invalid_api_key")
+  ) {
+    return `${providerLabel}: API key looks invalid or expired. Check your key in Settings.`;
+  }
+  if (lower.includes("404") || lower.includes("no longer available")) {
+    return `${providerLabel}: Model is currently unavailable. Try another AI provider in Settings or use Copy Prompt.`;
+  }
+  if (
+    lower.includes("timed out") ||
+    lower.includes("timeout") ||
+    lower.includes("abort") ||
+    lower.includes("network") ||
+    lower.includes("failed to fetch")
+  ) {
+    return `${providerLabel}: Request timed out or you're offline. Check your connection and try again.`;
+  }
+  const cleaned = rawMessage
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/\*[\s\S]*$/m, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const short = cleaned.length > 140 ? `${cleaned.slice(0, 137)}...` : cleaned;
+  return `${providerLabel}: ${short || "Request failed. Please try again."}`;
+}
+
 async function runJsonPromptWithFallback(
   prompt: string,
   temperature: number,
@@ -738,7 +782,7 @@ async function runJsonPromptWithFallback(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Request failed";
-      errors.push(`${getProviderLabel(provider)}: ${msg}`);
+      errors.push(formatFriendlyAiError(getProviderLabel(provider), msg));
     }
   }
 

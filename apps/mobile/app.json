@@ -45,10 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.25",
+      "releaseLabel": "v1.1.26",
       "releaseNotes": [
-        "Newly added and unread lessons no longer show DUE badges or trigger reminder notifications.",
-        "Only lessons you have started reviewing (via Feynman or Cloze recall) will appear as DUE and fire morning review alerts."
+        "Made the 'Not applicable' option in Feynman Mode a clearer button and added a helper hint when Check My Explanation is waiting on implementation.",
+        "Replaced long technical AI API error dumps with short, user-friendly messages."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

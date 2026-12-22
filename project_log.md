@@ -622,3 +622,10 @@
   - Added assertion `assert.equal(isReviewDue(null, baseDate), false)` in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `npm test` (`25/25` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3752` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-22 — Improved "Not Applicable" Button UX & Friendly AI Error Messages
+- **What changed:**
+  - Updated `apps/mobile/src/screens/FeynmanScreen.tsx` to replace the tiny `Not applicable` pill with a clear full-width `Button` (`"Not applicable to this concept"` / `"Not applicable (Tap to add implementation)"`) and added a 1-line helper hint when `Check My Explanation` is disabled until implementation is filled or marked N/A.
+  - Added `formatFriendlyAiError()` in `apps/mobile/src/services/aiLessonService.ts` and wired it into `runJsonPromptWithFallback()` so raw API quota/rate-limit/key/timeout dumps are converted into short, actionable user-friendly messages.
+- **Verification:** `npm test` (`25/25` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3752` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.
