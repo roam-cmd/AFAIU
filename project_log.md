@@ -629,3 +629,8 @@
   - Added `formatFriendlyAiError()` in `apps/mobile/src/services/aiLessonService.ts` and wired it into `runJsonPromptWithFallback()` so raw API quota/rate-limit/key/timeout dumps are converted into short, actionable user-friendly messages.
 - **Verification:** `npm test` (`25/25` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3752` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-22 — Locked Follow-Up Input During AI Check
+- **What changed:** Set `editable={!loadingAi}` and dimmed opacity when loading on the beginner follow-up `Input` in `apps/mobile/src/screens/FeynmanScreen.tsx` so users cannot edit their answer while the AI check is running.
+- **Verification:** `npm test` (`25/25` passed), `npm run typecheck` (`0` errors).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

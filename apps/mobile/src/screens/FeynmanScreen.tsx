@@ -923,6 +923,7 @@ export function FeynmanScreen({
                                 multiline
                                 numberOfLines={3}
                                 value={followUpReply}
+                                editable={!loadingAi}
                                 onChangeText={setFollowUpReply}
                                 onFocus={() => {
                                   setTimeout(() => {
@@ -931,7 +932,7 @@ export function FeynmanScreen({
                                 }}
                                 placeholder="Type your quick 1–2 sentence answer..."
                                 textAlignVertical="top"
-                                className="min-h-20 py-2.5"
+                                className={`min-h-20 py-2.5 ${loadingAi ? "opacity-60" : ""}`}
                               />
 
                               <Button

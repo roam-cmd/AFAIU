@@ -45,10 +45,9 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.26",
+      "releaseLabel": "v1.1.27",
       "releaseNotes": [
-        "Made the 'Not applicable' option in Feynman Mode a clearer button and added a helper hint when Check My Explanation is waiting on implementation.",
-        "Replaced long technical AI API error dumps with short, user-friendly messages."
+        "Locked the Feynman follow-up answer box while the AI is checking your response so you can't accidentally edit mid-request."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"
