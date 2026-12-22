@@ -353,6 +353,7 @@ test("feynmanEngine schedules SM-2 intervals, extracts building blocks, and chec
   const nailed1 = calculateNextReview({ intervalDays: 0, easeFactor: 2.5, repetitions: 0 }, "nailed", baseDate);
   assert.equal(nailed1.intervalDays, 4);
   // Early re-practice on the same day must NOT inflate the interval
+  assert.equal(isReviewDue(null, baseDate), false);
   assert.equal(isReviewDue(nailed1.nextReviewAt, baseDate), false);
   const earlyRepeat = calculateNextReview(nailed1, "nailed", baseDate);
   assert.equal(earlyRepeat.intervalDays, 4);

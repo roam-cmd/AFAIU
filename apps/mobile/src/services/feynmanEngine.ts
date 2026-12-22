@@ -58,9 +58,9 @@ export function isReviewDue(
   nextReviewAt: string | null | undefined,
   now: Date = new Date()
 ): boolean {
-  if (!nextReviewAt) return true;
+  if (!nextReviewAt) return false;
   const dueDate = new Date(nextReviewAt);
-  if (Number.isNaN(dueDate.getTime())) return true;
+  if (Number.isNaN(dueDate.getTime())) return false;
   return toLocalDayKey(dueDate) <= toLocalDayKey(now);
 }
 

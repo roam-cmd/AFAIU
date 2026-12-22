@@ -152,20 +152,13 @@ export async function syncSpacedReviewNotifications(
     const byDate = new Map<string, string[]>();
 
     for (const c of concepts) {
-      let key: string;
-      if (!c.nextReviewAt) {
-        // Match isReviewDue(null) === true so unreviewed/due lessons trigger alerts too
+      // Only lessons that have entered spaced repetition (via a Feynman/Cloze review) are scheduled
+      if (!c.nextReviewAt) continue;
+      const dueDate = new Date(c.nextReviewAt);
+      if (Number.isNaN(dueDate.getTime())) continue;
+      let key = toLocalDateKey(dueDate);
+      if (key <= todayKey) {
         key = todaySlotStillAhead ? todayKey : tomorrowKey;
-      } else {
-        const dueDate = new Date(c.nextReviewAt);
-        if (Number.isNaN(dueDate.getTime())) {
-          key = todaySlotStillAhead ? todayKey : tomorrowKey;
-        } else {
-          key = toLocalDateKey(dueDate);
-          if (key <= todayKey) {
-            key = todaySlotStillAhead ? todayKey : tomorrowKey;
-          }
-        }
       }
       const titles = byDate.get(key) ?? [];
       titles.push(c.title);

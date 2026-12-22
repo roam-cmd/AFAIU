@@ -614,3 +614,11 @@
   - Enabled `"allowImportingTsExtensions": true` in `apps/mobile/tsconfig.json` and added unit tests in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `npm test` (`25/25` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3752` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-22 — Switched Due Badges & Notifications to Option A (Opt-In via First Review)
+- **What changed:**
+  - Updated `isReviewDue()` in `apps/mobile/src/services/feynmanEngine.ts` to return `false` when `nextReviewAt` is `null` or invalid, so newly added / unread lessons never show `DUE` badges until the user completes their first Feynman/Cloze review.
+  - Updated `syncSpacedReviewNotifications()` in `apps/mobile/src/services/reviewNotificationService.ts` to skip lessons with `nextReviewAt === null` so notifications only fire for lessons actively in spaced repetition.
+  - Added assertion `assert.equal(isReviewDue(null, baseDate), false)` in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm test` (`25/25` passed), `npm run typecheck` (`0` errors), `npx expo export --platform android` (`3752` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

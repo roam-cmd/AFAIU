@@ -45,11 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.24",
+      "releaseLabel": "v1.1.25",
       "releaseNotes": [
-        "Added a dedicated Folder Multiple-Choice Quiz on Practice with Easy, Medium, Difficult, and Mixed modes (10, 15, 20, or custom up to 50 questions).",
-        "Supports in-app AI generation, Copy Quiz Prompt (with your folder's lessons embedded) + Paste Quiz JSON, and an instant offline quiz mode.",
-        "Added instant per-question explanations, difficulty breakdown, Lessons to Review, Retry Missed, and Saved Quiz Sessions you can retake or delete anytime."
+        "Newly added and unread lessons no longer show DUE badges or trigger reminder notifications.",
+        "Only lessons you have started reviewing (via Feynman or Cloze recall) will appear as DUE and fire morning review alerts."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"
