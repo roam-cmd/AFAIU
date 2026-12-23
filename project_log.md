@@ -696,3 +696,8 @@
   - Added `forceJsonMode` + visible **`Use as JSON`** button in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` whenever pasted text contains `{` and `}`, so users can always switch to JSON import mode manually.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Fixed Android Keyboard Clipboard Paste Composing-Span Stall
+- **What changed:** Disabled `autoCorrect`, `spellCheck`, and `autoCapitalize` on the multiline import `<Input>` in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` and added an `onEndEditing` fallback sync so Android keyboard clipboard pastes commit immediately instead of waiting for a long-press/selection event.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
+- **Next steps:** Run `--update` to publish via OTA.

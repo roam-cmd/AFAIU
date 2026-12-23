@@ -45,10 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.32",
+      "releaseLabel": "v1.1.33",
       "releaseNotes": [
-        "Improved automatic lesson JSON detection (handles invisible copy characters, escaped quotes, and longer intro/outro text).",
-        "Added a manual \"Use as JSON\" toggle button whenever pasted text contains curly braces so you're never stuck in Notes mode."
+        "Fixed Android keyboard clipboard pastes delaying JSON detection until you long-pressed a word.",
+        "Disabled autocorrect/spellcheck/auto-capitalize on the Add Lesson paste box so large pastes commit immediately."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

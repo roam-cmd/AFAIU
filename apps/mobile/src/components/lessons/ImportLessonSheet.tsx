@@ -444,9 +444,20 @@ export function ImportLessonSheet({
             multiline
             numberOfLines={7}
             value={draft.content}
-            onChangeText={(text) =>
-              onChangeDraft((prev) => ({ ...prev, content: text, aiDraft: null }))
-            }
+            autoCorrect={false}
+            spellCheck={false}
+            autoCapitalize="none"
+            onChangeText={(text) => {
+              if (text !== draft.content) {
+                onChangeDraft((prev) => ({ ...prev, content: text, aiDraft: null }));
+              }
+            }}
+            onEndEditing={(e) => {
+              const latest = e.nativeEvent.text;
+              if (typeof latest === "string" && latest !== draft.content) {
+                onChangeDraft((prev) => ({ ...prev, content: latest, aiDraft: null }));
+              }
+            }}
             placeholder="Paste anything here — study notes, ChatGPT replies, or JSON..."
             textAlignVertical="top"
             className="min-h-40 py-3"
