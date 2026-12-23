@@ -45,9 +45,9 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.38",
+      "releaseLabel": "v1.1.39",
       "releaseNotes": [
-        "Finishing or exiting a Feynman review launched from Date Dial or All Schedules now returns you to that exact view instead of the lesson's folder."
+        "Added a 1-tap \"Lesson JSON found in clipboard · Paste JSON\" banner in Add Lesson that bypasses Samsung Keyboard's clipboard paste quirk completely."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

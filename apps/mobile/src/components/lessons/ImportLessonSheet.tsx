@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AppState, Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
 import * as Clipboard from "expo-clipboard";
 import { Check, Copy } from "lucide-react-native";
@@ -67,6 +67,34 @@ export function ImportLessonSheet({
   const [forceNotesMode, setForceNotesMode] = useState(false);
   const [forceJsonMode, setForceJsonMode] = useState(false);
   const [useAutoFolder, setUseAutoFolder] = useState(true);
+  const [clipboardJsonHint, setClipboardJsonHint] = useState<string | null>(null);
+
+  const checkClipboardForJson = useCallback(async () => {
+    try {
+      const clip = await Clipboard.getStringAsync();
+      if (clip && looksLikeLessonJsonPayload(clip)) {
+        setClipboardJsonHint(clip);
+      } else {
+        setClipboardJsonHint(null);
+      }
+    } catch {
+      setClipboardJsonHint(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (draft.content.trim().length > 0) {
+      setClipboardJsonHint(null);
+      return;
+    }
+    void checkClipboardForJson();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void checkClipboardForJson();
+      }
+    });
+    return () => sub.remove();
+  }, [draft.content, checkClipboardForJson]);
 
   const isBusy = activeAction !== null;
 
@@ -391,6 +419,39 @@ export function ImportLessonSheet({
         ) : null}
 
         <Card className="p-4 border-border bg-card gap-3.5">
+          {/* 1-tap Clipboard JSON Auto-Detect Banner (bypasses Samsung/Gboard TextInput paste quirk) */}
+          {clipboardJsonHint && draft.content.trim().length === 0 ? (
+            <Pressable
+              onPress={() => {
+                const payload = clipboardJsonHint;
+                setClipboardJsonHint(null);
+                setForceNotesMode(false);
+                setForceJsonMode(false);
+                setError(null);
+                onChangeDraft((prev) => ({
+                  ...prev,
+                  content: payload,
+                  aiDraft: null,
+                }));
+              }}
+              className="rounded-lg bg-foreground px-3.5 py-3 flex-row items-center justify-between gap-2 active:opacity-85"
+            >
+              <View className="flex-1">
+                <Text className="text-xs font-bold text-background">
+                  Lesson JSON found in clipboard
+                </Text>
+                <Text className="text-[11px] text-background/70">
+                  Tap here to paste &amp; detect instantly
+                </Text>
+              </View>
+              <View className="rounded-md bg-background px-2.5 py-1.5">
+                <Text className="text-[11px] font-bold text-foreground">
+                  Paste JSON
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
+
           {/* Paste / Clear Action Strip (wraps cleanly inside card) */}
           <View className="flex-row flex-wrap items-center justify-between gap-2">
             <View className="flex-row flex-wrap items-center gap-2">

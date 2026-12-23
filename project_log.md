@@ -741,3 +741,8 @@
   - Widened `feynmanReturnTo` to include `"dateDial"` and added `dateDialInitialView` state in `apps/mobile/App.tsx`, so completing or exiting a Feynman session launched from Date Dial or All Schedules returns directly to that exact view instead of the lesson's folder.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Added 1-Tap Clipboard JSON Auto-Detect Banner in Add Lesson
+- **What changed:** Added an automatic clipboard check on mount and `AppState` resume in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` that shows a prominent **"Lesson JSON found in clipboard · Paste JSON"** banner whenever the clipboard holds valid lesson JSON and the input box is empty, completely bypassing Samsung Keyboard's `TextInput` clipboard suggestion pill quirk.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
+- **Next steps:** Run `--update` to publish via OTA.
