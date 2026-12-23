@@ -45,11 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.31",
+      "releaseLabel": "v1.1.32",
       "releaseNotes": [
-        "Fixed UI freeze and stopped buttons/timer when pasting large lesson JSON while a study timer is running.",
-        "Improved lesson JSON detection when pasted replies include inner code blocks or short intro text.",
-        "Updated the active timer notification to display live elapsed or remaining time, refreshing every minute."
+        "Improved automatic lesson JSON detection (handles invisible copy characters, escaped quotes, and longer intro/outro text).",
+        "Added a manual \"Use as JSON\" toggle button whenever pasted text contains curly braces so you're never stuck in Notes mode."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

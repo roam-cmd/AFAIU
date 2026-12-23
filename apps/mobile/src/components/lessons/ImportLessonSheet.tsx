@@ -65,6 +65,7 @@ export function ImportLessonSheet({
   const [error, setError] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [forceNotesMode, setForceNotesMode] = useState(false);
+  const [forceJsonMode, setForceJsonMode] = useState(false);
   const [useAutoFolder, setUseAutoFolder] = useState(true);
 
   const isBusy = activeAction !== null;
@@ -73,7 +74,9 @@ export function ImportLessonSheet({
     () => looksLikeLessonJsonPayload(draft.content),
     [draft.content]
   );
-  const isJson = detectedJson && !forceNotesMode;
+  const hasBracePair =
+    draft.content.includes("{") && draft.content.includes("}");
+  const isJson = (detectedJson || forceJsonMode) && !forceNotesMode;
 
   const jsonSuggestedFolder = useMemo(() => {
     if (!isJson) return null;
@@ -114,6 +117,7 @@ export function ImportLessonSheet({
       return;
     }
     setForceNotesMode(false);
+    setForceJsonMode(false);
     setConfirmClear(false);
     onChangeDraft((prev) => ({ ...prev, content: text, aiDraft: null }));
   };
@@ -379,6 +383,7 @@ export function ImportLessonSheet({
                 setConfirmClear(false);
                 setError(null);
                 setForceNotesMode(false);
+                setForceJsonMode(false);
                 onChangeDraft((prev) => ({ ...prev, content: "", aiDraft: null }));
               }}
             />
@@ -392,9 +397,17 @@ export function ImportLessonSheet({
               <Badge variant={isJson ? "default" : "outline"}>
                 {isJson ? "JSON DETECTED" : "NOTES / TEXT"}
               </Badge>
-              {detectedJson ? (
+              {detectedJson || hasBracePair ? (
                 <Pressable
-                  onPress={() => setForceNotesMode((prev) => !prev)}
+                  onPress={() => {
+                    if (isJson) {
+                      setForceNotesMode(true);
+                      setForceJsonMode(false);
+                    } else {
+                      setForceNotesMode(false);
+                      setForceJsonMode(true);
+                    }
+                  }}
                   className="px-2.5 py-1.5 rounded border border-border active:opacity-75"
                 >
                   <Text className="text-[11px] font-semibold text-muted-foreground">

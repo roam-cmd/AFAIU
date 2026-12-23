@@ -1020,14 +1020,15 @@ ${sourceBlock}
  * switching into JSON Import Mode.
  */
 export function looksLikeLessonJsonPayload(text: string): boolean {
-  const trimmed = text.trim();
+  // Strip invisible BOM / zero-width chars often added by mobile Copy buttons
+  const trimmed = text.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
   if (!trimmed) return false;
 
   let candidate: string | null = null;
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     candidate = trimmed;
   } else {
-    // Handle fenced JSON even when inner code blocks contain ``` or a short intro precedes the fence
+    // Handle fenced JSON even when inner code blocks contain ``` or an intro precedes the fence
     const fenceJsonIdx = trimmed.search(/```json\b/i);
     const openIdx =
       fenceJsonIdx !== -1
@@ -1044,18 +1045,16 @@ export function looksLikeLessonJsonPayload(text: string): boolean {
         candidate = inner;
       }
     }
-    // Also detect raw lesson JSON pasted with a short intro line / trailing text
+    // Also detect raw lesson JSON pasted with "json\n", intro prose, or trailing text
     if (!candidate) {
       const firstBrace = trimmed.indexOf("{");
       const lastBrace = trimmed.lastIndexOf("}");
-      if (
-        firstBrace > 0 &&
-        firstBrace <= 220 &&
-        lastBrace > firstBrace &&
-        trimmed.length - lastBrace <= 160
-      ) {
+      if (firstBrace !== -1 && lastBrace > firstBrace) {
         const sliced = trimmed.slice(firstBrace, lastBrace + 1);
-        if (/"blocks"\s*:\s*\[/i.test(sliced)) {
+        const dominatesInput = sliced.length >= trimmed.length * 0.5;
+        const shortPrefix = firstBrace <= 320;
+        const hasBlocksKey = /\\?"blocks\\?"\s*:\s*\[/i.test(sliced);
+        if (hasBlocksKey && (dominatesInput || shortPrefix)) {
           candidate = sliced;
         }
       }
@@ -1064,10 +1063,10 @@ export function looksLikeLessonJsonPayload(text: string): boolean {
 
   if (!candidate) return false;
 
-  const hasBlocks = /"blocks"\s*:\s*\[/i.test(candidate);
+  const hasBlocks = /\\?"blocks\\?"\s*:\s*\[/i.test(candidate);
   const hasLessonShape =
-    /"(?:title|topic)"\s*:/i.test(candidate) &&
-    /"(?:tagline|summary|cards|flashcards|quiz|questions|diagram|flow|steps)"\s*:/i.test(
+    /\\?"(?:title|topic)\\?"\s*:/i.test(candidate) &&
+    /\\?"(?:tagline|summary|cards|flashcards|quiz|questions|diagram|flow|steps)\\?"\s*:/i.test(
       candidate
     );
 

@@ -689,3 +689,10 @@
   - **Live elapsed/remaining notification text (`clockNotificationService.ts`, `App.tsx`):** Updated the ongoing notification body to display live elapsed/remaining duration (e.g., `1h 04m elapsed · Started 4:42 PM`) and refreshed it every 60 seconds while the timer is running.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed), `npx expo export --platform android` (`3758` modules bundled cleanly).
 - **Next steps:** Run `--update` to publish via OTA. (True 1-second OS chronometer ticking inside the Android notification shade requires a native `setUsesChronometer(true)` rebuild.)
+
+## 2026-12-23 — Hardened JSON Detection & Added Manual "Use as JSON" Escape Hatch
+- **What changed:**
+  - Updated `looksLikeLessonJsonPayload()` in `apps/mobile/src/schemas/lesson.ts` to strip invisible BOM/zero-width characters, accept escaped quotes (`\"blocks\": [`), and detect lesson JSON even when surrounded by longer intro/outro text (when `{...}` accounts for >= 50% of the paste or starts within 320 chars).
+  - Added `forceJsonMode` + visible **`Use as JSON`** button in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` whenever pasted text contains `{` and `}`, so users can always switch to JSON import mode manually.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
+- **Next steps:** Run `--update` to publish via OTA.
