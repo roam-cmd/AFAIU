@@ -452,6 +452,26 @@ export function ImportLessonSheet({
                 onChangeDraft((prev) => ({ ...prev, content: text, aiDraft: null }));
               }
             }}
+            onContentSizeChange={(e) => {
+              // Android keyboard clipboard taps can expand the native EditText height
+              // without firing onChangeText or onSelectionChange.
+              if (
+                draft.content.trim().length === 0 &&
+                e.nativeEvent.contentSize.height > 120
+              ) {
+                void Clipboard.getStringAsync().then((clip) => {
+                  if (clip && clip.trim().length > 0) {
+                    setForceNotesMode(false);
+                    setForceJsonMode(false);
+                    onChangeDraft((prev) =>
+                      prev.content.trim().length === 0
+                        ? { ...prev, content: clip, aiDraft: null }
+                        : prev
+                    );
+                  }
+                });
+              }
+            }}
             onSelectionChange={(e) => {
               // Android keyboard clipboard pastes sometimes advance the cursor
               // before flushing onChangeText; if selection.end exceeds React state,

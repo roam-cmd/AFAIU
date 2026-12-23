@@ -38,17 +38,23 @@ import {
 } from "@/services/cloudSyncService";
 import { evaluatePasswordStrength } from "@/services/passwordPolicy";
 import {
+  checkForOtaUpdate,
+  type OtaUpdateStatus,
+} from "@/services/appUpdates";
+import {
   formatReminderTime12h,
   getReviewNotificationSettings,
   saveReviewNotificationSettings,
   sendTestReviewNotification,
   type ReviewNotificationSettings,
 } from "@/services/reviewNotificationService";
+import appConfig from "../../app.json";
 
 interface SettingsScreenProps {
   onAiKeyChanged: (hasKey: boolean) => void;
   onLibrarySynced: () => Promise<void>;
   onReminderSettingsChanged: () => Promise<number>;
+  onUpdateFound?: (status: OtaUpdateStatus) => void;
   onDirtyChange: (isDirty: boolean) => void;
   onRequestClose: () => void;
 }
@@ -65,9 +71,16 @@ export function SettingsScreen({
   onAiKeyChanged,
   onLibrarySynced,
   onReminderSettingsChanged,
+  onUpdateFound,
   onDirtyChange,
   onRequestClose,
 }: SettingsScreenProps) {
+  // App Updates state
+  const currentReleaseLabel = appConfig.expo.extra.releaseLabel;
+  const currentAppVersion = appConfig.expo.version;
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateNotice, setUpdateNotice] = useState<string | null>(null);
+  const [foundUpdate, setFoundUpdate] = useState<OtaUpdateStatus | null>(null);
   // Cloud Account & Multi-Device Sync state
   const [cloud, setCloud] = useState<CloudSessionState>({
     signedIn: false,
@@ -1293,6 +1306,78 @@ export function SettingsScreen({
               </Card>
             );
           })}
+
+          {/* App Updates Card */}
+          <Card className="p-4 border-border bg-card gap-3 mt-1">
+            <View className="flex-row items-center justify-between gap-2">
+              <View className="flex-1">
+                <Text variant="h4" className="text-foreground">
+                  App Updates
+                </Text>
+                <Text className="text-xs text-muted-foreground mt-0.5">
+                  {`Installed: ${currentReleaseLabel} (v${currentAppVersion})`}
+                </Text>
+              </View>
+              <Badge variant={foundUpdate?.available ? "default" : "outline"}>
+                {foundUpdate?.available ? "UPDATE READY" : "UP TO DATE"}
+              </Badge>
+            </View>
+
+            <Button
+              variant="outline"
+              loading={checkingUpdate}
+              onPress={async () => {
+                setCheckingUpdate(true);
+                setUpdateNotice(null);
+                try {
+                  const status = await checkForOtaUpdate();
+                  if (!status.supported) {
+                    setFoundUpdate(null);
+                    setUpdateNotice(
+                      "Update checks run inside the installed Android APK build."
+                    );
+                  } else if (status.available) {
+                    setFoundUpdate(status);
+                    setUpdateNotice(
+                      `Update available: ${status.releaseLabel ?? "New version"}.`
+                    );
+                  } else {
+                    setFoundUpdate(null);
+                    setUpdateNotice(
+                      `You're already on the latest version (${currentReleaseLabel}).`
+                    );
+                  }
+                } catch (err) {
+                  setUpdateNotice(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not check for updates right now."
+                  );
+                } finally {
+                  setCheckingUpdate(false);
+                }
+              }}
+            >
+              Check for App Updates
+            </Button>
+
+            {foundUpdate?.available && onUpdateFound ? (
+              <Button
+                variant="default"
+                onPress={() => onUpdateFound(foundUpdate)}
+              >
+                {`Install ${foundUpdate.releaseLabel ?? "Update"}`}
+              </Button>
+            ) : null}
+
+            {updateNotice ? (
+              <View className="rounded-lg bg-foreground px-3.5 py-2.5 border border-foreground">
+                <Text className="text-xs font-medium text-background leading-5">
+                  {updateNotice}
+                </Text>
+              </View>
+            ) : null}
+          </Card>
         </View>
       </KeyboardScrollView>
     </Animated.View>

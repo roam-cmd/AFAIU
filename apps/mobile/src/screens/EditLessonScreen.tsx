@@ -17,6 +17,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { Input } from "@/components/ui/input";
 import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
@@ -37,6 +38,7 @@ interface EditLessonScreenProps {
   sections: string[];
   hasAiKey: boolean;
   onDirtyChange: (dirty: boolean) => void;
+  onDelete?: (concept: ConceptWithProgress) => void;
   onOpenSettings: () => void;
   onSaved: (updated: ConceptWithProgress) => Promise<void>;
   onRequestClose: () => void;
@@ -137,6 +139,7 @@ export function EditLessonScreen({
   sections,
   hasAiKey,
   onDirtyChange,
+  onDelete,
   onOpenSettings,
   onSaved,
   onRequestClose,
@@ -160,6 +163,7 @@ export function EditLessonScreen({
   const [aiNotice, setAiNotice] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
 
@@ -362,24 +366,63 @@ export function EditLessonScreen({
 
   return (
     <Animated.View entering={FadeInRight.duration(200)} className="flex-1 bg-transparent">
+      {/* Pinned Sticky Top Bar — Save & Delete stay visible while scrolling */}
+      <View className="px-5 pt-3 pb-3 border-b border-border bg-background/95 gap-2.5 z-20">
+        <View className="flex-row items-center justify-between gap-2">
+          <Button variant="outline" size="sm" onPress={onRequestClose}>
+            Cancel
+          </Button>
+          <View className="flex-row items-center gap-2">
+            {onDelete ? (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={<Trash2 size={13} color="#FFFFFF" />}
+                disabled={saving || aiBusy}
+                onPress={() => setConfirmingDelete(true)}
+              >
+                Delete
+              </Button>
+            ) : null}
+            <Button
+              variant="default"
+              size="sm"
+              loading={saving}
+              disabled={aiBusy}
+              onPress={() => void handleSave()}
+            >
+              Save
+            </Button>
+          </View>
+        </View>
+        {confirmingDelete && onDelete ? (
+          <InlineConfirmCard
+            title="Delete this lesson?"
+            message={`"${concept.title}" will be removed from "${concept.category}".`}
+            confirmLabel="Delete"
+            cancelLabel="Keep"
+            onCancel={() => setConfirmingDelete(false)}
+            onConfirm={() => {
+              setConfirmingDelete(false);
+              onDelete(concept);
+            }}
+          />
+        ) : null}
+      </View>
+
       <KeyboardScrollView
         className="flex-1"
         basePaddingBottom={96}
         contentContainerStyle={{ padding: 20 }}
       >
-          {/* Header */}
-          <View className="flex-row items-center justify-between mb-4">
-            <View className="flex-1 pr-3">
-              <Text variant="h3" className="text-foreground">
-                Edit Lesson
-              </Text>
-              <Text variant="muted" className="mt-0.5">
-                Edit cards visually, refine with AI, or tweak JSON.
-              </Text>
-            </View>
-            <Button variant="outline" size="sm" onPress={onRequestClose}>
-              Cancel
-            </Button>
+          {/* Title Subtitle */}
+          <View className="mb-4">
+            <Text variant="h3" className="text-foreground">
+              Edit Lesson
+            </Text>
+            <Text variant="muted" className="mt-0.5">
+              Edit cards visually, refine with AI, or tweak JSON.
+            </Text>
           </View>
 
           {error ? (
