@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Brain,
   Check,
+  Clock,
   Copy,
   GitFork,
   Link2,
@@ -43,6 +44,7 @@ import {
   buildRedoLessonPrompt,
   refineLessonWithAi,
 } from "@/services/aiLessonService";
+import { formatStudyDuration } from "@/services/clockEngine";
 
 export type ConnectMode = "prereq" | "next" | "related";
 
@@ -52,8 +54,10 @@ interface LessonDetailScreenProps {
   conceptLinks: ConceptLink[];
   existingSections: string[];
   hasAiKey: boolean;
+  studiedSeconds?: number;
   onBack: () => void;
   onEdit: (concept: ConceptWithProgress) => void;
+  onStartFocusTimer?: () => void;
   onLessonUpdated: (updated: ConceptWithProgress) => Promise<void>;
   onOpenLesson: (slug: string) => void;
   onStartFeynman: (concept: ConceptWithProgress) => void;
@@ -69,8 +73,10 @@ export function LessonDetailScreen({
   conceptLinks,
   existingSections,
   hasAiKey,
+  studiedSeconds = 0,
   onBack,
   onEdit,
+  onStartFocusTimer,
   onLessonUpdated,
   onOpenLesson,
   onStartFeynman,
@@ -305,6 +311,21 @@ export function LessonDetailScreen({
             </Button>
             <View className="flex-row flex-wrap items-center justify-end gap-2">
               <Badge variant="outline">{concept.category}</Badge>
+              {studiedSeconds > 0 ? (
+                <Badge variant="outline">
+                  {`Studied ${formatStudyDuration(studiedSeconds)}`}
+                </Badge>
+              ) : null}
+              {onStartFocusTimer ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={<Clock size={13} color="#FFFFFF" />}
+                  onPress={onStartFocusTimer}
+                >
+                  Focus
+                </Button>
+              ) : null}
               <Button
                 variant="outline"
                 size="sm"

@@ -120,3 +120,20 @@ class SyncedConceptLink(SQLModel, table=True):
     is_custom_override: bool = Field(default=True)
     updated_at: str = Field(index=True)
     deleted_at: str | None = Field(default=None)
+
+
+class SyncedClockSession(SQLModel, table=True):
+    __tablename__ = "synced_clock_sessions"
+
+    user_id: str = Field(foreign_key="users.id", primary_key=True)
+    id: str = Field(primary_key=True, max_length=128)
+    title: str = Field(max_length=255)
+    mode: str = Field(default="stopwatch", max_length=32)
+    duration_seconds: int = Field(default=0)
+    started_at: str = Field(index=True)
+    ended_at: str
+    section_name: str | None = Field(default=None, max_length=255)
+    concept_id: str | None = Field(default=None, max_length=128)
+    is_custom_override: bool = Field(default=True)
+    updated_at: str = Field(index=True)
+    deleted_at: str | None = Field(default=None)

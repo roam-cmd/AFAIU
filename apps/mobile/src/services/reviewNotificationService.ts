@@ -10,6 +10,7 @@ const META_ENABLED = "spaced_notif_enabled";
 const META_HOUR = "spaced_notif_hour";
 const META_MINUTE = "spaced_notif_minute";
 const ANDROID_CHANNEL_ID = "spaced-reviews";
+const SPACED_NOTIF_PREFIX = "spaced_review_";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -122,7 +123,18 @@ export async function syncSpacedReviewNotifications(
 ): Promise<number> {
   try {
     const settings = await getReviewNotificationSettings();
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    // Cancel ONLY spaced-repetition notifications so active study clock alarms are never wiped out
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    for (const req of scheduled) {
+      if (
+        req.identifier.startsWith(SPACED_NOTIF_PREFIX) ||
+        req.content.data?.action === "start_due_review"
+      ) {
+        await Notifications.cancelScheduledNotificationAsync(req.identifier).catch(
+          () => {}
+        );
+      }
+    }
 
     if (!settings.enabled || !settings.permissionGranted) {
       return 0;
@@ -190,6 +202,7 @@ export async function syncSpacedReviewNotifications(
           : `${titles.slice(0, 2).join(", ")}${count > 2 ? ` +${count - 2} more` : ""} are ready for Feynman review.`;
 
       await Notifications.scheduleNotificationAsync({
+        identifier: `${SPACED_NOTIF_PREFIX}${dateKey}`,
         content: {
           title:
             count === 1

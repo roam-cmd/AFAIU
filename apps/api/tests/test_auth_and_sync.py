@@ -387,3 +387,68 @@ def test_forgot_and_reset_password_flow(
         json={"email": "resetme@example.com", "password": "NewPassword1!"},
     )
     assert new_login.status_code == 200
+
+
+def test_clock_sessions_delta_sync(client: TestClient, sent_codes: dict[str, str]):
+    reg = client.post(
+        "/auth/register",
+        json={"email": "clockuser@example.com", "password": "ClockUser1!"},
+    )
+    assert reg.status_code == 201
+    verified = client.post(
+        "/auth/verify-email",
+        json={"email": "clockuser@example.com", "code": sent_codes["clockuser@example.com"]},
+    )
+    assert verified.status_code == 200
+    headers = {"Authorization": f"Bearer {verified.json()['access_token']}"}
+
+    # Initial push
+    r1 = client.post(
+        "/sync",
+        headers=headers,
+        json={
+            "clock_sessions": [
+                {
+                    "id": "cs-1",
+                    "title": "Study SQL",
+                    "mode": "pomodoro",
+                    "duration_seconds": 1500,
+                    "started_at": "2026-12-23T08:00:00Z",
+                    "ended_at": "2026-12-23T08:25:00Z",
+                    "section_name": "Databases",
+                    "concept_id": "c-1",
+                    "is_custom_override": True,
+                    "updated_at": "2026-12-23T08:25:00Z",
+                    "deleted_at": None,
+                }
+            ]
+        },
+    )
+    assert r1.status_code == 200
+    assert r1.json()["stats"]["clock_sessions_merged"] == 1
+    assert r1.json()["clock_sessions"][0]["title"] == "Study SQL"
+
+    # Newer edit wins, stale payload ignored
+    r2 = client.post(
+        "/sync",
+        headers=headers,
+        json={
+            "clock_sessions": [
+                {
+                    "id": "cs-1",
+                    "title": "Study SQL Indexing",
+                    "mode": "pomodoro",
+                    "duration_seconds": 1500,
+                    "started_at": "2026-12-23T08:00:00Z",
+                    "ended_at": "2026-12-23T08:25:00Z",
+                    "section_name": "Databases",
+                    "concept_id": "c-1",
+                    "is_custom_override": True,
+                    "updated_at": "2026-12-23T09:00:00Z",
+                    "deleted_at": None,
+                }
+            ]
+        },
+    )
+    assert r2.status_code == 200
+    assert r2.json()["clock_sessions"][0]["title"] == "Study SQL Indexing"

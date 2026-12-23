@@ -26,12 +26,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
 import type { ConceptWithProgress } from "@/db/conceptRepository";
+import { formatStudyDuration } from "@/services/clockEngine";
 
 interface DateDialModalProps {
   concepts: ConceptWithProgress[];
   selectedDate: Date;
   completionsByDate: Map<string, number>;
   dueByDate: Map<string, number>;
+  studySecondsByDate?: Map<string, number>;
   onSelectDate: (date: Date) => void;
   onStartReviewForDate?: (dateKey: string) => void;
   onOpenConcept?: (slug: string) => void;
@@ -186,6 +188,7 @@ export function DateDialModal({
   selectedDate,
   completionsByDate,
   dueByDate,
+  studySecondsByDate,
   onSelectDate,
   onStartReviewForDate,
   onOpenConcept,
@@ -668,6 +671,19 @@ export function DateDialModal({
 
           {/* Selected Day Scheduled Lessons Below */}
           <View className="gap-2.5">
+            {(studySecondsByDate?.get(selectedDayGroup.dateKey) ?? 0) > 0 ? (
+              <Card className="p-3 border-border bg-card flex-row items-center justify-between">
+                <Text className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                  Recorded Study Time
+                </Text>
+                <Badge variant="default">
+                  {formatStudyDuration(
+                    studySecondsByDate?.get(selectedDayGroup.dateKey) ?? 0
+                  )}
+                </Badge>
+              </Card>
+            ) : null}
+
             <View className="flex-row items-center justify-between gap-2">
               <Text className="text-xs font-bold uppercase tracking-widest text-foreground flex-1">
                 {selectedDayGroup.heading}

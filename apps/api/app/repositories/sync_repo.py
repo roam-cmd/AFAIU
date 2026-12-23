@@ -20,6 +20,7 @@ def _dedupe_by_key(
             by_key[key] = item
     return list(by_key.values())
 from app.models.entities import (
+    SyncedClockSession,
     SyncedConcept,
     SyncedConceptLink,
     SyncedFeynmanAttempt,
@@ -28,6 +29,7 @@ from app.models.entities import (
     SyncedSection,
 )
 from app.schemas.sync import (
+    SyncClockSessionPayload,
     SyncConceptLinkPayload,
     SyncConceptPayload,
     SyncFeynmanAttemptPayload,
@@ -455,6 +457,83 @@ def list_user_concept_links(
             source_id=r.source_id,
             target_id=r.target_id,
             relation=r.relation,
+            is_custom_override=r.is_custom_override,
+            updated_at=r.updated_at,
+            deleted_at=r.deleted_at,
+        )
+        for r in rows
+    ]
+
+
+def merge_clock_sessions(
+    session: Session, user_id: str, incoming: list[SyncClockSessionPayload]
+) -> int:
+    deduped = _dedupe_by_key(incoming, lambda x: x.id, lambda x: x.updated_at)
+    if not deduped:
+        return 0
+    ids = [item.id for item in deduped]
+    existing_map = {
+        row.id: row
+        for row in session.exec(
+            select(SyncedClockSession).where(
+                SyncedClockSession.user_id == user_id,
+                SyncedClockSession.id.in_(ids),  # type: ignore[attr-defined]
+            )
+        ).all()
+    }
+    merged = 0
+    for item in deduped:
+        existing = existing_map.get(item.id)
+        if existing is None:
+            session.add(
+                SyncedClockSession(
+                    user_id=user_id,
+                    id=item.id,
+                    title=item.title,
+                    mode=item.mode,
+                    duration_seconds=item.duration_seconds,
+                    started_at=item.started_at,
+                    ended_at=item.ended_at,
+                    section_name=item.section_name,
+                    concept_id=item.concept_id,
+                    is_custom_override=item.is_custom_override,
+                    updated_at=item.updated_at,
+                    deleted_at=item.deleted_at,
+                )
+            )
+            merged += 1
+        elif _is_newer_or_equal(item.updated_at, existing.updated_at):
+            existing.title = item.title
+            existing.mode = item.mode
+            existing.duration_seconds = item.duration_seconds
+            existing.started_at = item.started_at
+            existing.ended_at = item.ended_at
+            existing.section_name = item.section_name
+            existing.concept_id = item.concept_id
+            existing.is_custom_override = item.is_custom_override
+            existing.updated_at = item.updated_at
+            existing.deleted_at = item.deleted_at
+            session.add(existing)
+            merged += 1
+    return merged
+
+
+def list_user_clock_sessions(
+    session: Session, user_id: str
+) -> list[SyncClockSessionPayload]:
+    rows = session.exec(
+        select(SyncedClockSession).where(SyncedClockSession.user_id == user_id)
+    ).all()
+    return [
+        SyncClockSessionPayload(
+            id=r.id,
+            title=r.title,
+            mode=r.mode,
+            duration_seconds=r.duration_seconds,
+            started_at=r.started_at,
+            ended_at=r.ended_at,
+            section_name=r.section_name,
+            concept_id=r.concept_id,
             is_custom_override=r.is_custom_override,
             updated_at=r.updated_at,
             deleted_at=r.deleted_at,
