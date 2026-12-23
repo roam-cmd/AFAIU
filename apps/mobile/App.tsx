@@ -49,6 +49,7 @@ import { calculateNextReview, isReviewDue } from "@/services/feynmanEngine";
 import {
   deleteSectionAndLessons,
   ensureSection,
+  extendClockSession,
   getActiveClockState,
   getAppMeta,
   getPomodoroConfig,
@@ -86,6 +87,7 @@ import {
   getNextPomodoroPhase,
   getPomodoroPhaseDurationMs,
   isCountdownComplete,
+  splitElapsedByLocalDay,
   toLocalDateKey,
 } from "@/services/clockEngine";
 import {
@@ -387,6 +389,36 @@ function AfaiuApp() {
     [pomodoroConfig, resolveLinkedNotifLabel]
   );
 
+  const handleContinueStopwatch = useCallback(
+    async (session: ClockSession) => {
+      const now = Date.now();
+      const sameDay = toLocalDateKey(session.startedAt) === toLocalDateKey(now);
+      const next: ActiveClockState = {
+        status: "running",
+        mode: "stopwatch",
+        phase: "focus",
+        title: session.title,
+        sectionName: session.sectionName,
+        conceptId: session.conceptId,
+        sessionStartedAtMs: now,
+        segmentStartedAtMs: now,
+        accumulatedMs: 0,
+        targetDurationMs: null,
+        pomodoroRound: 1,
+        pomodoroConfig,
+        continueSessionId: sameDay ? session.id : null,
+        continueBaseSeconds: sameDay ? session.durationSeconds : 0,
+      };
+      setClockNotice(null);
+      setClockNowMs(now);
+      setActiveClock(next);
+      await saveActiveClockState(next);
+      await showActiveClockNotification(next, resolveLinkedNotifLabel(next));
+      await cancelClockCompletionAlarm();
+    },
+    [pomodoroConfig, resolveLinkedNotifLabel]
+  );
+
   const handlePauseClock = useCallback(async () => {
     if (!activeClock || activeClock.status !== "running") return;
     const now = Date.now();
@@ -447,18 +479,57 @@ function AfaiuApp() {
                 Math.max(0, target.targetDurationMs - target.accumulatedMs)
               : now;
           const endMs = Math.min(now, exactCompletionMs);
-          await saveClockSession({
-            title: target.title,
-            mode: target.mode,
-            durationSeconds,
-            startedAt: new Date(target.sessionStartedAtMs).toISOString(),
-            endedAt: new Date(Math.max(target.sessionStartedAtMs, endMs)).toISOString(),
-            sectionName: target.sectionName,
-            conceptId: target.conceptId,
-          });
+          const segments = splitElapsedByLocalDay(
+            target.sessionStartedAtMs,
+            Math.max(target.sessionStartedAtMs, endMs),
+            durationSeconds
+          );
+
+          // Same-day continue merges into the existing session row; cross-day splits cleanly
+          const continueRow = target.continueSessionId
+            ? clockSessions.find(
+                (s) => s.id === target.continueSessionId && !s.deletedAt
+              ) ?? null
+            : null;
+          let mergedIntoExisting = false;
+
+          for (let i = 0; i < segments.length; i += 1) {
+            const seg = segments[i];
+            if (
+              i === 0 &&
+              continueRow &&
+              toLocalDateKey(continueRow.startedAt) === seg.dateKey
+            ) {
+              await extendClockSession({
+                id: continueRow.id,
+                addDurationSeconds: seg.durationSeconds,
+                endedAt: seg.endedAtIso,
+              });
+              mergedIntoExisting = true;
+            } else {
+              await saveClockSession({
+                title: target.title,
+                mode: target.mode,
+                durationSeconds: seg.durationSeconds,
+                startedAt: seg.startedAtIso,
+                endedAt: seg.endedAtIso,
+                sectionName: target.sectionName,
+                conceptId: target.conceptId,
+              });
+            }
+          }
+
           const refreshed = await listClockSessions();
           setClockSessions(refreshed);
-          savedNotice = `Saved ${formatStudyDuration(durationSeconds)} for "${target.title}".`;
+          const totalDisplay =
+            mergedIntoExisting && continueRow
+              ? formatStudyDuration(continueRow.durationSeconds + (segments[0]?.durationSeconds ?? 0))
+              : formatStudyDuration(durationSeconds);
+          savedNotice = mergedIntoExisting
+            ? `Added ${formatStudyDuration(durationSeconds)} to "${target.title}" (${totalDisplay} today).`
+            : segments.length > 1
+              ? `Saved ${formatStudyDuration(durationSeconds)} split across ${segments.length} days.`
+              : `Saved ${formatStudyDuration(durationSeconds)} for "${target.title}".`;
         } else if (isFocusPhase && durationSeconds > 0) {
           savedNotice = `Session under ${MIN_SAVE_DURATION_SECONDS}s was not saved.`;
         }
@@ -510,7 +581,7 @@ function AfaiuApp() {
         completingClockRef.current = false;
       }
     },
-    [activeClock, resolveLinkedNotifLabel]
+    [activeClock, clockSessions, resolveLinkedNotifLabel]
   );
 
   const handleDiscardClock = useCallback(async () => {
@@ -1157,6 +1228,7 @@ function AfaiuApp() {
           clockNotice={clockNotice}
           onDismissNotice={() => setClockNotice(null)}
           onStartTimer={handleStartClock}
+          onContinueStopwatch={handleContinueStopwatch}
           onPauseTimer={handlePauseClock}
           onResumeTimer={handleResumeClock}
           onFinishTimer={() => handleCompleteOrFinishClock()}

@@ -45,12 +45,12 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.28",
+      "releaseLabel": "v1.1.30",
       "releaseNotes": [
-        "Tapping a due review notification now opens your due Feynman review queue directly.",
-        "Tapping a DUE lesson inside a folder now goes straight into Feynman Mode for cold recall.",
-        "Due reviews now skip the warm-up step and start directly on the blank explanation screen.",
-        "Added a View Notes Anyway button if you still want to peek at the full lesson first."
+        "Added a Continue button on Stopwatch sessions (both on the Timer tab and inside every stopwatch card in Session History).",
+        "Continuing a stopwatch session on the same day now merges the added time into that single daily record.",
+        "Shows \"Continuing from MM:SS...\" above the fresh 00:00 timer when resuming a session from today.",
+        "Sessions that cross days or midnight are now split cleanly across each calendar day."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

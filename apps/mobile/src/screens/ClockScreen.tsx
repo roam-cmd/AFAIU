@@ -71,6 +71,7 @@ interface ClockScreenProps {
     targetDurationMs: number | null;
     pomodoroConfig?: PomodoroConfig;
   }) => Promise<void>;
+  onContinueStopwatch: (session: ClockSession) => Promise<void>;
   onPauseTimer: () => Promise<void>;
   onResumeTimer: () => Promise<void>;
   onFinishTimer: () => Promise<void>;
@@ -126,6 +127,7 @@ export function ClockScreen({
   clockNotice,
   onDismissNotice,
   onStartTimer,
+  onContinueStopwatch,
   onPauseTimer,
   onResumeTimer,
   onFinishTimer,
@@ -259,6 +261,12 @@ export function ClockScreen({
       )
       .slice(0, 14);
   }, [concepts, linkedSection, lessonSearch]);
+
+  const latestStopwatchSession = useMemo(
+    () =>
+      sessions.find((s) => !s.deletedAt && s.mode === "stopwatch") ?? null,
+    [sessions]
+  );
 
   const activeLinkedLesson = activeClock?.conceptId
     ? conceptMap.get(activeClock.conceptId) ?? null
@@ -541,6 +549,19 @@ export function ClockScreen({
                       : modeBadgeLabel(selectedMode)}
                 </Text>
 
+                {activeClock &&
+                activeClock.continueBaseSeconds &&
+                activeClock.continueBaseSeconds > 0 ? (
+                  <Text
+                    style={{ fontFamily: "monospace" }}
+                    className="text-xs font-semibold text-muted-foreground"
+                  >
+                    {`Continuing from ${formatClockMs(
+                      activeClock.continueBaseSeconds * 1000
+                    )}...`}
+                  </Text>
+                ) : null}
+
                 <Text
                   style={{
                     fontFamily: "monospace",
@@ -586,6 +607,40 @@ export function ClockScreen({
                   </View>
                 ) : null}
               </Card>
+
+              {/* Quick Continue Last Stopwatch (when idle on Stopwatch mode) */}
+              {!activeClock &&
+              selectedMode === "stopwatch" &&
+              latestStopwatchSession ? (
+                <Card className="p-3.5 border-border bg-card flex-row items-center justify-between gap-3">
+                  <View className="flex-1 gap-0.5">
+                    <Text className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                      {toLocalDateKey(latestStopwatchSession.startedAt) ===
+                      todayKey
+                        ? "Continue Today's Stopwatch"
+                        : "Last Stopwatch (New Day)"}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      className="text-xs font-semibold text-foreground"
+                    >
+                      {`${latestStopwatchSession.title} · ${formatStudyDuration(
+                        latestStopwatchSession.durationSeconds
+                      )}`}
+                    </Text>
+                  </View>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={<Play size={13} color="#FFFFFF" />}
+                    onPress={() =>
+                      void onContinueStopwatch(latestStopwatchSession)
+                    }
+                  >
+                    Continue
+                  </Button>
+                </Card>
+              ) : null}
 
               {/* Inline Discard Confirmation */}
               {confirmDiscard && activeClock ? (
@@ -1612,6 +1667,21 @@ export function ClockScreen({
                                 )}`}
                               </Text>
                               <View className="flex-row items-center gap-3">
+                                {session.mode === "stopwatch" && !activeClock ? (
+                                  <Pressable
+                                    hitSlop={8}
+                                    onPress={() => {
+                                      setTab("timer");
+                                      void onContinueStopwatch(session);
+                                    }}
+                                    className="flex-row items-center gap-1 rounded-md border border-border bg-background px-2 py-1 active:opacity-75"
+                                  >
+                                    <Play size={10} color="#FFFFFF" />
+                                    <Text className="text-[10px] font-semibold text-foreground">
+                                      Continue
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
                                 <Pressable
                                   hitSlop={8}
                                   onPress={() => {
