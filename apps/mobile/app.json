@@ -45,9 +45,12 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.27",
+      "releaseLabel": "v1.1.28",
       "releaseNotes": [
-        "Locked the Feynman follow-up answer box while the AI is checking your response so you can't accidentally edit mid-request."
+        "Tapping a due review notification now opens your due Feynman review queue directly.",
+        "Tapping a DUE lesson inside a folder now goes straight into Feynman Mode for cold recall.",
+        "Due reviews now skip the warm-up step and start directly on the blank explanation screen.",
+        "Added a View Notes Anyway button if you still want to peek at the full lesson first."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

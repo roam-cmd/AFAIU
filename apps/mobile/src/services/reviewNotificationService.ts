@@ -197,6 +197,7 @@ export async function syncSpacedReviewNotifications(
               : `${count} Lessons Due for Feynman Review`,
           body: preview,
           sound: true,
+          data: { action: "start_due_review" },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,

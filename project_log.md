@@ -634,3 +634,12 @@
 - **What changed:** Set `editable={!loadingAi}` and dimmed opacity when loading on the beginner follow-up `Input` in `apps/mobile/src/screens/FeynmanScreen.tsx` so users cannot edit their answer while the AI check is running.
 - **Verification:** `npm test` (`25/25` passed), `npm run typecheck` (`0` errors).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-23 — Cold-Recall Feynman Flow for Due Reviews & Notification Tap Routing
+- **What changed:**
+  - Tagged scheduled spaced-repetition notifications with `data: { action: "start_due_review" }` in `apps/mobile/src/services/reviewNotificationService.ts`.
+  - Wired `Notifications.getLastNotificationResponseAsync()` and `Notifications.addNotificationResponseReceivedListener()` in `apps/mobile/App.tsx` so tapping a due reminder notification jumps straight into the Due Feynman review queue once the library loads.
+  - Updated `SectionDetailScreen`'s `onOpenConcept` in `apps/mobile/App.tsx` so tapping a `DUE` lesson inside a folder launches Feynman Mode directly (widened `feynmanReturnTo` to `"home" | "section" | "detail"` so exiting returns to the folder).
+  - Updated `apps/mobile/src/screens/FeynmanScreen.tsx` to skip Step 1 Warm-Up on `DUE` reviews (`warmUp && !isDueReview`) so Day 3+ reviews open straight on the blank **Cold Recall** explanation screen, and added a subtle **"View Notes Anyway"** ghost button (`onViewNotes`) if the user wants to open the full lesson notes.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`25/25` passed), `npx expo export --platform android` (`3752` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

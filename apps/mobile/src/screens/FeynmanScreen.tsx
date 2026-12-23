@@ -55,6 +55,7 @@ interface FeynmanScreenProps {
     attempt?: FeynmanAttemptInput;
   }) => Promise<void>;
   onRequestClose: () => void;
+  onViewNotes?: () => void;
 }
 
 const MAX_FOLLOW_UP_ROUNDS = 2;
@@ -75,11 +76,17 @@ export function FeynmanScreen({
   onOpenSettings,
   onCompleteReview,
   onRequestClose,
+  onViewNotes,
 }: FeynmanScreenProps) {
   const warmUp = useMemo(() => buildAdaptiveWarmUp(concept), [concept]);
+  const isDueReview = useMemo(
+    () => isReviewDue(concept.nextReviewAt),
+    [concept.nextReviewAt]
+  );
 
+  // Skip Step 1 Warm-Up on DUE reviews so Day 3+ reviews start 100% cold
   const [step, setStep] = useState<"warmup" | "teach" | "check">(
-    warmUp ? "warmup" : "teach"
+    warmUp && !isDueReview ? "warmup" : "teach"
   );
 
   // Adaptive Warm-Up state
@@ -366,8 +373,12 @@ export function FeynmanScreen({
               {step === "warmup"
                 ? warmUpSubtitle
                 : step === "teach"
-                  ? "Step 2 · Explain this simply in 2–3 sentences."
-                  : "Step 3 · Spot any gaps & schedule your next review."}
+                  ? isDueReview || !warmUp
+                    ? "Cold Recall · Explain this simply in 2–3 sentences."
+                    : "Step 2 · Explain this simply in 2–3 sentences."
+                  : isDueReview || !warmUp
+                    ? "Gap Check · Spot any gaps & schedule your next review."
+                    : "Step 3 · Spot any gaps & schedule your next review."}
             </Text>
           </View>
 
@@ -728,6 +739,16 @@ export function FeynmanScreen({
                   >
                     Check My Explanation
                   </Button>
+
+                  {onViewNotes ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onPress={onViewNotes}
+                    >
+                      View Notes Anyway
+                    </Button>
+                  ) : null}
                 </Card>
               </Animated.View>
             ) : null}

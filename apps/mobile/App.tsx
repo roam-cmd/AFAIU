@@ -1,6 +1,7 @@
 import "./global.css";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { BackHandler, Keyboard, Platform, View } from "react-native";
+import * as Notifications from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -129,9 +130,12 @@ function AfaiuApp() {
     "home" | "import" | "feynman" | "edit"
   >("home");
   const [importReturnTo, setImportReturnTo] = useState<"home" | "section">("home");
-  const [feynmanReturnTo, setFeynmanReturnTo] = useState<"home" | "detail">("detail");
+  const [feynmanReturnTo, setFeynmanReturnTo] = useState<
+    "home" | "section" | "detail"
+  >("detail");
   const [reviewQueueSlugs, setReviewQueueSlugs] = useState<string[]>([]);
   const [reviewQueueIndex, setReviewQueueIndex] = useState(0);
+  const [pendingNotifReview, setPendingNotifReview] = useState(false);
   const [feynmanDirty, setFeynmanDirty] = useState(false);
   const [editDirty, setEditDirty] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -195,6 +199,22 @@ function AfaiuApp() {
       }
     });
   }, [loadLibrary]);
+
+  useEffect(() => {
+    const handleResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const action = response.notification.request.content.data?.action;
+      if (action === "start_due_review") {
+        setPendingNotifReview(true);
+      }
+    };
+
+    void Notifications.getLastNotificationResponseAsync().then(handleResponse);
+    const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
+    return () => {
+      sub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!loading) {
@@ -297,8 +317,15 @@ function AfaiuApp() {
     setFeynmanDirty(false);
     setReviewQueueSlugs([]);
     setReviewQueueIndex(0);
-    setMode(feynmanReturnTo === "detail" && selectedSlug ? "detail" : "home");
-  }, [feynmanReturnTo, selectedSlug]);
+    if (feynmanReturnTo === "detail" && selectedSlug) {
+      setMode("detail");
+    } else if (feynmanReturnTo === "section" && activeSectionName) {
+      setSelectedSlug(null);
+      setMode("section");
+    } else {
+      setMode("home");
+    }
+  }, [feynmanReturnTo, selectedSlug, activeSectionName]);
 
   const requestCloseFeynman = useCallback(() => {
     if (feynmanDirty) {
@@ -556,17 +583,26 @@ function AfaiuApp() {
     setConcepts(updated);
   };
 
-  const handleStartDueTodayQueue = () => {
+  const handleStartDueTodayQueue = useCallback(() => {
     const dueSlugs = concepts
       .filter((c) => isReviewDue(c.nextReviewAt))
       .map((c) => c.slug);
     if (dueSlugs.length === 0) return;
+    setPendingConfirm(null);
+    setFeynmanDirty(false);
     setReviewQueueSlugs(dueSlugs);
     setReviewQueueIndex(0);
     setSelectedSlug(dueSlugs[0]);
     setFeynmanReturnTo("home");
     setMode("feynman");
-  };
+  }, [concepts]);
+
+  useEffect(() => {
+    if (!pendingNotifReview || loading || mode === "tutorial") return;
+    setPendingNotifReview(false);
+    void Notifications.clearLastNotificationResponseAsync?.();
+    handleStartDueTodayQueue();
+  }, [pendingNotifReview, loading, mode, handleStartDueTodayQueue]);
 
   const handleGridTap = useCallback((x: number, y: number) => {
     setGridPulse({ x, y, key: Date.now() });
@@ -645,6 +681,13 @@ function AfaiuApp() {
               setMode("settings");
             }}
             onRequestClose={requestCloseFeynman}
+            onViewNotes={() => {
+              setPendingConfirm(null);
+              setFeynmanDirty(false);
+              setReviewQueueSlugs([]);
+              setReviewQueueIndex(0);
+              setMode("detail");
+            }}
             onCompleteReview={async (payload) => {
               const lessonFolder = activeConcept.category;
               await saveFeynmanReview(payload);
@@ -887,6 +930,17 @@ function AfaiuApp() {
             setMode("home");
           }}
           onOpenConcept={(slug) => {
+            const target = concepts.find((c) => c.slug === slug);
+            if (target && isReviewDue(target.nextReviewAt)) {
+              setPendingConfirm(null);
+              setFeynmanDirty(false);
+              setReviewQueueSlugs([]);
+              setReviewQueueIndex(0);
+              setSelectedSlug(slug);
+              setFeynmanReturnTo("section");
+              setMode("feynman");
+              return;
+            }
             setSelectedSlug(slug);
             setMode("detail");
           }}
