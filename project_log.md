@@ -708,3 +708,29 @@
   - **`onSelectionChange` clipboard sync (`apps/mobile/src/components/lessons/ImportLessonSheet.tsx`):** Detects when Android keyboard clipboard paste advances `selection.end` past `draft.content.length` without flushing `onChangeText`, and pulls the clipboard immediately via `Clipboard.getStringAsync()` so `JSON DETECTED`, `Clear`, and `Auto: <Folder>` appear immediately without long-pressing.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Added "Check for App Updates" in Settings
+- **What changed:**
+  - Added an **App Updates** card at the bottom of `apps/mobile/src/screens/SettingsScreen.tsx` showing the installed `releaseLabel` and `version`, a **`Check for App Updates`** button calling `checkForOtaUpdate()`, inline status feedback (`UP TO DATE` / `UPDATE READY`), and an **`Install <label>`** button wired to `onUpdateFound` in `apps/mobile/App.tsx`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
+- **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Added `onContentSizeChange` Fallback for Android Clipboard Bar Paste
+- **What changed:** Added an `onContentSizeChange` check to the multiline `<Input>` in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` so when tapping an item in the Android keyboard clipboard bar expands the box height past `120px` while `draft.content` is empty (skipping both `onChangeText` and `onSelectionChange`), it pulls the clipboard immediately via `Clipboard.getStringAsync()`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
+- **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Folder Delete Return, Sticky Edit Bar, Multi-Select, Sort Fix & Code Breakdown Prompt
+- **What changed:**
+  - **Delete returns to folder (`apps/mobile/App.tsx`):** Updated `handleDeleteConcept()` to return to the deleted lesson's folder (`mode = "section"`) instead of jumping back to root.
+  - **Sticky Save & Delete bar (`apps/mobile/src/screens/EditLessonScreen.tsx`):** Pinned `Cancel`, `Delete` (with inline confirmation card), and `Save` in a fixed top bar outside `KeyboardScrollView` so they stay visible while scrolling.
+  - **Long-press multi-select & bulk delete (`apps/mobile/src/screens/SectionDetailScreen.tsx`, `App.tsx`):** Added long-press multi-select with checkboxes, `Select All` / `Clear` / `Cancel`, and inline-confirmed bulk soft-delete (`handleBulkDeleteConcepts`).
+  - **Oldest/Newest sort fix (`apps/mobile/src/screens/SectionDetailScreen.tsx`):** Added in-memory `folderSortCache` to eliminate the 1-frame flash back to `Custom` when returning to a folder, and replaced the `sortOrder` tie-breaker in `oldest`/`newest` with `title` then `id` so `Oldest` never mirrors `Custom`.
+  - **Line-by-line Code Breakdown AI prompt (`apps/mobile/src/schemas/lesson.ts`, `apps/mobile/src/components/visuals/StyleWireframePreview.tsx`):** Added `"code"` (`Code Breakdown` / `LINE BY LINE`) blueprint for step-by-step code snippet/file walkthroughs using `step_timeline`, `micro_cards`, `callout_card`, and `predict_output`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed), `npx expo export --platform android` (`3759` modules bundled cleanly).
+- **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Fixed Stuck Gap / Unclickable Lesson Cards on Back Navigation
+- **What changed:** Removed nested per-card `entering={FadeInDown.delay(...)}` animations inside `apps/mobile/src/screens/SectionDetailScreen.tsx` (Reanimated 4 + Fabric race with parent `FadeInRight` could leave cards invisible/offset and unclickable after pressing Back).
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
+- **Next steps:** Run `--update` to publish via OTA.

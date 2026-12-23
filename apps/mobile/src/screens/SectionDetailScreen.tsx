@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
-import { ArrowDown, ArrowUp, Check, Clock, Plus, Search, X } from "lucide-react-native";
+import Animated, { FadeInRight } from "react-native-reanimated";
+import { ArrowDown, ArrowUp, Check, Clock, Plus, Search, Trash2, X } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
+import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { formatStudyDuration } from "@/services/clockEngine";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -32,9 +33,13 @@ interface SectionDetailScreenProps {
   onBack: () => void;
   onOpenConcept: (slug: string) => void;
   onReorderConcepts: (orderedIds: string[]) => Promise<void>;
+  onBulkDeleteConcepts?: (conceptIds: string[]) => Promise<void>;
   onAddLessonHere: () => void;
   onStartFocusTimer?: () => void;
 }
+
+// In-memory cache prevents a 1-frame flash back to "custom" when returning to a folder
+const folderSortCache = new Map<string, FolderSortMode>();
 
 const SORT_OPTIONS: Array<{ id: FolderSortMode; label: string }> = [
   { id: "custom", label: "Custom" },
@@ -61,33 +66,53 @@ export function SectionDetailScreen({
   onBack,
   onOpenConcept,
   onReorderConcepts,
+  onBulkDeleteConcepts,
   onAddLessonHere,
   onStartFocusTimer,
 }: SectionDetailScreenProps) {
-  const [sortMode, setSortMode] = useState<FolderSortMode>("custom");
+  const metaKey = `folder_sort:${sectionName}`;
+  const [sortMode, setSortMode] = useState<FolderSortMode>(
+    () => folderSortCache.get(sectionName) ?? "custom"
+  );
   const [statusFilter, setStatusFilter] = useState<FolderStatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [reordering, setReordering] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
-  const metaKey = `folder_sort:${sectionName}`;
+  const selectionMode = selectedIds.length > 0;
 
   useEffect(() => {
     let cancelled = false;
+    const cached = folderSortCache.get(sectionName);
+    if (cached) setSortMode(cached);
     setStatusFilter("all");
     setSearchQuery("");
+    setSelectedIds([]);
+    setConfirmingBulkDelete(false);
     void getAppMeta(metaKey).then((saved) => {
       if (!cancelled) {
-        setSortMode(isValidSortMode(saved) ? saved : "custom");
+        const next = isValidSortMode(saved) ? saved : "custom";
+        folderSortCache.set(sectionName, next);
+        setSortMode(next);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [metaKey]);
+  }, [metaKey, sectionName]);
 
   const handleSelectSort = (next: FolderSortMode) => {
+    folderSortCache.set(sectionName, next);
     setSortMode(next);
     void setAppMeta(metaKey, next);
+  };
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
   const counts = useMemo(() => {
@@ -120,15 +145,23 @@ export function SectionDetailScreen({
         return Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
       }
       if (sortMode === "newest") {
-        const diff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
-        if (diff !== 0 && !Number.isNaN(diff)) return diff;
-        if (b.sortOrder !== a.sortOrder) return b.sortOrder - a.sortOrder;
+        const aTime = Date.parse(a.updatedAt);
+        const bTime = Date.parse(b.updatedAt);
+        const diff =
+          (Number.isNaN(bTime) ? 0 : bTime) - (Number.isNaN(aTime) ? 0 : aTime);
+        if (diff !== 0) return diff;
+        const titleDiff = b.title.localeCompare(a.title);
+        if (titleDiff !== 0) return titleDiff;
         return b.id.localeCompare(a.id);
       }
       if (sortMode === "oldest") {
-        const diff = Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
-        if (diff !== 0 && !Number.isNaN(diff)) return diff;
-        if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+        const aTime = Date.parse(a.updatedAt);
+        const bTime = Date.parse(b.updatedAt);
+        const diff =
+          (Number.isNaN(aTime) ? 0 : aTime) - (Number.isNaN(bTime) ? 0 : bTime);
+        if (diff !== 0) return diff;
+        const titleDiff = a.title.localeCompare(b.title);
+        if (titleDiff !== 0) return titleDiff;
         return a.id.localeCompare(b.id);
       }
       if (sortMode === "az") {
@@ -163,6 +196,7 @@ export function SectionDetailScreen({
   }, [sortedAllConcepts, statusFilter, searchQuery]);
 
   const canManualMove =
+    !selectionMode &&
     sortMode === "custom" &&
     statusFilter === "all" &&
     !searchQuery.trim() &&
@@ -246,6 +280,80 @@ export function SectionDetailScreen({
         </View>
 
         <View className="px-5 pt-4 gap-3.5">
+          {/* Multi-Select Bulk Action Bar */}
+          {selectionMode ? (
+            <Card className="p-3.5 border-foreground bg-foreground gap-3">
+              <View className="flex-row items-center justify-between gap-2">
+                <Text className="text-xs font-bold uppercase tracking-wider text-background">
+                  {`${selectedIds.length} Selected`}
+                </Text>
+                <View className="flex-row items-center gap-2">
+                  <Pressable
+                    onPress={() => {
+                      const allVisibleIds = displayedConcepts.map((c) => c.id);
+                      const allSelected = allVisibleIds.every((id) =>
+                        selectedIds.includes(id)
+                      );
+                      setSelectedIds(allSelected ? [] : allVisibleIds);
+                    }}
+                    className="rounded-md border border-background/30 px-2.5 py-1.5"
+                  >
+                    <Text className="text-[11px] font-semibold text-background">
+                      {displayedConcepts.every((c) => selectedIds.includes(c.id))
+                        ? "Clear"
+                        : "Select All"}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setSelectedIds([]);
+                      setConfirmingBulkDelete(false);
+                    }}
+                    className="rounded-md border border-background/30 px-2.5 py-1.5"
+                  >
+                    <Text className="text-[11px] font-semibold text-background">
+                      Cancel
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+              {onBulkDeleteConcepts ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="bg-background border-background"
+                  textClassName="text-foreground"
+                  icon={<Trash2 size={14} color="#FFFFFF" />}
+                  disabled={bulkDeleting}
+                  onPress={() => setConfirmingBulkDelete(true)}
+                >
+                  {`Delete ${selectedIds.length} Lesson${selectedIds.length === 1 ? "" : "s"}`}
+                </Button>
+              ) : null}
+            </Card>
+          ) : null}
+
+          {confirmingBulkDelete && onBulkDeleteConcepts ? (
+            <InlineConfirmCard
+              title={`Delete ${selectedIds.length} lesson${selectedIds.length === 1 ? "" : "s"}?`}
+              message={`Remove the selected lesson${selectedIds.length === 1 ? "" : "s"} from "${sectionName}"?`}
+              confirmLabel="Delete"
+              cancelLabel="Cancel"
+              loading={bulkDeleting}
+              onCancel={() => setConfirmingBulkDelete(false)}
+              onConfirm={async () => {
+                setBulkDeleting(true);
+                try {
+                  await onBulkDeleteConcepts(selectedIds);
+                  setSelectedIds([]);
+                  setConfirmingBulkDelete(false);
+                } finally {
+                  setBulkDeleting(false);
+                }
+              }}
+            />
+          ) : null}
+
           {concepts.length > 0 ? (
             <View className="gap-2.5">
               {/* Folder Lesson Search Bar */}
@@ -373,6 +481,7 @@ export function SectionDetailScreen({
               {displayedConcepts.map((concept, idx) => {
                 const isDone = concept.completedAt !== null;
                 const dueNow = isReviewDue(concept.nextReviewAt);
+                const isSelected = selectedIds.includes(concept.id);
                 const nextDueLabel = concept.nextReviewAt
                   ? new Date(concept.nextReviewAt).toLocaleDateString("en-US", {
                       month: "short",
@@ -381,14 +490,43 @@ export function SectionDetailScreen({
                   : null;
 
                 return (
-                  <Animated.View
-                    key={concept.id}
-                    entering={FadeInDown.delay(Math.min(idx, 8) * 30).duration(200)}
-                  >
-                    <Pressable onPress={() => onOpenConcept(concept.slug)}>
-                      <Card className="p-4 border-border bg-card active:opacity-80">
+                  <View key={concept.id}>
+                    <Pressable
+                      onPress={() => {
+                        if (selectionMode) {
+                          toggleSelectId(concept.id);
+                        } else {
+                          onOpenConcept(concept.slug);
+                        }
+                      }}
+                      onLongPress={() => {
+                        setConfirmingBulkDelete(false);
+                        toggleSelectId(concept.id);
+                      }}
+                      delayLongPress={280}
+                    >
+                      <Card
+                        className={`p-4 active:opacity-80 ${
+                          isSelected
+                            ? "border-foreground bg-foreground/10"
+                            : "border-border bg-card"
+                        }`}
+                      >
                         <View className="flex-row items-center justify-between mb-1.5 gap-2">
                           <View className="flex-row flex-wrap items-center gap-1.5 flex-1">
+                            {selectionMode ? (
+                              <View
+                                className={`w-5 h-5 rounded-md border items-center justify-center mr-1 ${
+                                  isSelected
+                                    ? "border-foreground bg-foreground"
+                                    : "border-muted-foreground bg-background"
+                                }`}
+                              >
+                                {isSelected ? (
+                                  <Check size={12} color="#000000" strokeWidth={2.5} />
+                                ) : null}
+                              </View>
+                            ) : null}
                             {sortMode === "custom" && statusFilter === "all" ? (
                               <Text
                                 style={{ fontFamily: "monospace" }}
@@ -456,7 +594,7 @@ export function SectionDetailScreen({
                         </Text>
                       </Card>
                     </Pressable>
-                  </Animated.View>
+                  </View>
                 );
               })}
             </View>

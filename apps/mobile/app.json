@@ -45,10 +45,13 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.34",
+      "releaseLabel": "v1.1.37",
       "releaseNotes": [
-        "Fixed the Edit button getting cut off on lesson pages with long folder names by moving badges to their own row.",
-        "Fixed Android keyboard clipboard and long-press Paste delaying JSON detection by syncing immediately when the cursor jumps."
+        "Deleting a lesson now returns you to its folder instead of jumping back to the home screen.",
+        "Added a sticky Save & Delete top bar on Edit Lesson so both stay visible while scrolling.",
+        "Added long-press multi-select inside folders to select and bulk-delete lessons.",
+        "Fixed Oldest/Newest sort glitch on Back navigation and stopped Oldest from mirroring Custom order.",
+        "Added the \"Code Breakdown\" (Line by Line) AI prompt blueprint and fixed stuck gaps/unclickable cards when returning to a folder."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

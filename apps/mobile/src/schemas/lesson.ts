@@ -602,6 +602,7 @@ export type AiConversionMode =
   | "short"
   | "visuals"
   | "practice"
+  | "code"
   | "exact";
 
 export interface LessonStylePreset {
@@ -643,6 +644,12 @@ export const LESSON_STYLE_PRESETS: LessonStylePreset[] = [
     description: "1 anchor card plus flashcards, quizzes & sims.",
   },
   {
+    id: "code",
+    title: "Code Breakdown",
+    badge: "LINE BY LINE",
+    description: "Explains code snippets or files line by line.",
+  },
+  {
     id: "exact",
     title: "Keep Exact Words",
     badge: "VERBATIM",
@@ -657,6 +664,47 @@ function getModePromptConfig(mode: AiConversionMode): {
   blocksSnippet: string;
 } {
   switch (mode) {
+    case "code":
+      return {
+        modeInstruction: `CODE BREAKDOWN MODE (LINE-BY-LINE WALKTHROUGH): Explain the provided code snippet or file strictly LINE BY LINE in execution order. For EVERY meaningful line or block, show the exact code line(s), explain what it does in plain English, note inputs/outputs/state changes, and highlight why it is written that way. Never skip lines or hand-wave boilerplate that affects behavior.`,
+        completenessRule: `LINE-BY-LINE COMPLETENESS RULE:
+- Walk through 100% of the code from top to bottom (imports, setup/config, functions, branches, loops, error handling, return values).
+- Group trivial closing braces with their parent block, and give every meaningful line its own clear step inside "step_timeline" (with "codeLabel" as the line range e.g. "Lines 1–3" and "code" containing the exact snippet).
+- End with a "callout_card" covering edge cases/gotchas and 1 "predict_output" or "quiz_card" tracing what the code outputs or does.`,
+        allowedBlocksLine: `Prioritize "step_timeline" (for the line-by-line walkthrough with exact "code" and "codeLabel"), "micro_cards" (high-level overview, variables/state, key patterns), "callout_card" (edge cases, bugs, performance gotchas), "flow_diagram" (execution/data flow), and "predict_output" or "quiz_card" (code tracing check). Avoid nested double quotes inside "code" strings.`,
+        blocksSnippet: `    {
+      "type": "micro_cards",
+      "heading": "File Overview",
+      "cards": [
+        { "icon": "code", "badge": "Purpose", "title": "What This Code Does", "summary": "1-2 plain sentences summarizing the whole snippet/file.", "bullets": ["Key input: ...", "Key output/side-effect: ..."] }
+      ]
+    },
+    {
+      "type": "step_timeline",
+      "heading": "Line-by-Line Walkthrough",
+      "intro": "Exact execution order from top to bottom.",
+      "steps": [
+        { "icon": "file", "title": "Line 1 — Short Label", "codeLabel": "Line 1", "code": "const x = 1;", "detail": "Plain-English explanation of exactly what this line does and why." },
+        { "icon": "cpu", "title": "Lines 2–4 — Short Label", "codeLabel": "Lines 2–4", "code": "if (x > 0) return x;", "detail": "What this branch checks, what changes, and what it returns." }
+      ]
+    },
+    {
+      "type": "callout_card",
+      "heading": "Gotchas & Edge Cases",
+      "variant": "warning",
+      "body": "Important edge case, error path, or performance note in the code."
+    },
+    {
+      "type": "predict_output",
+      "heading": "Trace the Code",
+      "command": "fn(sampleInput)",
+      "question": "What does this return or do for the input above?",
+      "options": ["Result A", "Result B", "Result C"],
+      "correctIndex": 0,
+      "explanation": "Step-by-step trace confirming the output."
+    }`,
+      };
+
     case "concise":
       return {
         modeInstruction: `CONCISE MODE (ALL TOPICS, ZERO FLUFF): Cover 100% of the topics, concepts, edge cases, and examples in the source text, but strip ALL filler, repetition, and wordy phrasing. Use crisp 1-line bullets, punchy summaries (max 1 short sentence per card), and compact visual blocks.`,

@@ -898,6 +898,7 @@ function AfaiuApp() {
   };
 
   const handleDeleteConcept = async (concept: ConceptWithProgress) => {
+    const folderName = concept.category;
     await softDeleteConcept(concept.id);
     const [updated, updatedLinks] = await Promise.all([
       listConcepts(),
@@ -905,7 +906,23 @@ function AfaiuApp() {
     ]);
     setConcepts(updated);
     setConceptLinks(updatedLinks);
-    goHome();
+    setPendingConfirm(null);
+    setEditDirty(false);
+    setSelectedSlug(null);
+    setActiveSectionName(folderName);
+    setMode("section");
+  };
+
+  const handleBulkDeleteConcepts = async (conceptIds: string[]) => {
+    for (const id of conceptIds) {
+      await softDeleteConcept(id);
+    }
+    const [updated, updatedLinks] = await Promise.all([
+      listConcepts(),
+      listConceptLinks(),
+    ]);
+    setConcepts(updated);
+    setConceptLinks(updatedLinks);
   };
 
   const handleConnectLesson = async (
@@ -1175,6 +1192,7 @@ function AfaiuApp() {
             sections={sectionNameList}
             hasAiKey={hasAiKey}
             onDirtyChange={setEditDirty}
+            onDelete={(concept) => void handleDeleteConcept(concept)}
             onOpenSettings={() => {
               setPendingConfirm(null);
               setSettingsReturnTo("edit");
@@ -1379,6 +1397,10 @@ function AfaiuApp() {
           onReminderSettingsChanged={() =>
             syncSpacedReviewNotifications(concepts)
           }
+          onUpdateFound={(status) => {
+            setDismissedUpdate(false);
+            setOtaUpdate(status);
+          }}
           onDirtyChange={setSettingsDirty}
           onRequestClose={requestCloseSettings}
         />
@@ -1498,6 +1520,7 @@ function AfaiuApp() {
             setMode("detail");
           }}
           onReorderConcepts={handleReorderSectionConcepts}
+          onBulkDeleteConcepts={handleBulkDeleteConcepts}
           onAddLessonHere={() => openImportFlow(activeSectionName, "section")}
         />
       ) : (

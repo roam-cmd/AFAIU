@@ -237,6 +237,49 @@ export function StyleWireframePreview({
           </View>
         );
 
+      case "code":
+        return (
+          <View className="gap-1.5 flex-1 justify-between">
+            <View className="flex-row items-center justify-between">
+              <WireTag label="CODE" active={active} />
+              <WireTag label="L1→LN" active={active} />
+            </View>
+            <View className="rounded border border-border bg-surface p-2 gap-1.5">
+              <View className="flex-row items-center gap-1.5">
+                <Text
+                  style={{ fontFamily: "monospace", fontSize: 7 }}
+                  className="text-muted-foreground"
+                >
+                  1
+                </Text>
+                <Bar width="72%" height={3.5} bright active={active} />
+              </View>
+              <View className="flex-row items-center gap-1.5">
+                <Text
+                  style={{ fontFamily: "monospace", fontSize: 7 }}
+                  className="text-muted-foreground"
+                >
+                  2
+                </Text>
+                <Bar width="54%" height={3.5} active={active} />
+              </View>
+              <View className="flex-row items-center gap-1.5">
+                <Text
+                  style={{ fontFamily: "monospace", fontSize: 7 }}
+                  className="text-muted-foreground"
+                >
+                  3
+                </Text>
+                <Bar width="66%" height={3.5} bright active={active} />
+              </View>
+            </View>
+            <View className="flex-row items-center justify-between">
+              <Bar width="62%" height={3} active={active} />
+              <WireTag label="TRACE" active={active} />
+            </View>
+          </View>
+        );
+
       case "exact":
       default:
         return (
