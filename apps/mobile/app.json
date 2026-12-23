@@ -45,12 +45,11 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.30",
+      "releaseLabel": "v1.1.31",
       "releaseNotes": [
-        "Added a Continue button on Stopwatch sessions (both on the Timer tab and inside every stopwatch card in Session History).",
-        "Continuing a stopwatch session on the same day now merges the added time into that single daily record.",
-        "Shows \"Continuing from MM:SS...\" above the fresh 00:00 timer when resuming a session from today.",
-        "Sessions that cross days or midnight are now split cleanly across each calendar day."
+        "Fixed UI freeze and stopped buttons/timer when pasting large lesson JSON while a study timer is running.",
+        "Improved lesson JSON detection when pasted replies include inner code blocks or short intro text.",
+        "Updated the active timer notification to display live elapsed or remaining time, refreshing every minute."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

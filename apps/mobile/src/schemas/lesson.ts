@@ -354,16 +354,25 @@ export type ConceptLink = z.infer<typeof ConceptLinkSchema>;
 export function extractJsonObject(raw: string): string {
   const trimmed = raw.trim();
   const isRawJsonObject = trimmed.startsWith("{") && trimmed.endsWith("}");
-  const outerFence = !isRawJsonObject
-    ? trimmed.match(/^```(?:json)?\s*([\s\S]*)\s*```$/i)
-    : null;
-  const embeddedJsonFence =
-    !isRawJsonObject && !outerFence
-      ? trimmed.match(/```(?:json)?\s*(\{[\s\S]*\})\s*```/i)
-      : null;
-  const candidate = isRawJsonObject
-    ? trimmed
-    : (outerFence?.[1] ?? embeddedJsonFence?.[1] ?? trimmed).trim();
+  let candidate = trimmed;
+
+  if (!isRawJsonObject) {
+    // Use O(n) indexOf/lastIndexOf instead of backtracking regexes
+    const fenceJsonStart = trimmed.search(/```json\b/i);
+    const fenceStart = fenceJsonStart !== -1 ? fenceJsonStart : trimmed.indexOf("```");
+    const lastFence = trimmed.lastIndexOf("```");
+    if (fenceStart !== -1 && lastFence > fenceStart) {
+      const afterFenceLine = trimmed.indexOf("\n", fenceStart);
+      const innerStart =
+        afterFenceLine !== -1 && afterFenceLine < lastFence
+          ? afterFenceLine + 1
+          : fenceStart + 3;
+      const inner = trimmed.slice(innerStart, lastFence).trim();
+      if (inner.includes("{") && inner.includes("}")) {
+        candidate = inner;
+      }
+    }
+  }
 
   const firstBrace = candidate.indexOf("{");
   const lastBrace = candidate.lastIndexOf("}");
@@ -1018,11 +1027,37 @@ export function looksLikeLessonJsonPayload(text: string): boolean {
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     candidate = trimmed;
   } else {
-    const wholeFence = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-    if (wholeFence) {
-      const inner = wholeFence[1].trim();
+    // Handle fenced JSON even when inner code blocks contain ``` or a short intro precedes the fence
+    const fenceJsonIdx = trimmed.search(/```json\b/i);
+    const openIdx =
+      fenceJsonIdx !== -1
+        ? fenceJsonIdx
+        : trimmed.startsWith("```")
+          ? 0
+          : -1;
+    const closeIdx = trimmed.lastIndexOf("```");
+    if (openIdx !== -1 && closeIdx > openIdx) {
+      const nl = trimmed.indexOf("\n", openIdx);
+      const innerStart = nl !== -1 && nl < closeIdx ? nl + 1 : openIdx + 3;
+      const inner = trimmed.slice(innerStart, closeIdx).trim();
       if (inner.startsWith("{") && inner.endsWith("}")) {
         candidate = inner;
+      }
+    }
+    // Also detect raw lesson JSON pasted with a short intro line / trailing text
+    if (!candidate) {
+      const firstBrace = trimmed.indexOf("{");
+      const lastBrace = trimmed.lastIndexOf("}");
+      if (
+        firstBrace > 0 &&
+        firstBrace <= 220 &&
+        lastBrace > firstBrace &&
+        trimmed.length - lastBrace <= 160
+      ) {
+        const sliced = trimmed.slice(firstBrace, lastBrace + 1);
+        if (/"blocks"\s*:\s*\[/i.test(sliced)) {
+          candidate = sliced;
+        }
       }
     }
   }

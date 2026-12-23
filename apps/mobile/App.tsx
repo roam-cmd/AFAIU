@@ -604,22 +604,39 @@ function AfaiuApp() {
     }
   }, [loading, activeClock, handleCompleteOrFinishClock]);
 
-  // Drift-free 1-second tick only when running
+  // Only schedule targeted completion timeout + 60s notification refresh + midnight rollover
+  // (1s UI ticks live inside MiniTimerBar & ClockScreen so typing/pasting never freezes!)
   useEffect(() => {
     if (!activeClock || activeClock.status !== "running") return;
-    const id = setInterval(() => {
-      const now = Date.now();
-      setClockNowMs(now);
-      if (isCountdownComplete(activeClock, now)) {
+
+    const now = Date.now();
+    let completeTimer: ReturnType<typeof setTimeout> | null = null;
+    if (activeClock.targetDurationMs !== null) {
+      const elapsed = computeElapsedMs(activeClock, now);
+      const remaining = Math.max(0, activeClock.targetDurationMs - elapsed);
+      completeTimer = setTimeout(() => {
         void handleCompleteOrFinishClock({
           stateOverride: activeClock,
           autoCompleted: true,
           advancePomodoro: activeClock.mode === "pomodoro",
         });
-      }
-    }, 1000);
-    return () => clearInterval(id);
-  }, [activeClock, handleCompleteOrFinishClock]);
+      }, remaining + 250);
+    }
+
+    const notifInterval = setInterval(() => {
+      void showActiveClockNotification(
+        activeClock,
+        resolveLinkedNotifLabel(activeClock)
+      );
+      const curDay = toLocalDateKey(Date.now());
+      setClockNowMs((prev) => (toLocalDateKey(prev) === curDay ? prev : Date.now()));
+    }, 60_000);
+
+    return () => {
+      if (completeTimer) clearTimeout(completeTimer);
+      clearInterval(notifInterval);
+    };
+  }, [activeClock, handleCompleteOrFinishClock, resolveLinkedNotifLabel]);
 
   // Immediately catch up wall-clock time when app returns from background
   useEffect(() => {
@@ -1188,7 +1205,6 @@ function AfaiuApp() {
       mode !== "tutorial" ? (
         <MiniTimerBar
           activeClock={activeClock}
-          nowMs={clockNowMs}
           onOpenClock={() => {
             setClockReturnTo(
               mode === "detail"
@@ -1219,7 +1235,6 @@ function AfaiuApp() {
       ) : mode === "feynman" || mode === "edit" ? null : mode === "clock" ? (
         <ClockScreen
           activeClock={activeClock}
-          nowMs={clockNowMs}
           sessions={clockSessions}
           concepts={concepts}
           folderNames={sectionNameList}

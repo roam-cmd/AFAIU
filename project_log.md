@@ -681,3 +681,11 @@
   - Added regression assertions for `splitElapsedByLocalDay()` in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed), `npx expo export --platform android` (`3758` modules bundled cleanly).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Fixed JSON Paste UI Freeze, Detection & Live Notification Elapsed Time
+- **What changed:**
+  - **Isolated 1s timer ticks (`App.tsx`, `MiniTimerBar.tsx`, `ClockScreen.tsx`):** Removed the root `setClockNowMs(Date.now())` 1-second interval in `App.tsx` (which re-rendered `ImportLessonSheet` and large multiline `<Input>` JSON text every second, freezing the JS thread while scrolling still ran natively). Moved 1-second ticks locally into `MiniTimerBar` and `ClockScreen`, and used a single targeted `setTimeout` in `App.tsx` for countdown/Pomodoro completion.
+  - **O(n) JSON detection & extraction (`apps/mobile/src/schemas/lesson.ts`):** Replaced backtracking/lazy fence regexes in `extractJsonObject()` and `looksLikeLessonJsonPayload()` with `indexOf`/`lastIndexOf` fence scanning so large JSON with inner ` ``` ` code blocks or short intro text is reliably detected without freezing.
+  - **Live elapsed/remaining notification text (`clockNotificationService.ts`, `App.tsx`):** Updated the ongoing notification body to display live elapsed/remaining duration (e.g., `1h 04m elapsed · Started 4:42 PM`) and refreshed it every 60 seconds while the timer is running.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed), `npx expo export --platform android` (`3758` modules bundled cleanly).
+- **Next steps:** Run `--update` to publish via OTA. (True 1-second OS chronometer ticking inside the Android notification shade requires a native `setUsesChronometer(true)` rebuild.)

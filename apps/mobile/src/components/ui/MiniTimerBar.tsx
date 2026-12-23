@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { Pause, Play, Timer } from "lucide-react-native";
@@ -12,18 +12,28 @@ import {
 
 interface MiniTimerBarProps {
   activeClock: ActiveClockState;
-  nowMs: number;
   onOpenClock: () => void;
   onTogglePause: () => void;
 }
 
 export function MiniTimerBar({
   activeClock,
-  nowMs,
   onOpenClock,
   onTogglePause,
 }: MiniTimerBarProps) {
   const isRunning = activeClock.status === "running";
+  // Local ticker keeps 1s updates isolated here so the rest of the app never re-renders
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    if (!isRunning) return;
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isRunning, activeClock.segmentStartedAtMs, activeClock.accumulatedMs]);
+
   const remaining = computeRemainingMs(activeClock, nowMs);
   const displayMs =
     remaining !== null ? remaining : computeElapsedMs(activeClock, nowMs);

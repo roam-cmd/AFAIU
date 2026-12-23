@@ -3,8 +3,10 @@ import * as Notifications from "expo-notifications";
 import type { ActiveClockState } from "@/schemas/clock";
 import {
   computeElapsedMs,
+  computeRemainingMs,
   computeTargetEndMs,
   formatClockMs,
+  formatStudyDuration,
   formatTimeOfDay,
 } from "@/services/clockEngine";
 
@@ -105,11 +107,13 @@ export async function showActiveClockNotification(
     const title = `${statusPrefix} · ${state.title}`;
 
     const targetEndMs = computeTargetEndMs(state, now);
+    const elapsedSec = Math.floor(computeElapsedMs(state, now) / 1000);
+    const remainingMs = computeRemainingMs(state, now);
     const timeDetail =
-      isRunning && targetEndMs !== null
-        ? `Ends at ${formatTimeOfDay(targetEndMs)} · Started ${formatTimeOfDay(state.sessionStartedAtMs)}`
+      isRunning && targetEndMs !== null && remainingMs !== null
+        ? `${formatStudyDuration(Math.ceil(remainingMs / 1000))} left · Ends ${formatTimeOfDay(targetEndMs)}`
         : isRunning
-          ? `Started at ${formatTimeOfDay(state.sessionStartedAtMs)}`
+          ? `${formatStudyDuration(elapsedSec)} elapsed · Started ${formatTimeOfDay(state.sessionStartedAtMs)}`
           : `Paused at ${formatClockMs(computeElapsedMs(state, now))}`;
 
     const parts = [modeLabel];

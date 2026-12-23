@@ -54,7 +54,6 @@ export interface ClockPrefillTarget {
 
 interface ClockScreenProps {
   activeClock: ActiveClockState | null;
-  nowMs: number;
   sessions: ClockSession[];
   concepts: ConceptWithProgress[];
   folderNames: string[];
@@ -117,7 +116,6 @@ function onlyDigits(raw: string): string {
 
 export function ClockScreen({
   activeClock,
-  nowMs,
   sessions,
   concepts,
   folderNames,
@@ -140,6 +138,17 @@ export function ClockScreen({
   onBack,
 }: ClockScreenProps) {
   const [tab, setTab] = useState<"timer" | "record">(initialTab);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // Local 1s tick isolated to ClockScreen so root app state stays idle
+  useEffect(() => {
+    setNowMs(Date.now());
+    if (!activeClock || activeClock.status !== "running") return;
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [activeClock]);
   const [selectedMode, setSelectedMode] = useState<
     "stopwatch" | "countdown" | "pomodoro"
   >(activeClock?.mode ?? "stopwatch");
