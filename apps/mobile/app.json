@@ -45,9 +45,11 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.39",
+      "releaseLabel": "v1.1.40",
       "releaseNotes": [
-        "Added a 1-tap \"Lesson JSON found in clipboard · Paste JSON\" banner in Add Lesson that bypasses Samsung Keyboard's clipboard paste quirk completely."
+        "Study durations now display exact hours and minutes (e.g., 3:00, 1:30, 0:45) across KPIs, charts, breakdowns, and history.",
+        "Pomodoro and Countdown timers now play an audible sound and vibrate when time is up, even while the app is open.",
+        "Completing a lesson now returns you to its folder instead of jumping back to the home screen."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

@@ -190,3 +190,36 @@ export async function cancelClockCompletionAlarm(): Promise<void> {
     () => {}
   );
 }
+
+/**
+ * Fires an immediate audible + vibrating alarm notification when a Pomodoro
+ * focus/break interval or Countdown finishes while the app is open.
+ */
+export async function fireClockCompletionChime(
+  state: ActiveClockState
+): Promise<void> {
+  try {
+    const granted = await ensureClockNotificationPermission();
+    if (!granted) return;
+
+    const isBreak = state.phase !== "focus";
+    await Notifications.scheduleNotificationAsync({
+      identifier: `${ALARM_NOTIF_ID}_done`,
+      content: {
+        title: isBreak ? "Break Complete!" : "Time's Up!",
+        body: isBreak
+          ? `Break ended — ready to focus on "${state.title}".`
+          : `"${state.title}" finished and was saved to your study record.`,
+        sound: true,
+        vibrate: [0, 350, 150, 350, 150, 500],
+        data: { action: "open_clock" },
+      },
+      trigger:
+        Platform.OS === "android"
+          ? { channelId: ALARM_CHANNEL_ID }
+          : null,
+    });
+  } catch {
+    // Non-fatal if OS blocks notifications
+  }
+}

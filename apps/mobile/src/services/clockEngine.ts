@@ -68,15 +68,10 @@ export function formatClockMs(ms: number): string {
 
 export function formatStudyDuration(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
-  if (safe < 60) {
-    return `${safe}s`;
-  }
   const totalMinutes = Math.floor(safe / 60);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  if (hours === 0) return `${minutes}m`;
-  if (minutes === 0) return `${hours}h`;
-  return `${hours}h ${minutes}m`;
+  return `${hours}:${String(minutes).padStart(2, "0")}`;
 }
 
 export interface DaySplitSegment {
@@ -171,11 +166,7 @@ export function splitElapsedByLocalDay(
 }
 
 export function formatClockHoursShort(totalSeconds: number): string {
-  const safe = Math.max(0, totalSeconds);
-  const hours = safe / 3600;
-  if (hours < 0.1 && safe > 0) return `${Math.max(1, Math.round(safe / 60))}m`;
-  if (hours >= 10) return `${hours.toFixed(0)}h`;
-  return `${hours.toFixed(1)}h`;
+  return formatStudyDuration(totalSeconds);
 }
 
 export function formatTimeOfDay(epochMs: number): string {

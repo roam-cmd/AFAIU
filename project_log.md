@@ -746,3 +746,12 @@
 - **What changed:** Added an automatic clipboard check on mount and `AppState` resume in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` that shows a prominent **"Lesson JSON found in clipboard · Paste JSON"** banner whenever the clipboard holds valid lesson JSON and the input box is empty, completely bypassing Samsung Keyboard's `TextInput` clipboard suggestion pill quirk.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Exact `H:MM` Study Durations, Pomodoro Completion Sound & Folder Return on Complete
+- **What changed:**
+  - Updated `formatStudyDuration()` and `formatClockHoursShort()` in `apps/mobile/src/services/clockEngine.ts` to always display exact `H:MM` (e.g., `3:00`, `1:30`, `0:45`).
+  - Added `fireClockCompletionChime()` in `apps/mobile/src/services/clockNotificationService.ts` and triggered it on auto-complete inside `apps/mobile/App.tsx` so Pomodoro focus/break and Countdown completions play an audible alarm + vibration even when the app is open.
+  - Updated `handleToggleDone()` in `apps/mobile/App.tsx` to return to the completed lesson's folder (`mode = "section"`) instead of jumping back to root.
+  - Updated the corresponding assertion in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
+- **Next steps:** Run `--update` to publish via OTA.

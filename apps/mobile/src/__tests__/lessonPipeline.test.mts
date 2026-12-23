@@ -935,7 +935,7 @@ test("clockEngine computes drift-free elapsed/remaining, pomodoro transitions, a
   assert.equal(isCountdownComplete(active, start + 1_440_000), true);
   assert.equal(formatClockMs(185_000), "03:05");
   assert.equal(formatClockMs(3_665_000), "01:01:05");
-  assert.equal(formatStudyDuration(5400), "1h 30m");
+  assert.equal(formatStudyDuration(5400), "1:30");
   assert.equal(
     resolveDisplayTaskTitle({
       customTitle: "  ",

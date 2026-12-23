@@ -96,6 +96,7 @@ import {
   CLOCK_ACTION_RESUME,
   cancelClockCompletionAlarm,
   dismissActiveClockNotification,
+  fireClockCompletionChime,
   scheduleClockCompletionAlarm,
   showActiveClockNotification,
 } from "@/services/clockNotificationService";
@@ -563,6 +564,9 @@ function AfaiuApp() {
             nextState,
             resolveLinkedNotifLabel(nextState)
           );
+          if (options?.autoCompleted) {
+            void fireClockCompletionChime(target);
+          }
           await scheduleClockCompletionAlarm(nextState);
           setClockNotice(
             savedNotice ??
@@ -577,6 +581,9 @@ function AfaiuApp() {
         await saveActiveClockState(null);
         await cancelClockCompletionAlarm();
         await dismissActiveClockNotification();
+        if (options?.autoCompleted) {
+          void fireClockCompletionChime(target);
+        }
         if (savedNotice) setClockNotice(savedNotice);
       } finally {
         completingClockRef.current = false;
@@ -897,7 +904,10 @@ function AfaiuApp() {
     const updated = await listConcepts();
     setConcepts(updated);
     if (nextCompleted) {
-      goHome();
+      setPendingConfirm(null);
+      setSelectedSlug(null);
+      setActiveSectionName(concept.category);
+      setMode("section");
     }
   };
 
