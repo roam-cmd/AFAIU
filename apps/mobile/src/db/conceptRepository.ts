@@ -1836,6 +1836,22 @@ export async function updateClockSession(params: {
   );
 }
 
+export async function extendClockSession(params: {
+  id: string;
+  addDurationSeconds: number;
+  endedAt: string;
+}): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const add = Math.max(0, Math.round(params.addDurationSeconds));
+  await db.runAsync(
+    `UPDATE clock_sessions
+     SET duration_seconds = duration_seconds + ?, ended_at = ?, is_custom_override = 1, updated_at = ?
+     WHERE id = ? AND deleted_at IS NULL`,
+    [add, params.endedAt, now, params.id]
+  );
+}
+
 export async function softDeleteClockSession(id: string): Promise<void> {
   const db = await getDb();
   const now = new Date().toISOString();

@@ -670,3 +670,14 @@
   - Added regression assertion for 160-char clamping in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed), `npx expo export --platform android` (`3758` modules bundled cleanly).
 - **Next steps:** Run `--update` to publish the OTA update.
+
+## 2026-12-23 — Added Stopwatch Continue (Same-Day Merge & Midnight Split)
+- **What changed:**
+  - Extended `ActiveClockStateSchema` in `apps/mobile/src/schemas/clock.ts` with optional `continueSessionId` and `continueBaseSeconds`.
+  - Added `splitElapsedByLocalDay()` in `apps/mobile/src/services/clockEngine.ts` so sessions crossing midnight split proportionally across local calendar days.
+  - Added `extendClockSession()` in `apps/mobile/src/db/conceptRepository.ts` to add elapsed seconds into an existing same-day session row.
+  - Wired `handleContinueStopwatch()` and day-split/merge save logic in `apps/mobile/App.tsx`.
+  - Added **"Continue Today's Stopwatch"** / **"Last Stopwatch (New Day)"** quick card on the Timer tab, **`Continue`** button on every `STOPWATCH` history card, and **`Continuing from MM:SS...`** text above the ticking `00:00` counter in `apps/mobile/src/screens/ClockScreen.tsx`.
+  - Added regression assertions for `splitElapsedByLocalDay()` in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed), `npx expo export --platform android` (`3758` modules bundled cleanly).
+- **Next steps:** Run `--update` to publish via OTA.

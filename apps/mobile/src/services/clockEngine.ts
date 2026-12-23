@@ -79,6 +79,97 @@ export function formatStudyDuration(totalSeconds: number): string {
   return `${hours}h ${minutes}m`;
 }
 
+export interface DaySplitSegment {
+  dateKey: string;
+  startedAtIso: string;
+  endedAtIso: string;
+  durationSeconds: number;
+}
+
+/**
+ * Splits a completed timer's duration across local calendar days if it crossed
+ * midnight (e.g. 11:40 PM Dec 23 -> 12:20 AM Dec 24). Always sums cleanly to
+ * `totalDurationSeconds`.
+ */
+export function splitElapsedByLocalDay(
+  startedAtMs: number,
+  endedAtMs: number,
+  totalDurationSeconds: number
+): DaySplitSegment[] {
+  const safeTotal = Math.max(0, Math.floor(totalDurationSeconds));
+  const safeEnd = Math.max(startedAtMs, endedAtMs);
+  const startKey = toLocalDateKey(startedAtMs);
+  const endKey = toLocalDateKey(safeEnd);
+
+  if (startKey === endKey || safeEnd <= startedAtMs || safeTotal === 0) {
+    return [
+      {
+        dateKey: startKey,
+        startedAtIso: new Date(startedAtMs).toISOString(),
+        endedAtIso: new Date(safeEnd).toISOString(),
+        durationSeconds: safeTotal,
+      },
+    ];
+  }
+
+  // Build local-midnight boundaries strictly inside [startedAtMs, safeEnd]
+  const rawSpans: Array<{ dateKey: string; startMs: number; endMs: number; spanMs: number }> = [];
+  let cursorMs = startedAtMs;
+  while (cursorMs < safeEnd) {
+    const curDate = new Date(cursorMs);
+    const nextMidnight = new Date(
+      curDate.getFullYear(),
+      curDate.getMonth(),
+      curDate.getDate() + 1,
+      0,
+      0,
+      0,
+      0
+    ).getTime();
+    const segEnd = Math.min(safeEnd, nextMidnight);
+    if (segEnd <= cursorMs) break;
+    rawSpans.push({
+      dateKey: toLocalDateKey(cursorMs),
+      startMs: cursorMs,
+      endMs: segEnd,
+      spanMs: segEnd - cursorMs,
+    });
+    cursorMs = segEnd;
+  }
+
+  const totalSpanMs = rawSpans.reduce((sum, s) => sum + s.spanMs, 0);
+  if (rawSpans.length === 0 || totalSpanMs <= 0) {
+    return [
+      {
+        dateKey: startKey,
+        startedAtIso: new Date(startedAtMs).toISOString(),
+        endedAtIso: new Date(safeEnd).toISOString(),
+        durationSeconds: safeTotal,
+      },
+    ];
+  }
+
+  let remaining = safeTotal;
+  const out: DaySplitSegment[] = [];
+  for (let i = 0; i < rawSpans.length; i += 1) {
+    const span = rawSpans[i];
+    const isLast = i === rawSpans.length - 1;
+    const alloc = isLast
+      ? remaining
+      : Math.min(remaining, Math.round((span.spanMs / totalSpanMs) * safeTotal));
+    remaining -= alloc;
+    if (alloc > 0) {
+      out.push({
+        dateKey: span.dateKey,
+        startedAtIso: new Date(span.startMs).toISOString(),
+        endedAtIso: new Date(span.endMs).toISOString(),
+        durationSeconds: alloc,
+      });
+    }
+  }
+  return out;
+}
+
 export function formatClockHoursShort(totalSeconds: number): string {
   const safe = Math.max(0, totalSeconds);
   const hours = safe / 3600;

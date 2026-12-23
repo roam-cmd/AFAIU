@@ -55,6 +55,7 @@ import {
   getNextPomodoroPhase,
   isCountdownComplete,
   resolveDisplayTaskTitle,
+  splitElapsedByLocalDay,
 } from "../services/clockEngine.ts";
 import {
   buildAdaptiveWarmUp,
@@ -1003,4 +1004,20 @@ test("clockEngine computes drift-free elapsed/remaining, pomodoro transitions, a
     mode: "stopwatch",
   });
   assert.equal(longTitle.length, 160);
+
+  // Midnight-crossing stopwatch splits cleanly across local calendar days
+  const lateNight = new Date(2026, 11, 23, 23, 40, 0, 0).getTime();
+  const afterMidnight = new Date(2026, 11, 24, 0, 20, 0, 0).getTime();
+  const split = splitElapsedByLocalDay(lateNight, afterMidnight, 2400);
+  assert.equal(split.length, 2);
+  assert.equal(split[0]?.dateKey, "2026-12-23");
+  assert.equal(split[0]?.durationSeconds, 1200);
+  assert.equal(split[1]?.dateKey, "2026-12-24");
+  assert.equal(split[1]?.durationSeconds, 1200);
+
+  // Same-day session stays as a single segment
+  const sameDayEnd = new Date(2026, 11, 23, 23, 55, 0, 0).getTime();
+  const single = splitElapsedByLocalDay(lateNight, sameDayEnd, 900);
+  assert.equal(single.length, 1);
+  assert.equal(single[0]?.durationSeconds, 900);
 });

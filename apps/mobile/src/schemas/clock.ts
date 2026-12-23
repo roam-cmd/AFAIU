@@ -67,6 +67,10 @@ export const ActiveClockStateSchema = z.object({
   /** Current Pomodoro cycle number (1-indexed). */
   pomodoroRound: z.number().int().min(1),
   pomodoroConfig: PomodoroConfigSchema,
+  /** When continuing a same-day stopwatch session, merge elapsed seconds into this row id. */
+  continueSessionId: z.string().nullable().optional(),
+  /** Prior saved duration (seconds) displayed as "Continuing from MM:SS..." above 00:00. */
+  continueBaseSeconds: z.number().int().min(0).optional(),
 });
 
 export type ActiveClockState = z.infer<typeof ActiveClockStateSchema>;
