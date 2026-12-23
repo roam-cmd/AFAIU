@@ -643,3 +643,30 @@
   - Updated `apps/mobile/src/screens/FeynmanScreen.tsx` to skip Step 1 Warm-Up on `DUE` reviews (`warmUp && !isDueReview`) so Day 3+ reviews open straight on the blank **Cold Recall** explanation screen, and added a subtle **"View Notes Anyway"** ghost button (`onViewNotes`) if the user wants to open the full lesson notes.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`25/25` passed), `npx expo export --platform android` (`3752` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+## 2026-12-23 — Productivity Study Clock, Background Notification Bar & Hours Record
+- **What changed:**
+  - **Schemas & 1:1 Cloud Sync:** Added `apps/mobile/src/schemas/clock.ts` (`ClockSessionSchema`, `ActiveClockStateSchema`, `PomodoroConfigSchema`), `SyncedClockSession` in `apps/api/app/models/entities.py`, `SyncClockSessionPayload` in `apps/api/app/schemas/sync.py`, and last-write-wins merge/list helpers in `apps/api/app/repositories/sync_repo.py` and `apps/api/app/services/sync_service.py`.
+  - **Drift-Free Clock Engine & Upper Notification Bar:** Created `apps/mobile/src/services/clockEngine.ts` (wall-clock elapsed/remaining math, Pomodoro focus/break transitions, analytics rollups, streak, 7D/30D bar series, folder/lesson breakdowns) and `apps/mobile/src/services/clockNotificationService.ts` (OTA-ready silent ongoing status-bar notification with `Pause`/`Resume`/`Finish & Save` actions + exact `DATE` alarm channel for countdown completion).
+  - **SQLite Persistence:** Added `clock_sessions` table + index, active clock/Pomodoro config persistence, CRUD helpers, and delta sync export/apply in `apps/mobile/src/db/conceptRepository.ts`.
+  - **UI & Cross-Screen Wiring:** Created `apps/mobile/src/screens/ClockScreen.tsx` (Stopwatch, Countdown, customizable Pomodoro, task title + optional Folder/Lesson linking, Study Record dashboard with KPI cards, `+ Log Past Study Time`, editable/soft-deletable history), `apps/mobile/src/components/visuals/StudyBarChart.tsx`, and `apps/mobile/src/components/ui/MiniTimerBar.tsx`. Wired into `App.tsx`, `HomeScreen.tsx` (header Clock icon with active dot), `SectionDetailScreen.tsx` (`Focus` button + `Studied Xh Ym` badge), `LessonDetailScreen.tsx` (`Focus` button + `Studied Xh Ym` badge), and `DateDialModal.tsx` (recorded daily study time card).
+  - **Tests:** Added unit test coverage in `apps/mobile/src/__tests__/lessonPipeline.test.mts` and `test_clock_sessions_delta_sync` in `apps/api/tests/test_auth_and_sync.py`.
+- **Verification:**
+  - Mobile: `npm run typecheck` (`0` errors), `npm test` (`26/26` passed), `npx expo export --platform android` (`3758` modules bundled cleanly).
+  - Backend: `uv run pytest -v` (`5/5` passed).
+- **Next steps:** Deploy `apps/api` to activate cross-device clock session sync in the cloud, and run `--update` for the mobile OTA update.
+
+## 2026-12-23 — Clock Feature Bug Audit & Fixes (9 Issues Resolved)
+- **What changed:**
+  - **Spaced review notification wipeout (`reviewNotificationService.ts`):** Scoped cancellation to `spaced_review_*` identifiers instead of `cancelAllScheduledNotificationsAsync()`, so active Study Clock alarms are never canceled when lessons load or update.
+  - **Non-scrolling lesson picker (`ClockScreen.tsx`):** Replaced clipped `<View className="gap-1.5 max-h-44">` with `<ScrollView nestedScrollEnabled style={{ maxHeight: 196 }}>`.
+  - **Manual study date shift & invalid dates (`ClockScreen.tsx`):** Added strict `YYYY-MM-DD` round-trip validation (rejecting e.g. `2026-02-31`) and anchored `startedAt`/`endedAt` within the chosen local day so 12h+ logs never drift onto the previous date.
+  - **Cold-start auto-complete & pause-aware `endedAt` (`App.tsx`):** Added an immediate completion check after `loadLibrary()` restores a running timer past `00:00`, and computed `exactCompletionMs = segmentStartedAtMs + (targetDurationMs - accumulatedMs)` so paused countdowns record the true finish time.
+  - **Missing Lesson pickers (`ClockScreen.tsx`):** Added optional Lesson chip pickers to both **Log Past Study Time** and **Edit Session** inline cards.
+  - **Exact Android timer alarms (`clockNotificationService.ts`):** Added `delivery: "alarmClock"` on Android countdown `DATE` triggers so Doze mode doesn't delay alarms.
+  - **Midnight rollover (`ClockScreen.tsx`, `App.tsx`):** Keyed analytics and date grouping off `toLocalDateKey(clockNowMs)` so `Today`, `Streak`, and charts roll over cleanly at midnight.
+  - **Numeric input sanitization & `<10s` hint (`ClockScreen.tsx`):** Stripped non-digit characters across all duration inputs and added a helper hint when Countdown `< 10s`.
+  - **160-char title guard (`clockEngine.ts`, `conceptRepository.ts`):** Clamped session titles to `160` chars to match `ClockSessionSchema`, preventing oversized titles from being dropped on load.
+  - Added regression assertion for 160-char clamping in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed), `npx expo export --platform android` (`3758` modules bundled cleanly).
+- **Next steps:** Run `--update` to publish the OTA update.

@@ -1,12 +1,14 @@
 from sqlmodel import Session
 from app.models.entities import utc_now_iso
 from app.repositories.sync_repo import (
+    list_user_clock_sessions,
     list_user_concept_links,
     list_user_concepts,
     list_user_feynman_attempts,
     list_user_journey_graphs,
     list_user_progress,
     list_user_sections,
+    merge_clock_sessions,
     merge_concept_links,
     merge_concepts,
     merge_feynman_attempts,
@@ -30,6 +32,9 @@ def run_delta_sync(
         session, user_id, payload.feynman_attempts
     )
     links_merged = merge_concept_links(session, user_id, payload.concept_links)
+    clock_sessions_merged = merge_clock_sessions(
+        session, user_id, payload.clock_sessions
+    )
     session.commit()
 
     return SyncResponse(
@@ -40,6 +45,7 @@ def run_delta_sync(
         journey_graphs=list_user_journey_graphs(session, user_id),
         feynman_attempts=list_user_feynman_attempts(session, user_id),
         concept_links=list_user_concept_links(session, user_id),
+        clock_sessions=list_user_clock_sessions(session, user_id),
         stats=SyncStats(
             sections_merged=sections_merged,
             concepts_merged=concepts_merged,
@@ -47,5 +53,6 @@ def run_delta_sync(
             graphs_merged=graphs_merged,
             attempts_merged=attempts_merged,
             links_merged=links_merged,
+            clock_sessions_merged=clock_sessions_merged,
         ),
     )

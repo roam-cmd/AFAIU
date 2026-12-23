@@ -71,6 +71,20 @@ class SyncConceptLinkPayload(BaseModel):
     deleted_at: str | None = None
 
 
+class SyncClockSessionPayload(BaseModel):
+    id: str
+    title: str
+    mode: str = "stopwatch"
+    duration_seconds: int = 0
+    started_at: str
+    ended_at: str
+    section_name: str | None = None
+    concept_id: str | None = None
+    is_custom_override: bool = True
+    updated_at: str
+    deleted_at: str | None = None
+
+
 class SyncRequest(BaseModel):
     sections: list[SyncSectionPayload] = Field(default_factory=list)
     concepts: list[SyncConceptPayload] = Field(default_factory=list)
@@ -78,6 +92,7 @@ class SyncRequest(BaseModel):
     journey_graphs: list[SyncJourneyGraphPayload] = Field(default_factory=list)
     feynman_attempts: list[SyncFeynmanAttemptPayload] = Field(default_factory=list)
     concept_links: list[SyncConceptLinkPayload] = Field(default_factory=list)
+    clock_sessions: list[SyncClockSessionPayload] = Field(default_factory=list)
 
 
 class SyncStats(BaseModel):
@@ -87,6 +102,7 @@ class SyncStats(BaseModel):
     graphs_merged: int
     attempts_merged: int = 0
     links_merged: int = 0
+    clock_sessions_merged: int = 0
 
 
 class SyncResponse(BaseModel):
@@ -97,4 +113,5 @@ class SyncResponse(BaseModel):
     journey_graphs: list[SyncJourneyGraphPayload]
     feynman_attempts: list[SyncFeynmanAttemptPayload] = Field(default_factory=list)
     concept_links: list[SyncConceptLinkPayload] = Field(default_factory=list)
+    clock_sessions: list[SyncClockSessionPayload] = Field(default_factory=list)
     stats: SyncStats

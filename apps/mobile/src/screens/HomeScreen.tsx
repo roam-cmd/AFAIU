@@ -10,6 +10,7 @@ import {
   BookOpen,
   Calendar,
   ChevronDown,
+  Clock,
   FolderPlus,
   KeyRound,
   MoreVertical,
@@ -39,6 +40,8 @@ interface HomeScreenProps {
   loading: boolean;
   error: string | null;
   hasAiKey: boolean;
+  clockRunning?: boolean;
+  onOpenClock: () => void;
   onOpenDateDial: () => void;
   onCreateSection: (name: string, description: string) => Promise<void>;
   onRenameSection: (
@@ -81,6 +84,8 @@ export function HomeScreen({
   loading,
   error,
   hasAiKey,
+  clockRunning = false,
+  onOpenClock,
   onOpenDateDial,
   onCreateSection,
   onRenameSection,
@@ -264,6 +269,28 @@ export function HomeScreen({
             </Pressable>
 
             <View className="flex-row items-center gap-1">
+              <Pressable
+                onPress={onOpenClock}
+                accessibilityLabel="Open study clock"
+                className="w-10 h-10 rounded-full items-center justify-center active:opacity-70"
+              >
+                <Clock size={19} color="#FFFFFF" />
+                {clockRunning ? (
+                  <View
+                    style={{
+                      position: "absolute",
+                      top: 8,
+                      right: 8,
+                      width: 7,
+                      height: 7,
+                      borderRadius: 4,
+                      backgroundColor: "#FFFFFF",
+                      borderWidth: 1.5,
+                      borderColor: "#000000",
+                    }}
+                  />
+                ) : null}
+              </Pressable>
               <Pressable
                 onPress={() => {
                   setSearchOpen((prev) => {

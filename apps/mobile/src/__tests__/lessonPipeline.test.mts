@@ -43,6 +43,20 @@ import {
   parseFolderQuizJson,
 } from "../services/folderQuizService.ts";
 import {
+  DEFAULT_POMODORO_CONFIG,
+  ClockSessionSchema,
+} from "../schemas/clock.ts";
+import {
+  computeClockAnalytics,
+  computeElapsedMs,
+  computeRemainingMs,
+  formatClockMs,
+  formatStudyDuration,
+  getNextPomodoroPhase,
+  isCountdownComplete,
+  resolveDisplayTaskTitle,
+} from "../services/clockEngine.ts";
+import {
   buildAdaptiveWarmUp,
   buildLessonDigest,
   calculateNextReview,
@@ -896,4 +910,97 @@ test("folderQuizService clamps count, builds embedded prompts, parses JSON, and 
   const offline = buildOfflineFolderQuiz(sampleConcepts, "mixed", 10);
   assert.ok(offline.length >= 3);
   assert.equal(offline[0]?.difficulty, "easy");
+});
+
+test("clockEngine computes drift-free elapsed/remaining, pomodoro transitions, and analytics", () => {
+  const start = 1_700_000_000_000;
+  const active = {
+    status: "running" as const,
+    mode: "countdown" as const,
+    phase: "focus" as const,
+    title: "Networking Study",
+    sectionName: "Networking",
+    conceptId: "c-net",
+    sessionStartedAtMs: start,
+    segmentStartedAtMs: start,
+    accumulatedMs: 60_000,
+    targetDurationMs: 1_500_000,
+    pomodoroRound: 1,
+    pomodoroConfig: DEFAULT_POMODORO_CONFIG,
+  };
+  assert.equal(computeElapsedMs(active, start + 120_000), 180_000);
+  assert.equal(computeRemainingMs(active, start + 120_000), 1_320_000);
+  assert.equal(isCountdownComplete(active, start + 120_000), false);
+  assert.equal(isCountdownComplete(active, start + 1_440_000), true);
+  assert.equal(formatClockMs(185_000), "03:05");
+  assert.equal(formatClockMs(3_665_000), "01:01:05");
+  assert.equal(formatStudyDuration(5400), "1h 30m");
+  assert.equal(
+    resolveDisplayTaskTitle({
+      customTitle: "  ",
+      lessonTitle: "TCP Handshake",
+      sectionName: "Networking",
+      mode: "countdown",
+    }),
+    "TCP Handshake"
+  );
+
+  // Pomodoro cycles: focus #1 -> short_break #1 -> focus #2, and focus #4 -> long_break #4
+  assert.deepEqual(
+    getNextPomodoroPhase("focus", 1, DEFAULT_POMODORO_CONFIG),
+    { phase: "short_break", round: 1 }
+  );
+  assert.deepEqual(
+    getNextPomodoroPhase("short_break", 1, DEFAULT_POMODORO_CONFIG),
+    { phase: "focus", round: 2 }
+  );
+  assert.deepEqual(
+    getNextPomodoroPhase("focus", 4, DEFAULT_POMODORO_CONFIG),
+    { phase: "long_break", round: 4 }
+  );
+
+  const now = new Date("2026-12-23T15:00:00");
+  const sessions = [
+    ClockSessionSchema.parse({
+      id: "cs-1",
+      title: "Indexing Deep Dive",
+      mode: "pomodoro",
+      durationSeconds: 1800,
+      startedAt: "2026-12-23T10:00:00",
+      endedAt: "2026-12-23T10:30:00",
+      sectionName: "Databases",
+      conceptId: "c-idx",
+      updatedAt: "2026-12-23T10:30:00Z",
+    }),
+    ClockSessionSchema.parse({
+      id: "cs-2",
+      title: "Manual Review",
+      mode: "manual",
+      durationSeconds: 3600,
+      startedAt: "2026-12-22T14:00:00",
+      endedAt: "2026-12-22T15:00:00",
+      sectionName: "Databases",
+      conceptId: null,
+      updatedAt: "2026-12-22T15:00:00Z",
+    }),
+  ];
+  const analytics = computeClockAnalytics(
+    sessions,
+    [{ id: "c-idx", title: "B-Tree Indexing", category: "Databases" }],
+    now
+  );
+  assert.equal(analytics.todaySeconds, 1800);
+  assert.equal(analytics.weekSeconds, 5400);
+  assert.equal(analytics.allTimeSeconds, 5400);
+  assert.equal(analytics.streakDays, 2);
+  assert.equal(analytics.byFolder[0]?.label, "Databases");
+  assert.equal(analytics.byFolder[0]?.seconds, 5400);
+  assert.equal(analytics.byLesson[0]?.label, "B-Tree Indexing");
+
+  // Long custom title is safely clamped to 160 chars so ClockSessionSchema never drops it
+  const longTitle = resolveDisplayTaskTitle({
+    customTitle: "A".repeat(250),
+    mode: "stopwatch",
+  });
+  assert.equal(longTitle.length, 160);
 });

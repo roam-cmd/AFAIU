@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
-import { ArrowDown, ArrowUp, Check, Plus, Search, X } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Check, Clock, Plus, Search, X } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
+import { formatStudyDuration } from "@/services/clockEngine";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -27,10 +28,12 @@ export type FolderStatusFilter = "all" | "unread" | "completed" | "due";
 interface SectionDetailScreenProps {
   sectionName: string;
   concepts: ConceptWithProgress[];
+  studiedSeconds?: number;
   onBack: () => void;
   onOpenConcept: (slug: string) => void;
   onReorderConcepts: (orderedIds: string[]) => Promise<void>;
   onAddLessonHere: () => void;
+  onStartFocusTimer?: () => void;
 }
 
 const SORT_OPTIONS: Array<{ id: FolderSortMode; label: string }> = [
@@ -54,10 +57,12 @@ function isValidSortMode(val: string | null): val is FolderSortMode {
 export function SectionDetailScreen({
   sectionName,
   concepts,
+  studiedSeconds = 0,
   onBack,
   onOpenConcept,
   onReorderConcepts,
   onAddLessonHere,
+  onStartFocusTimer,
 }: SectionDetailScreenProps) {
   const [sortMode, setSortMode] = useState<FolderSortMode>("custom");
   const [statusFilter, setStatusFilter] = useState<FolderStatusFilter>("all");
@@ -191,23 +196,42 @@ export function SectionDetailScreen({
         basePaddingBottom={64}
       >
         <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
-          <View className="flex-row items-center justify-between mb-4">
+          <View className="flex-row items-center justify-between mb-4 gap-2">
             <Button variant="outline" size="sm" onPress={onBack}>
               Back
             </Button>
-            <Button
-              variant="default"
-              size="sm"
-              icon={<Plus size={14} color="#000000" />}
-              onPress={onAddLessonHere}
-            >
-              Add Lesson
-            </Button>
+            <View className="flex-row items-center gap-2">
+              {onStartFocusTimer ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={<Clock size={13} color="#FFFFFF" />}
+                  onPress={onStartFocusTimer}
+                >
+                  Focus
+                </Button>
+              ) : null}
+              <Button
+                variant="default"
+                size="sm"
+                icon={<Plus size={14} color="#000000" />}
+                onPress={onAddLessonHere}
+              >
+                Add Lesson
+              </Button>
+            </View>
           </View>
 
-          <Text variant="h2" className="text-foreground">
-            {sectionName}
-          </Text>
+          <View className="flex-row flex-wrap items-center justify-between gap-2">
+            <Text variant="h2" className="text-foreground flex-1">
+              {sectionName}
+            </Text>
+            {studiedSeconds > 0 ? (
+              <Badge variant="outline">
+                {`Studied ${formatStudyDuration(studiedSeconds)}`}
+              </Badge>
+            ) : null}
+          </View>
           <View className="flex-row items-center gap-3 mt-3">
             <View className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
               <View

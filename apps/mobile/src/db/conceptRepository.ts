@@ -27,6 +27,16 @@ import type {
   FolderQuizQuestion,
   SavedFolderQuiz,
 } from "@/services/folderQuizService";
+import {
+  ActiveClockStateSchema,
+  ClockSessionSchema,
+  DEFAULT_POMODORO_CONFIG,
+  PomodoroConfigSchema,
+  type ActiveClockState,
+  type ClockMode,
+  type ClockSession,
+  type PomodoroConfig,
+} from "@/schemas/clock";
 
 const DB_NAME = "omega_local.db";
 
@@ -212,11 +222,25 @@ async function runInitDatabase(): Promise<void> {
       deleted_at TEXT,
       is_custom_override INTEGER NOT NULL DEFAULT 1
     );
+    CREATE TABLE IF NOT EXISTS clock_sessions (
+      id TEXT PRIMARY KEY NOT NULL,
+      title TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'stopwatch',
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      started_at TEXT NOT NULL,
+      ended_at TEXT NOT NULL,
+      section_name TEXT,
+      concept_id TEXT,
+      is_custom_override INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
     CREATE INDEX IF NOT EXISTS idx_concepts_deleted_cat ON concepts(deleted_at, category);
     CREATE INDEX IF NOT EXISTS idx_progress_next_review ON lesson_progress(next_review_at);
     CREATE INDEX IF NOT EXISTS idx_feynman_attempts_concept ON feynman_attempts(concept_id, deleted_at, created_at);
     CREATE INDEX IF NOT EXISTS idx_concept_links_active ON concept_links(deleted_at, source_id, target_id);
     CREATE INDEX IF NOT EXISTS idx_saved_quizzes_active ON saved_quizzes(deleted_at, updated_at);
+    CREATE INDEX IF NOT EXISTS idx_clock_sessions_active ON clock_sessions(deleted_at, started_at);
   `);
 
   // Safe idempotent migration for sections.description
@@ -1097,6 +1121,20 @@ export interface SyncConceptLinkRecord {
   deleted_at: string | null;
 }
 
+export interface SyncClockSessionRecord {
+  id: string;
+  title: string;
+  mode: string;
+  duration_seconds: number;
+  started_at: string;
+  ended_at: string;
+  section_name: string | null;
+  concept_id: string | null;
+  is_custom_override: boolean;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
 export interface SyncSnapshotPayload {
   sections: SyncSectionRecord[];
   concepts: SyncConceptRecord[];
@@ -1104,6 +1142,7 @@ export interface SyncSnapshotPayload {
   journey_graphs: SyncJourneyGraphRecord[];
   feynman_attempts?: SyncFeynmanAttemptRecord[];
   concept_links?: SyncConceptLinkRecord[];
+  clock_sessions?: SyncClockSessionRecord[];
 }
 
 export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
@@ -1153,6 +1192,9 @@ export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
   );
   const linkRows = await db.getAllAsync<ConceptLinkRow>(
     `SELECT * FROM concept_links`
+  );
+  const clockRows = await db.getAllAsync<ClockSessionRow>(
+    `SELECT * FROM clock_sessions`
   );
 
   return {
@@ -1218,6 +1260,19 @@ export async function exportSyncSnapshot(): Promise<SyncSnapshotPayload> {
       source_id: r.source_id,
       target_id: r.target_id,
       relation: r.relation,
+      is_custom_override: r.is_custom_override === 1,
+      updated_at: r.updated_at,
+      deleted_at: r.deleted_at,
+    })),
+    clock_sessions: clockRows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      mode: r.mode,
+      duration_seconds: r.duration_seconds,
+      started_at: r.started_at,
+      ended_at: r.ended_at,
+      section_name: r.section_name,
+      concept_id: r.concept_id,
       is_custom_override: r.is_custom_override === 1,
       updated_at: r.updated_at,
       deleted_at: r.deleted_at,
@@ -1414,6 +1469,7 @@ export async function applySyncSnapshot(
       existingGraphRows,
       existingAttemptRows,
       existingLinkRows,
+      existingClockRows,
     ] = await Promise.all([
       db.getAllAsync<{ id: string; name: string; updated_at: string }>(
         `SELECT id, name, updated_at FROM sections`
@@ -1433,6 +1489,9 @@ export async function applySyncSnapshot(
       db.getAllAsync<{ id: string; updated_at: string }>(
         `SELECT id, updated_at FROM concept_links`
       ),
+      db.getAllAsync<{ id: string; updated_at: string }>(
+        `SELECT id, updated_at FROM clock_sessions`
+      ),
     ]);
 
     const secById = new Map(existingSectionRows.map((r) => [r.id, r]));
@@ -1450,6 +1509,9 @@ export async function applySyncSnapshot(
     );
     const linkById = new Map(
       existingLinkRows.map((r) => [r.id, r.updated_at])
+    );
+    const clockById = new Map(
+      existingClockRows.map((r) => [r.id, r.updated_at])
     );
 
     for (const sec of snapshot.sections) {
@@ -1634,5 +1696,191 @@ export async function applySyncSnapshot(
         linkById.set(lnk.id, lnk.updated_at);
       }
     }
+
+    for (const cs of snapshot.clock_sessions ?? []) {
+      const existingUpdatedAt = clockById.get(cs.id);
+      if (!existingUpdatedAt || isIncomingNewer(cs.updated_at, existingUpdatedAt)) {
+        await db.runAsync(
+          `INSERT OR REPLACE INTO clock_sessions (
+             id, title, mode, duration_seconds, started_at, ended_at,
+             section_name, concept_id, is_custom_override, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            cs.id,
+            cs.title,
+            cs.mode,
+            cs.duration_seconds,
+            cs.started_at,
+            cs.ended_at,
+            cs.section_name,
+            cs.concept_id,
+            cs.is_custom_override ? 1 : 0,
+            cs.updated_at,
+            cs.deleted_at,
+          ]
+        );
+        clockById.set(cs.id, cs.updated_at);
+      }
+    }
   });
+}
+
+interface ClockSessionRow {
+  id: string;
+  title: string;
+  mode: string;
+  duration_seconds: number;
+  started_at: string;
+  ended_at: string;
+  section_name: string | null;
+  concept_id: string | null;
+  is_custom_override: number;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+const META_ACTIVE_CLOCK = "active_clock_state_v1";
+const META_POMODORO_CONFIG = "pomodoro_config_v1";
+
+function rowToClockSession(r: ClockSessionRow): ClockSession | null {
+  const parsed = ClockSessionSchema.safeParse({
+    id: r.id,
+    title: r.title,
+    mode: r.mode,
+    durationSeconds: r.duration_seconds,
+    startedAt: r.started_at,
+    endedAt: r.ended_at,
+    sectionName: r.section_name ?? null,
+    conceptId: r.concept_id ?? null,
+    isCustomOverride: r.is_custom_override === 1,
+    updatedAt: r.updated_at,
+    deletedAt: r.deleted_at ?? null,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+export async function listClockSessions(): Promise<ClockSession[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<ClockSessionRow>(
+    `SELECT * FROM clock_sessions WHERE deleted_at IS NULL ORDER BY started_at DESC`
+  );
+  const sessions: ClockSession[] = [];
+  for (const r of rows) {
+    const parsed = rowToClockSession(r);
+    if (parsed) sessions.push(parsed);
+  }
+  return sessions;
+}
+
+export async function saveClockSession(input: {
+  title: string;
+  mode: ClockMode;
+  durationSeconds: number;
+  startedAt: string;
+  endedAt: string;
+  sectionName: string | null;
+  conceptId: string | null;
+}): Promise<ClockSession> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const id = generateId();
+  const cleanTitle = (input.title.trim() || "Study Session").slice(0, 160);
+  const safeDuration = Math.max(0, Math.round(input.durationSeconds));
+
+  await db.runAsync(
+    `INSERT INTO clock_sessions (
+       id, title, mode, duration_seconds, started_at, ended_at,
+       section_name, concept_id, is_custom_override, updated_at, deleted_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL)`,
+    [
+      id,
+      cleanTitle,
+      input.mode,
+      safeDuration,
+      input.startedAt,
+      input.endedAt,
+      input.sectionName,
+      input.conceptId,
+      now,
+    ]
+  );
+
+  return ClockSessionSchema.parse({
+    id,
+    title: cleanTitle,
+    mode: input.mode,
+    durationSeconds: safeDuration,
+    startedAt: input.startedAt,
+    endedAt: input.endedAt,
+    sectionName: input.sectionName,
+    conceptId: input.conceptId,
+    isCustomOverride: true,
+    updatedAt: now,
+    deletedAt: null,
+  });
+}
+
+export async function updateClockSession(params: {
+  id: string;
+  title: string;
+  sectionName: string | null;
+  conceptId: string | null;
+}): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE clock_sessions
+     SET title = ?, section_name = ?, concept_id = ?, is_custom_override = 1, updated_at = ?
+     WHERE id = ?`,
+    [(params.title.trim() || "Study Session").slice(0, 160), params.sectionName, params.conceptId, now, params.id]
+  );
+}
+
+export async function softDeleteClockSession(id: string): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE clock_sessions SET deleted_at = ?, updated_at = ? WHERE id = ?`,
+    [now, now, id]
+  );
+}
+
+export async function getActiveClockState(): Promise<ActiveClockState | null> {
+  const raw = await getAppMeta(META_ACTIVE_CLOCK);
+  if (!raw) return null;
+  try {
+    const parsed = ActiveClockStateSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveActiveClockState(
+  state: ActiveClockState | null
+): Promise<void> {
+  if (!state) {
+    const db = await getDb();
+    await db.runAsync(`DELETE FROM app_meta WHERE key = ?`, [META_ACTIVE_CLOCK]);
+    return;
+  }
+  await setAppMeta(META_ACTIVE_CLOCK, JSON.stringify(state));
+}
+
+export async function getPomodoroConfig(): Promise<PomodoroConfig> {
+  const raw = await getAppMeta(META_POMODORO_CONFIG);
+  if (!raw) return DEFAULT_POMODORO_CONFIG;
+  try {
+    const parsed = PomodoroConfigSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : DEFAULT_POMODORO_CONFIG;
+  } catch {
+    return DEFAULT_POMODORO_CONFIG;
+  }
+}
+
+export async function savePomodoroConfig(
+  config: PomodoroConfig
+): Promise<void> {
+  const safe = PomodoroConfigSchema.parse(config);
+  await setAppMeta(META_POMODORO_CONFIG, JSON.stringify(safe));
 }

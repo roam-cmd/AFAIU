@@ -1,6 +1,6 @@
 import "./global.css";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { BackHandler, Keyboard, Platform, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, BackHandler, Keyboard, Platform, View } from "react-native";
 import * as Notifications from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -15,6 +15,7 @@ import {
   FloatingNavBar,
   type NavTabId,
 } from "@/components/ui/FloatingNavBar";
+import { MiniTimerBar } from "@/components/ui/MiniTimerBar";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { ThemeProvider } from "@/components/ui/theme-provider";
 import {
@@ -27,6 +28,10 @@ import {
   type GridPulsePoint,
 } from "@/components/visuals/GridBackground";
 import { IntroGridOverlay } from "@/components/visuals/IntroGridOverlay";
+import {
+  ClockScreen,
+  type ClockPrefillTarget,
+} from "@/screens/ClockScreen";
 import { EditLessonScreen } from "@/screens/EditLessonScreen";
 import { FeynmanScreen } from "@/screens/FeynmanScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
@@ -44,21 +49,54 @@ import { calculateNextReview, isReviewDue } from "@/services/feynmanEngine";
 import {
   deleteSectionAndLessons,
   ensureSection,
+  getActiveClockState,
   getAppMeta,
+  getPomodoroConfig,
   initDatabase,
+  listClockSessions,
   listConceptLinks,
   listConcepts,
   listSections,
   removeConceptLink,
   renameSection,
+  saveActiveClockState,
+  saveClockSession,
   saveFeynmanReview,
+  savePomodoroConfig,
   setAppMeta,
+  softDeleteClockSession,
   softDeleteConcept,
   toggleConceptCompleted,
+  updateClockSession,
   updateConceptsOrder,
   upsertConceptLink,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
+import {
+  DEFAULT_POMODORO_CONFIG,
+  type ActiveClockState,
+  type ClockSession,
+  type PomodoroConfig,
+} from "@/schemas/clock";
+import {
+  MIN_SAVE_DURATION_SECONDS,
+  computeClockAnalytics,
+  computeElapsedMs,
+  formatStudyDuration,
+  getNextPomodoroPhase,
+  getPomodoroPhaseDurationMs,
+  isCountdownComplete,
+  toLocalDateKey,
+} from "@/services/clockEngine";
+import {
+  CLOCK_ACTION_FINISH,
+  CLOCK_ACTION_PAUSE,
+  CLOCK_ACTION_RESUME,
+  cancelClockCompletionAlarm,
+  dismissActiveClockNotification,
+  scheduleClockCompletionAlarm,
+  showActiveClockNotification,
+} from "@/services/clockNotificationService";
 import type { ConceptLink, Section } from "@/schemas/lesson";
 import { hasAnyAiKey } from "@/services/aiLessonService";
 import {
@@ -71,6 +109,7 @@ import { syncSpacedReviewNotifications } from "@/services/reviewNotificationServ
 type ScreenMode =
   | "home"
   | "tutorial"
+  | "clock"
   | "practice"
   | "journey"
   | "dateDial"
@@ -136,6 +175,24 @@ function AfaiuApp() {
   const [reviewQueueSlugs, setReviewQueueSlugs] = useState<string[]>([]);
   const [reviewQueueIndex, setReviewQueueIndex] = useState(0);
   const [pendingNotifReview, setPendingNotifReview] = useState(false);
+
+  // Productivity Clock & Study Record state
+  const [clockSessions, setClockSessions] = useState<ClockSession[]>([]);
+  const [activeClock, setActiveClock] = useState<ActiveClockState | null>(null);
+  const [pomodoroConfig, setPomodoroConfig] = useState<PomodoroConfig>(
+    DEFAULT_POMODORO_CONFIG
+  );
+  const [clockNowMs, setClockNowMs] = useState<number>(() => Date.now());
+  const [clockReturnTo, setClockReturnTo] = useState<
+    "home" | "section" | "detail"
+  >("home");
+  const [clockPrefillTarget, setClockPrefillTarget] =
+    useState<ClockPrefillTarget | null>(null);
+  const [clockNotice, setClockNotice] = useState<string | null>(null);
+  const [pendingClockAction, setPendingClockAction] = useState<
+    "open" | "pause" | "resume" | "finish" | null
+  >(null);
+  const completingClockRef = useRef(false);
   const [feynmanDirty, setFeynmanDirty] = useState(false);
   const [editDirty, setEditDirty] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -169,18 +226,33 @@ function AfaiuApp() {
     try {
       setError(null);
       await initDatabase();
-      const [conceptRows, sectionRows, linkRows, aiConnected, onboardingDone] =
-        await Promise.all([
-          listConcepts(),
-          listSections(),
-          listConceptLinks(),
-          hasAnyAiKey(),
-          getAppMeta("onboarding_completed"),
-        ]);
+      const [
+        conceptRows,
+        sectionRows,
+        linkRows,
+        aiConnected,
+        onboardingDone,
+        clockRows,
+        savedActiveClock,
+        savedPomoCfg,
+      ] = await Promise.all([
+        listConcepts(),
+        listSections(),
+        listConceptLinks(),
+        hasAnyAiKey(),
+        getAppMeta("onboarding_completed"),
+        listClockSessions(),
+        getActiveClockState(),
+        getPomodoroConfig(),
+      ]);
       setConcepts(conceptRows);
       setSections(sectionRows);
       setConceptLinks(linkRows);
       setHasAiKey(aiConnected);
+      setClockSessions(clockRows);
+      setActiveClock(savedActiveClock);
+      setPomodoroConfig(savedPomoCfg);
+      setClockNowMs(Date.now());
       if (onboardingDone !== "1") {
         setMode("tutorial");
       }
@@ -203,8 +275,17 @@ function AfaiuApp() {
   useEffect(() => {
     const handleResponse = (response: Notifications.NotificationResponse | null) => {
       if (!response) return;
-      const action = response.notification.request.content.data?.action;
-      if (action === "start_due_review") {
+      const actionId = response.actionIdentifier;
+      const dataAction = response.notification.request.content.data?.action;
+      if (actionId === CLOCK_ACTION_PAUSE) {
+        setPendingClockAction("pause");
+      } else if (actionId === CLOCK_ACTION_RESUME) {
+        setPendingClockAction("resume");
+      } else if (actionId === CLOCK_ACTION_FINISH) {
+        setPendingClockAction("finish");
+      } else if (dataAction === "open_clock") {
+        setPendingClockAction("open");
+      } else if (dataAction === "start_due_review") {
         setPendingNotifReview(true);
       }
     };
@@ -248,6 +329,271 @@ function AfaiuApp() {
     () => concepts.filter((c) => isReviewDue(c.nextReviewAt)).length,
     [concepts]
   );
+
+  const clockTodayKey = toLocalDateKey(clockNowMs);
+  const clockAnalytics = useMemo(
+    () =>
+      computeClockAnalytics(
+        clockSessions,
+        concepts,
+        new Date(`${clockTodayKey}T12:00:00`)
+      ),
+    [clockSessions, concepts, clockTodayKey]
+  );
+
+  const resolveLinkedNotifLabel = useCallback(
+    (state: ActiveClockState): string | null => {
+      const lesson = state.conceptId
+        ? concepts.find((c) => c.id === state.conceptId)?.title
+        : null;
+      const parts = [state.sectionName, lesson].filter(Boolean);
+      return parts.length > 0 ? parts.join(" · ") : null;
+    },
+    [concepts]
+  );
+
+  const handleStartClock = useCallback(
+    async (params: {
+      mode: "stopwatch" | "countdown" | "pomodoro";
+      title: string;
+      sectionName: string | null;
+      conceptId: string | null;
+      targetDurationMs: number | null;
+      pomodoroConfig?: PomodoroConfig;
+    }) => {
+      const now = Date.now();
+      const cfg = params.pomodoroConfig ?? pomodoroConfig;
+      const next: ActiveClockState = {
+        status: "running",
+        mode: params.mode,
+        phase: "focus",
+        title: params.title,
+        sectionName: params.sectionName,
+        conceptId: params.conceptId,
+        sessionStartedAtMs: now,
+        segmentStartedAtMs: now,
+        accumulatedMs: 0,
+        targetDurationMs: params.targetDurationMs,
+        pomodoroRound: 1,
+        pomodoroConfig: cfg,
+      };
+      setClockNotice(null);
+      setClockNowMs(now);
+      setActiveClock(next);
+      await saveActiveClockState(next);
+      await showActiveClockNotification(next, resolveLinkedNotifLabel(next));
+      await scheduleClockCompletionAlarm(next);
+    },
+    [pomodoroConfig, resolveLinkedNotifLabel]
+  );
+
+  const handlePauseClock = useCallback(async () => {
+    if (!activeClock || activeClock.status !== "running") return;
+    const now = Date.now();
+    const next: ActiveClockState = {
+      ...activeClock,
+      status: "paused",
+      accumulatedMs: computeElapsedMs(activeClock, now),
+      segmentStartedAtMs: null,
+    };
+    setClockNowMs(now);
+    setActiveClock(next);
+    await saveActiveClockState(next);
+    await cancelClockCompletionAlarm();
+    await showActiveClockNotification(next, resolveLinkedNotifLabel(next));
+  }, [activeClock, resolveLinkedNotifLabel]);
+
+  const handleResumeClock = useCallback(async () => {
+    if (!activeClock || activeClock.status !== "paused") return;
+    const now = Date.now();
+    const next: ActiveClockState = {
+      ...activeClock,
+      status: "running",
+      segmentStartedAtMs: now,
+    };
+    setClockNowMs(now);
+    setActiveClock(next);
+    await saveActiveClockState(next);
+    await showActiveClockNotification(next, resolveLinkedNotifLabel(next));
+    await scheduleClockCompletionAlarm(next);
+  }, [activeClock, resolveLinkedNotifLabel]);
+
+  const handleCompleteOrFinishClock = useCallback(
+    async (options?: {
+      stateOverride?: ActiveClockState;
+      autoCompleted?: boolean;
+      advancePomodoro?: boolean;
+    }) => {
+      const target = options?.stateOverride ?? activeClock;
+      if (!target || completingClockRef.current) return;
+      completingClockRef.current = true;
+      try {
+        const now = Date.now();
+        const rawElapsedMs =
+          options?.autoCompleted && target.targetDurationMs !== null
+            ? target.targetDurationMs
+            : computeElapsedMs(target, now);
+        const durationSeconds = Math.floor(rawElapsedMs / 1000);
+        const isFocusPhase = target.phase === "focus";
+
+        // Save focus sessions that meet the 10-second minimum guard
+        let savedNotice: string | null = null;
+        if (isFocusPhase && durationSeconds >= MIN_SAVE_DURATION_SECONDS) {
+          const exactCompletionMs =
+            options?.autoCompleted &&
+            target.targetDurationMs !== null &&
+            target.segmentStartedAtMs !== null
+              ? target.segmentStartedAtMs +
+                Math.max(0, target.targetDurationMs - target.accumulatedMs)
+              : now;
+          const endMs = Math.min(now, exactCompletionMs);
+          await saveClockSession({
+            title: target.title,
+            mode: target.mode,
+            durationSeconds,
+            startedAt: new Date(target.sessionStartedAtMs).toISOString(),
+            endedAt: new Date(Math.max(target.sessionStartedAtMs, endMs)).toISOString(),
+            sectionName: target.sectionName,
+            conceptId: target.conceptId,
+          });
+          const refreshed = await listClockSessions();
+          setClockSessions(refreshed);
+          savedNotice = `Saved ${formatStudyDuration(durationSeconds)} for "${target.title}".`;
+        } else if (isFocusPhase && durationSeconds > 0) {
+          savedNotice = `Session under ${MIN_SAVE_DURATION_SECONDS}s was not saved.`;
+        }
+
+        // Advance Pomodoro automatically between focus and break phases
+        if (target.mode === "pomodoro" && options?.advancePomodoro) {
+          const nextStep = getNextPomodoroPhase(
+            target.phase,
+            target.pomodoroRound,
+            target.pomodoroConfig
+          );
+          const nextDurationMs = getPomodoroPhaseDurationMs(
+            nextStep.phase,
+            target.pomodoroConfig
+          );
+          const nextState: ActiveClockState = {
+            ...target,
+            status: "running",
+            phase: nextStep.phase,
+            pomodoroRound: nextStep.round,
+            sessionStartedAtMs: now,
+            segmentStartedAtMs: now,
+            accumulatedMs: 0,
+            targetDurationMs: nextDurationMs,
+          };
+          setClockNowMs(now);
+          setActiveClock(nextState);
+          await saveActiveClockState(nextState);
+          await showActiveClockNotification(
+            nextState,
+            resolveLinkedNotifLabel(nextState)
+          );
+          await scheduleClockCompletionAlarm(nextState);
+          setClockNotice(
+            savedNotice ??
+              (nextStep.phase === "focus"
+                ? `Break ended — Focus Round #${nextStep.round} started.`
+                : "Break started.")
+          );
+          return;
+        }
+
+        setActiveClock(null);
+        await saveActiveClockState(null);
+        await cancelClockCompletionAlarm();
+        await dismissActiveClockNotification();
+        if (savedNotice) setClockNotice(savedNotice);
+      } finally {
+        completingClockRef.current = false;
+      }
+    },
+    [activeClock, resolveLinkedNotifLabel]
+  );
+
+  const handleDiscardClock = useCallback(async () => {
+    setActiveClock(null);
+    await saveActiveClockState(null);
+    await cancelClockCompletionAlarm();
+    await dismissActiveClockNotification();
+    setClockNotice("Timer discarded.");
+  }, []);
+
+  // Immediately auto-complete a restored timer on cold start if it passed 00:00 while closed
+  useEffect(() => {
+    if (loading || !activeClock || activeClock.status !== "running") return;
+    if (isCountdownComplete(activeClock, Date.now())) {
+      void handleCompleteOrFinishClock({
+        stateOverride: activeClock,
+        autoCompleted: true,
+        advancePomodoro: activeClock.mode === "pomodoro",
+      });
+    }
+  }, [loading, activeClock, handleCompleteOrFinishClock]);
+
+  // Drift-free 1-second tick only when running
+  useEffect(() => {
+    if (!activeClock || activeClock.status !== "running") return;
+    const id = setInterval(() => {
+      const now = Date.now();
+      setClockNowMs(now);
+      if (isCountdownComplete(activeClock, now)) {
+        void handleCompleteOrFinishClock({
+          stateOverride: activeClock,
+          autoCompleted: true,
+          advancePomodoro: activeClock.mode === "pomodoro",
+        });
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [activeClock, handleCompleteOrFinishClock]);
+
+  // Immediately catch up wall-clock time when app returns from background
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") return;
+      const now = Date.now();
+      setClockNowMs(now);
+      if (
+        activeClock &&
+        activeClock.status === "running" &&
+        isCountdownComplete(activeClock, now)
+      ) {
+        void handleCompleteOrFinishClock({
+          stateOverride: activeClock,
+          autoCompleted: true,
+          advancePomodoro: activeClock.mode === "pomodoro",
+        });
+      }
+    });
+    return () => sub.remove();
+  }, [activeClock, handleCompleteOrFinishClock]);
+
+  // Handle upper notification bar action buttons (Pause / Resume / Finish / Open)
+  useEffect(() => {
+    if (!pendingClockAction || loading) return;
+    const action = pendingClockAction;
+    setPendingClockAction(null);
+    void Notifications.clearLastNotificationResponseAsync?.();
+    if (action === "open") {
+      setClockReturnTo("home");
+      setMode("clock");
+    } else if (action === "pause") {
+      void handlePauseClock();
+    } else if (action === "resume") {
+      void handleResumeClock();
+    } else if (action === "finish") {
+      void handleCompleteOrFinishClock();
+    }
+  }, [
+    pendingClockAction,
+    loading,
+    handlePauseClock,
+    handleResumeClock,
+    handleCompleteOrFinishClock,
+  ]);
 
   const hasUnsavedImportDraft = useMemo(
     () =>
@@ -376,6 +722,16 @@ function AfaiuApp() {
         setMode("home");
         return true;
       }
+      if (mode === "clock") {
+        setMode(
+          clockReturnTo === "detail" && selectedSlug
+            ? "detail"
+            : clockReturnTo === "section" && activeSectionName
+              ? "section"
+              : "home"
+        );
+        return true;
+      }
       if (mode === "practice" && !practiceSessionActive) {
         setMode("home");
         return true;
@@ -414,6 +770,8 @@ function AfaiuApp() {
     pendingConfirm,
     practiceSessionActive,
     activeSectionName,
+    clockReturnTo,
+    selectedSlug,
     requestCloseEdit,
     requestCloseFeynman,
     requestCloseImport,
@@ -752,6 +1110,34 @@ function AfaiuApp() {
         </View>
       ) : null}
 
+      {/* Live Floating Mini-Timer Bar across screens when active */}
+      {activeClock &&
+      !showUpdateTakeover &&
+      mode !== "clock" &&
+      mode !== "tutorial" ? (
+        <MiniTimerBar
+          activeClock={activeClock}
+          nowMs={clockNowMs}
+          onOpenClock={() => {
+            setClockReturnTo(
+              mode === "detail"
+                ? "detail"
+                : mode === "section"
+                  ? "section"
+                  : "home"
+            );
+            setMode("clock");
+          }}
+          onTogglePause={() => {
+            if (activeClock.status === "running") {
+              void handlePauseClock();
+            } else {
+              void handleResumeClock();
+            }
+          }}
+        />
+      ) : null}
+
       {showUpdateTakeover && otaUpdate ? (
         <UpdateAvailableScreen
           releaseLabel={otaUpdate.releaseLabel}
@@ -759,7 +1145,59 @@ function AfaiuApp() {
           onApplyUpdate={fetchAndReloadOtaUpdate}
           onSkipOffline={() => setDismissedUpdate(true)}
         />
-      ) : mode === "feynman" || mode === "edit" ? null : mode === "tutorial" ? (
+      ) : mode === "feynman" || mode === "edit" ? null : mode === "clock" ? (
+        <ClockScreen
+          activeClock={activeClock}
+          nowMs={clockNowMs}
+          sessions={clockSessions}
+          concepts={concepts}
+          folderNames={sectionNameList}
+          pomodoroConfig={pomodoroConfig}
+          prefillTarget={clockPrefillTarget}
+          clockNotice={clockNotice}
+          onDismissNotice={() => setClockNotice(null)}
+          onStartTimer={handleStartClock}
+          onPauseTimer={handlePauseClock}
+          onResumeTimer={handleResumeClock}
+          onFinishTimer={() => handleCompleteOrFinishClock()}
+          onDiscardTimer={handleDiscardClock}
+          onSkipPomodoroPhase={() =>
+            handleCompleteOrFinishClock({ advancePomodoro: true })
+          }
+          onUpdatePomodoroConfig={async (cfg) => {
+            await savePomodoroConfig(cfg);
+            setPomodoroConfig(cfg);
+          }}
+          onLogManualSession={async (input) => {
+            await saveClockSession({ ...input, mode: "manual" });
+            const refreshed = await listClockSessions();
+            setClockSessions(refreshed);
+            setClockNotice(
+              `Logged ${formatStudyDuration(input.durationSeconds)} for "${input.title}".`
+            );
+          }}
+          onUpdateSession={async (params) => {
+            await updateClockSession(params);
+            const refreshed = await listClockSessions();
+            setClockSessions(refreshed);
+          }}
+          onDeleteSession={async (id) => {
+            await softDeleteClockSession(id);
+            const refreshed = await listClockSessions();
+            setClockSessions(refreshed);
+          }}
+          onBack={() => {
+            setClockPrefillTarget(null);
+            setMode(
+              clockReturnTo === "detail" && selectedSlug
+                ? "detail"
+                : clockReturnTo === "section" && activeSectionName
+                  ? "section"
+                  : "home"
+            );
+          }}
+        />
+      ) : mode === "tutorial" ? (
         <OnboardingTutorialScreen
           onFinish={() => {
             void setAppMeta("onboarding_completed", "1");
@@ -772,6 +1210,7 @@ function AfaiuApp() {
           selectedDate={selectedDate}
           completionsByDate={completionsByDate}
           dueByDate={dueByDate}
+          studySecondsByDate={clockAnalytics.byDateKey}
           onSelectDate={setSelectedDate}
           onStartReviewForDate={handleStartReviewForDate}
           onOpenConcept={(slug) => {
@@ -828,16 +1267,23 @@ function AfaiuApp() {
         <SettingsScreen
           onAiKeyChanged={setHasAiKey}
           onLibrarySynced={async () => {
-            const [refreshedConcepts, refreshedSections, refreshedLinks, updateStatus] =
-              await Promise.all([
-                listConcepts(),
-                listSections(),
-                listConceptLinks(),
-                checkForOtaUpdate(),
-              ]);
+            const [
+              refreshedConcepts,
+              refreshedSections,
+              refreshedLinks,
+              refreshedClock,
+              updateStatus,
+            ] = await Promise.all([
+              listConcepts(),
+              listSections(),
+              listConceptLinks(),
+              listClockSessions(),
+              checkForOtaUpdate(),
+            ]);
             setConcepts(refreshedConcepts);
             setSections(refreshedSections);
             setConceptLinks(refreshedLinks);
+            setClockSessions(refreshedClock);
             if (updateStatus.available) {
               setDismissedUpdate(false);
               setOtaUpdate(updateStatus);
@@ -881,6 +1327,7 @@ function AfaiuApp() {
           conceptLinks={conceptLinks}
           existingSections={sectionNameList}
           hasAiKey={hasAiKey}
+          studiedSeconds={clockAnalytics.secondsByConceptId.get(activeConcept.id) ?? 0}
           onBack={() => {
             setSelectedSlug(null);
             setMode(activeSectionName ? "section" : "home");
@@ -890,6 +1337,15 @@ function AfaiuApp() {
             setEditDirty(false);
             setSelectedSlug(concept.slug);
             setMode("edit");
+          }}
+          onStartFocusTimer={() => {
+            setClockPrefillTarget({
+              sectionName: activeConcept.category,
+              conceptId: activeConcept.id,
+              title: activeConcept.title,
+            });
+            setClockReturnTo("detail");
+            setMode("clock");
           }}
           onLessonUpdated={async (updatedConcept) => {
             const [refreshedConcepts, refreshedSections, refreshedLinks] =
@@ -925,9 +1381,19 @@ function AfaiuApp() {
         <SectionDetailScreen
           sectionName={activeSectionName}
           concepts={sectionConcepts}
+          studiedSeconds={clockAnalytics.secondsBySection.get(activeSectionName) ?? 0}
           onBack={() => {
             setActiveSectionName(null);
             setMode("home");
+          }}
+          onStartFocusTimer={() => {
+            setClockPrefillTarget({
+              sectionName: activeSectionName,
+              conceptId: null,
+              title: `${activeSectionName} Study`,
+            });
+            setClockReturnTo("section");
+            setMode("clock");
           }}
           onOpenConcept={(slug) => {
             const target = concepts.find((c) => c.slug === slug);
@@ -955,6 +1421,12 @@ function AfaiuApp() {
           loading={loading}
           error={error}
           hasAiKey={hasAiKey}
+          clockRunning={activeClock?.status === "running"}
+          onOpenClock={() => {
+            setClockPrefillTarget(null);
+            setClockReturnTo("home");
+            setMode("clock");
+          }}
           onOpenDateDial={() => setMode("dateDial")}
           onCreateSection={handleCreateSection}
           onRenameSection={handleRenameSection}
