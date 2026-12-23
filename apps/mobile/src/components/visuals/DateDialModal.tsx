@@ -34,10 +34,11 @@ interface DateDialModalProps {
   completionsByDate: Map<string, number>;
   dueByDate: Map<string, number>;
   studySecondsByDate?: Map<string, number>;
+  initialViewMode?: "dial" | "list";
   onSelectDate: (date: Date) => void;
-  onStartReviewForDate?: (dateKey: string) => void;
+  onStartReviewForDate?: (dateKey: string, sourceView?: "dial" | "list") => void;
   onOpenConcept?: (slug: string) => void;
-  onStartFeynmanConcept?: (slug: string) => void;
+  onStartFeynmanConcept?: (slug: string, sourceView?: "dial" | "list") => void;
   onClose: () => void;
   onGridTap?: (x: number, y: number) => void;
 }
@@ -189,6 +190,7 @@ export function DateDialModal({
   completionsByDate,
   dueByDate,
   studySecondsByDate,
+  initialViewMode = "dial",
   onSelectDate,
   onStartReviewForDate,
   onOpenConcept,
@@ -196,7 +198,7 @@ export function DateDialModal({
   onClose,
   onGridTap,
 }: DateDialModalProps) {
-  const [viewMode, setViewMode] = useState<"dial" | "list">("dial");
+  const [viewMode, setViewMode] = useState<"dial" | "list">(initialViewMode);
   const [calMonth, setCalMonth] = useState<Date>(
     () => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
   );
@@ -707,7 +709,7 @@ export function DateDialModal({
               <Button
                 variant="default"
                 size="sm"
-                onPress={() => onStartReviewForDate(selectedDayGroup.dateKey)}
+                onPress={() => onStartReviewForDate(selectedDayGroup.dateKey, "list")}
               >
                 {`Review All ${selectedDayGroup.items.length} Due Today`}
               </Button>
@@ -752,7 +754,7 @@ export function DateDialModal({
                             color={selectedDayGroup.isToday ? "#000000" : "#FFFFFF"}
                           />
                         }
-                        onPress={() => onStartFeynmanConcept(item.slug)}
+                        onPress={() => onStartFeynmanConcept(item.slug, "list")}
                       >
                         Review
                       </Button>
@@ -886,7 +888,7 @@ export function DateDialModal({
                 onPress={() => {
                   onSelectDate(focusedDate);
                   onClose();
-                  onStartReviewForDate(focusedKey);
+                  onStartReviewForDate(focusedKey, "dial");
                 }}
               >
                 {`Start Feynman Review (${focusedDue} due)`}

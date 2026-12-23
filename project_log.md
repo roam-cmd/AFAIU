@@ -734,3 +734,10 @@
 - **What changed:** Removed nested per-card `entering={FadeInDown.delay(...)}` animations inside `apps/mobile/src/screens/SectionDetailScreen.tsx` (Reanimated 4 + Fabric race with parent `FadeInRight` could leave cards invisible/offset and unclickable after pressing Back).
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Return to Date Dial or All Schedules After Feynman Review
+- **What changed:**
+  - Added `initialViewMode` and passed `sourceView` (`"dial" | "list"`) through `onStartReviewForDate` and `onStartFeynmanConcept` in `apps/mobile/src/components/visuals/DateDialModal.tsx`.
+  - Widened `feynmanReturnTo` to include `"dateDial"` and added `dateDialInitialView` state in `apps/mobile/App.tsx`, so completing or exiting a Feynman session launched from Date Dial or All Schedules returns directly to that exact view instead of the lesson's folder.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
+- **Next steps:** Run `--update` to publish via OTA.

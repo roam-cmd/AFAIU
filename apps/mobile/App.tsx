@@ -172,8 +172,9 @@ function AfaiuApp() {
   >("home");
   const [importReturnTo, setImportReturnTo] = useState<"home" | "section">("home");
   const [feynmanReturnTo, setFeynmanReturnTo] = useState<
-    "home" | "section" | "detail"
+    "home" | "section" | "detail" | "dateDial"
   >("detail");
+  const [dateDialInitialView, setDateDialInitialView] = useState<"dial" | "list">("dial");
   const [reviewQueueSlugs, setReviewQueueSlugs] = useState<string[]>([]);
   const [reviewQueueIndex, setReviewQueueIndex] = useState(0);
   const [pendingNotifReview, setPendingNotifReview] = useState(false);
@@ -753,6 +754,9 @@ function AfaiuApp() {
     setReviewQueueIndex(0);
     if (feynmanReturnTo === "detail" && selectedSlug) {
       setMode("detail");
+    } else if (feynmanReturnTo === "dateDial") {
+      setSelectedSlug(null);
+      setMode("dateDial");
     } else if (feynmanReturnTo === "section" && activeSectionName) {
       setSelectedSlug(null);
       setMode("section");
@@ -1002,7 +1006,10 @@ function AfaiuApp() {
     }
   };
 
-  const handleStartReviewForDate = (dateKey: string) => {
+  const handleStartReviewForDate = (
+    dateKey: string,
+    sourceView: "dial" | "list" = "dial"
+  ) => {
     const todayStr = toDateKey(new Date());
     const dueSlugs = concepts
       .filter((c) => {
@@ -1014,10 +1021,11 @@ function AfaiuApp() {
       .map((c) => c.slug);
 
     if (dueSlugs.length === 0) return;
+    setDateDialInitialView(sourceView);
     setReviewQueueSlugs(dueSlugs);
     setReviewQueueIndex(0);
     setSelectedSlug(dueSlugs[0]);
-    setFeynmanReturnTo("home");
+    setFeynmanReturnTo("dateDial");
     setMode("feynman");
   };
 
@@ -1169,8 +1177,12 @@ function AfaiuApp() {
                 setReviewQueueSlugs([]);
                 setReviewQueueIndex(0);
                 setFeynmanDirty(false);
-                setActiveSectionName(lessonFolder);
-                setMode("section");
+                if (feynmanReturnTo === "dateDial") {
+                  setMode("dateDial");
+                } else {
+                  setActiveSectionName(lessonFolder);
+                  setMode("section");
+                }
               }
             }}
           />
@@ -1316,6 +1328,7 @@ function AfaiuApp() {
           completionsByDate={completionsByDate}
           dueByDate={dueByDate}
           studySecondsByDate={clockAnalytics.byDateKey}
+          initialViewMode={dateDialInitialView}
           onSelectDate={setSelectedDate}
           onStartReviewForDate={handleStartReviewForDate}
           onOpenConcept={(slug) => {
@@ -1323,14 +1336,18 @@ function AfaiuApp() {
             setSelectedSlug(slug);
             setMode("detail");
           }}
-          onStartFeynmanConcept={(slug) => {
+          onStartFeynmanConcept={(slug, sourceView = "list") => {
+            setDateDialInitialView(sourceView);
             setReviewQueueSlugs([]);
             setReviewQueueIndex(0);
             setSelectedSlug(slug);
-            setFeynmanReturnTo("home");
+            setFeynmanReturnTo("dateDial");
             setMode("feynman");
           }}
-          onClose={() => setMode("home")}
+          onClose={() => {
+            setDateDialInitialView("dial");
+            setMode("home");
+          }}
           onGridTap={handleGridTap}
         />
       ) : mode === "practice" ? (
