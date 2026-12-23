@@ -45,10 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.33",
+      "releaseLabel": "v1.1.34",
       "releaseNotes": [
-        "Fixed Android keyboard clipboard pastes delaying JSON detection until you long-pressed a word.",
-        "Disabled autocorrect/spellcheck/auto-capitalize on the Add Lesson paste box so large pastes commit immediately."
+        "Fixed the Edit button getting cut off on lesson pages with long folder names by moving badges to their own row.",
+        "Fixed Android keyboard clipboard and long-press Paste delaying JSON detection by syncing immediately when the cursor jumps."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

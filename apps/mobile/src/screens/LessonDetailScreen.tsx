@@ -305,17 +305,11 @@ export function LessonDetailScreen({
         basePaddingBottom={64}
       >
         <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
-          <View className="flex-row items-center justify-between mb-4 gap-2">
+          <View className="flex-row items-center justify-between mb-3 gap-2">
             <Button variant="outline" size="sm" onPress={onBack}>
               Back
             </Button>
-            <View className="flex-row flex-wrap items-center justify-end gap-2">
-              <Badge variant="outline">{concept.category}</Badge>
-              {studiedSeconds > 0 ? (
-                <Badge variant="outline">
-                  {`Studied ${formatStudyDuration(studiedSeconds)}`}
-                </Badge>
-              ) : null}
+            <View className="flex-row items-center gap-2">
               {onStartFocusTimer ? (
                 <Button
                   variant="outline"
@@ -335,6 +329,14 @@ export function LessonDetailScreen({
                 Edit
               </Button>
             </View>
+          </View>
+          <View className="flex-row flex-wrap items-center gap-2 mb-3">
+            <Badge variant="outline">{concept.category}</Badge>
+            {studiedSeconds > 0 ? (
+              <Badge variant="outline">
+                {`Studied ${formatStudyDuration(studiedSeconds)}`}
+              </Badge>
+            ) : null}
           </View>
           <Text variant="h2" className="text-foreground">
             {concept.title}

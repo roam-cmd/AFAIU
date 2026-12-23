@@ -701,3 +701,10 @@
 - **What changed:** Disabled `autoCorrect`, `spellCheck`, and `autoCapitalize` on the multiline import `<Input>` in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx` and added an `onEndEditing` fallback sync so Android keyboard clipboard pastes commit immediately instead of waiting for a long-press/selection event.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-23 — Fixed Cut-Off Edit Button & Android Clipboard Paste Desync
+- **What changed:**
+  - **2-row lesson header (`apps/mobile/src/screens/LessonDetailScreen.tsx`):** Moved the folder badge and `Studied Xh Ym` badge onto a wrapping row below `Back` / `Focus` / `Edit`, so long folder names like `"Database Optimizations"` never push `Edit` off the right edge.
+  - **`onSelectionChange` clipboard sync (`apps/mobile/src/components/lessons/ImportLessonSheet.tsx`):** Detects when Android keyboard clipboard paste advances `selection.end` past `draft.content.length` without flushing `onChangeText`, and pulls the clipboard immediately via `Clipboard.getStringAsync()` so `JSON DETECTED`, `Clear`, and `Auto: <Folder>` appear immediately without long-pressing.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
+- **Next steps:** Run `--update` to publish via OTA.

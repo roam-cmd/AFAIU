@@ -452,6 +452,25 @@ export function ImportLessonSheet({
                 onChangeDraft((prev) => ({ ...prev, content: text, aiDraft: null }));
               }
             }}
+            onSelectionChange={(e) => {
+              // Android keyboard clipboard pastes sometimes advance the cursor
+              // before flushing onChangeText; if selection.end exceeds React state,
+              // pull the clipboard immediately so JSON detection fires without long-press.
+              const cursorEnd = e.nativeEvent.selection.end;
+              if (cursorEnd > draft.content.length + 1) {
+                void Clipboard.getStringAsync().then((clip) => {
+                  if (clip && clip.length >= cursorEnd && clip !== draft.content) {
+                    setForceNotesMode(false);
+                    setForceJsonMode(false);
+                    onChangeDraft((prev) =>
+                      prev.content.length < clip.length
+                        ? { ...prev, content: clip, aiDraft: null }
+                        : prev
+                    );
+                  }
+                });
+              }
+            }}
             onEndEditing={(e) => {
               const latest = e.nativeEvent.text;
               if (typeof latest === "string" && latest !== draft.content) {
