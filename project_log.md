@@ -755,3 +755,13 @@
   - Updated the corresponding assertion in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`26/26` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-24 — Unified App-Wide Navigation History Stack
+- **What changed:**
+  - Created pure, unit-tested `apps/mobile/src/services/navStack.ts` (`NavEntry`, `pushNavEntry` with duplicate-top dedupe, `popNavEntry`, `patchTopNavEntry`, `replaceTopNavEntry`, `stripDeletedLessonEntries`, `createHomeEntry`, `createTabEntry`).
+  - Refactored `apps/mobile/App.tsx` to replace all 5 ad-hoc return states (`settingsReturnTo`, `importReturnTo`, `feynmanReturnTo`, `clockReturnTo`, `dateDialInitialView`) with a single `navStack` source of truth (verified 0 stray `setMode`/`setSelectedSlug`/`setActiveSectionName` calls remain).
+  - Wired `onTabChange` on `apps/mobile/src/screens/ClockScreen.tsx` and `onViewModeChange` on `apps/mobile/src/components/visuals/DateDialModal.tsx` so sub-tabs (`Timer`/`Record`, `Date Dial`/`All Schedules`) are preserved across Back navigation.
+  - Preserved draft-retention when jumping from `FeynmanScreen` or `EditLessonScreen` to `Settings`, clean bottom-dock tab resets (hardware Back returns to Home first), chained lesson history (`Lesson A → Lesson B → Back → Lesson A`), `Import → Save` replacement (`Back` returns to caller), and safe stripping of deleted lessons.
+  - Added comprehensive unit test in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
+- **Next steps:** Run `--update` to publish via OTA.

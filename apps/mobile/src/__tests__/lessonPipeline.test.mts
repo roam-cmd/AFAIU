@@ -58,6 +58,15 @@ import {
   splitElapsedByLocalDay,
 } from "../services/clockEngine.ts";
 import {
+  createHomeEntry,
+  createTabEntry,
+  patchTopNavEntry,
+  popNavEntry,
+  pushNavEntry,
+  replaceTopNavEntry,
+  stripDeletedLessonEntries,
+} from "../services/navStack.ts";
+import {
   buildAdaptiveWarmUp,
   buildLessonDigest,
   calculateNextReview,
@@ -1020,4 +1029,57 @@ test("clockEngine computes drift-free elapsed/remaining, pomodoro transitions, a
   const single = splitElapsedByLocalDay(lateNight, sameDayEnd, 900);
   assert.equal(single.length, 1);
   assert.equal(single[0]?.durationSeconds, 900);
+});
+
+test("navStack preserves exact Back history across lessons, tabs, sub-views, and deletes", () => {
+  // Home -> Folder -> Lesson A -> Connected Lesson B -> Mini-Timer Clock -> Back pops step-by-step
+  let stack = [createHomeEntry()];
+  stack = pushNavEntry(stack, { ...createHomeEntry(), mode: "section", activeSectionName: "Databases" });
+  stack = pushNavEntry(stack, { ...createHomeEntry(), mode: "detail", selectedSlug: "lesson-a", activeSectionName: "Databases" });
+  stack = pushNavEntry(stack, { ...createHomeEntry(), mode: "detail", selectedSlug: "lesson-b", activeSectionName: "Databases" });
+  stack = pushNavEntry(stack, { ...createHomeEntry(), mode: "clock", selectedSlug: "lesson-b", activeSectionName: "Databases" });
+
+  // Double-tap push does not duplicate top entry
+  const deduped = pushNavEntry(stack, { ...createHomeEntry(), mode: "clock", selectedSlug: "lesson-b", activeSectionName: "Databases" });
+  assert.equal(deduped.length, stack.length);
+
+  let res = popNavEntry(stack);
+  assert.equal(res.previous.mode, "detail");
+  assert.equal(res.previous.selectedSlug, "lesson-b");
+
+  res = popNavEntry(res.stack);
+  assert.equal(res.previous.mode, "detail");
+  assert.equal(res.previous.selectedSlug, "lesson-a");
+
+  res = popNavEntry(res.stack);
+  assert.equal(res.previous.mode, "section");
+  assert.equal(res.previous.activeSectionName, "Databases");
+
+  res = popNavEntry(res.stack);
+  assert.equal(res.previous.mode, "home");
+
+  // DateDial "list" -> Feynman -> Back restores "list"
+  let ddStack = [createHomeEntry(), createTabEntry("dateDial", "dial")];
+  ddStack = patchTopNavEntry(ddStack, { dateDialView: "list" });
+  ddStack = pushNavEntry(ddStack, { ...createHomeEntry(), mode: "feynman", selectedSlug: "due-1" });
+  const backFromFeynman = popNavEntry(ddStack);
+  assert.equal(backFromFeynman.previous.mode, "dateDial");
+  assert.equal(backFromFeynman.previous.dateDialView, "list");
+
+  // Import -> Save replaces Import with new Lesson Detail so Back returns to Folder
+  let impStack = [createHomeEntry(), { ...createHomeEntry(), mode: "section", activeSectionName: "Linux" }];
+  impStack = pushNavEntry(impStack, { ...createHomeEntry(), mode: "import", activeSectionName: "Linux" });
+  impStack = replaceTopNavEntry(impStack, { ...createHomeEntry(), mode: "detail", selectedSlug: "new-lesson", activeSectionName: "Linux" });
+  assert.equal(popNavEntry(impStack).previous.mode, "section");
+
+  // Deleting lesson-b while in Edit drops both edit+detail for lesson-b and lands back on lesson-a
+  const editStack = [
+    createHomeEntry(),
+    { ...createHomeEntry(), mode: "section", activeSectionName: "Databases" },
+    { ...createHomeEntry(), mode: "detail", selectedSlug: "lesson-a", activeSectionName: "Databases" },
+    { ...createHomeEntry(), mode: "detail", selectedSlug: "lesson-b", activeSectionName: "Databases" },
+    { ...createHomeEntry(), mode: "edit", selectedSlug: "lesson-b", activeSectionName: "Databases" },
+  ];
+  const afterDelete = stripDeletedLessonEntries(editStack, ["lesson-b"]);
+  assert.equal(afterDelete[afterDelete.length - 1]?.selectedSlug, "lesson-a");
 });

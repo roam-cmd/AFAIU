@@ -59,6 +59,7 @@ interface ClockScreenProps {
   folderNames: string[];
   pomodoroConfig: PomodoroConfig;
   initialTab?: "timer" | "record";
+  onTabChange?: (tab: "timer" | "record") => void;
   prefillTarget?: ClockPrefillTarget | null;
   clockNotice?: string | null;
   onDismissNotice: () => void;
@@ -121,6 +122,7 @@ export function ClockScreen({
   folderNames,
   pomodoroConfig,
   initialTab = "timer",
+  onTabChange,
   prefillTarget,
   clockNotice,
   onDismissNotice,
@@ -469,7 +471,10 @@ export function ClockScreen({
               return (
                 <Pressable
                   key={id}
-                  onPress={() => setTab(id)}
+                  onPress={() => {
+                    setTab(id);
+                    onTabChange?.(id);
+                  }}
                   className={`flex-1 rounded-md py-2 items-center ${
                     active ? "bg-foreground" : "bg-transparent"
                   }`}
@@ -1681,6 +1686,7 @@ export function ClockScreen({
                                     hitSlop={8}
                                     onPress={() => {
                                       setTab("timer");
+                                      onTabChange?.("timer");
                                       void onContinueStopwatch(session);
                                     }}
                                     className="flex-row items-center gap-1 rounded-md border border-border bg-background px-2 py-1 active:opacity-75"

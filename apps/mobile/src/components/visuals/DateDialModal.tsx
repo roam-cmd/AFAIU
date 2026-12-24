@@ -35,6 +35,7 @@ interface DateDialModalProps {
   dueByDate: Map<string, number>;
   studySecondsByDate?: Map<string, number>;
   initialViewMode?: "dial" | "list";
+  onViewModeChange?: (view: "dial" | "list") => void;
   onSelectDate: (date: Date) => void;
   onStartReviewForDate?: (dateKey: string, sourceView?: "dial" | "list") => void;
   onOpenConcept?: (slug: string) => void;
@@ -191,6 +192,7 @@ export function DateDialModal({
   dueByDate,
   studySecondsByDate,
   initialViewMode = "dial",
+  onViewModeChange,
   onSelectDate,
   onStartReviewForDate,
   onOpenConcept,
@@ -476,7 +478,10 @@ export function DateDialModal({
         {/* View Toggle: Date Dial vs All Spaced Repetition Schedules */}
         <View className="flex-row rounded-xl border border-border bg-card p-1 gap-1">
           <Pressable
-            onPress={() => setViewMode("dial")}
+            onPress={() => {
+              setViewMode("dial");
+              onViewModeChange?.("dial");
+            }}
             className={`flex-1 rounded-lg py-2 items-center ${
               viewMode === "dial" ? "bg-foreground" : "bg-transparent"
             }`}
@@ -490,7 +495,10 @@ export function DateDialModal({
             </Text>
           </Pressable>
           <Pressable
-            onPress={() => setViewMode("list")}
+            onPress={() => {
+              setViewMode("list");
+              onViewModeChange?.("list");
+            }}
             className={`flex-1 rounded-lg py-2 items-center ${
               viewMode === "list" ? "bg-foreground" : "bg-transparent"
             }`}

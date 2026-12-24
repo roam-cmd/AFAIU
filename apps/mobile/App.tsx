@@ -47,6 +47,19 @@ import { SettingsScreen } from "@/screens/SettingsScreen";
 import { UpdateAvailableScreen } from "@/screens/UpdateAvailableScreen";
 import { calculateNextReview, isReviewDue } from "@/services/feynmanEngine";
 import {
+  createHomeEntry,
+  createTabEntry,
+  patchTopNavEntry,
+  popNavEntry,
+  pushNavEntry,
+  replaceTopNavEntry,
+  stripDeletedLessonEntries,
+  type ClockTabMode,
+  type DateDialViewMode,
+  type NavEntry,
+  type ScreenMode,
+} from "@/services/navStack";
+import {
   deleteSectionAndLessons,
   ensureSection,
   extendClockSession,
@@ -109,20 +122,6 @@ import {
 } from "@/services/appUpdates";
 import { syncSpacedReviewNotifications } from "@/services/reviewNotificationService";
 
-type ScreenMode =
-  | "home"
-  | "tutorial"
-  | "clock"
-  | "practice"
-  | "journey"
-  | "dateDial"
-  | "section"
-  | "detail"
-  | "edit"
-  | "feynman"
-  | "import"
-  | "settings";
-
 type PendingConfirm =
   | {
       kind: "discardImport" | "discardSettings" | "exitFeynman" | "discardEdit";
@@ -165,17 +164,68 @@ function AfaiuApp() {
   const [sections, setSections] = useState<Section[]>([]);
   const [conceptLinks, setConceptLinks] = useState<ConceptLink[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
-  const [activeSectionName, setActiveSectionName] = useState<string | null>(null);
-  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
-  const [mode, setMode] = useState<ScreenMode>("home");
-  const [settingsReturnTo, setSettingsReturnTo] = useState<
-    "home" | "import" | "feynman" | "edit"
-  >("home");
-  const [importReturnTo, setImportReturnTo] = useState<"home" | "section">("home");
-  const [feynmanReturnTo, setFeynmanReturnTo] = useState<
-    "home" | "section" | "detail" | "dateDial"
-  >("detail");
-  const [dateDialInitialView, setDateDialInitialView] = useState<"dial" | "list">("dial");
+  const [navStack, setNavStack] = useState<NavEntry[]>(() => [createHomeEntry()]);
+  const currentNav = navStack[navStack.length - 1] ?? createHomeEntry();
+  const previousNav = navStack.length >= 2 ? navStack[navStack.length - 2] : null;
+  const mode = currentNav.mode;
+  const activeSectionName = currentNav.activeSectionName;
+  const selectedSlug = currentNav.selectedSlug;
+
+  const pushNav = useCallback((partial: {
+    mode: ScreenMode;
+    selectedSlug?: string | null;
+    activeSectionName?: string | null;
+    dateDialView?: DateDialViewMode;
+    clockTab?: ClockTabMode;
+  }) => {
+    setNavStack((prev) =>
+      pushNavEntry(prev, {
+        mode: partial.mode,
+        selectedSlug: partial.selectedSlug ?? null,
+        activeSectionName: partial.activeSectionName ?? null,
+        dateDialView: partial.dateDialView ?? "dial",
+        clockTab: partial.clockTab ?? "timer",
+      })
+    );
+  }, []);
+
+  const popNav = useCallback(() => {
+    setNavStack((prev) => popNavEntry(prev).stack);
+  }, []);
+
+  const patchTopNav = useCallback((patch: Partial<NavEntry>) => {
+    setNavStack((prev) => patchTopNavEntry(prev, patch));
+  }, []);
+
+  const replaceTopNav = useCallback((partial: {
+    mode: ScreenMode;
+    selectedSlug?: string | null;
+    activeSectionName?: string | null;
+    dateDialView?: DateDialViewMode;
+    clockTab?: ClockTabMode;
+  }) => {
+    setNavStack((prev) =>
+      replaceTopNavEntry(prev, {
+        mode: partial.mode,
+        selectedSlug: partial.selectedSlug ?? null,
+        activeSectionName: partial.activeSectionName ?? null,
+        dateDialView: partial.dateDialView ?? "dial",
+        clockTab: partial.clockTab ?? "timer",
+      })
+    );
+  }, []);
+
+  const resetToTab = useCallback(
+    (tab: "home" | "practice" | "journey" | "dateDial") => {
+      if (tab === "home") {
+        setNavStack([createHomeEntry()]);
+      } else {
+        setNavStack([createHomeEntry(), createTabEntry(tab)]);
+      }
+    },
+    []
+  );
+
   const [reviewQueueSlugs, setReviewQueueSlugs] = useState<string[]>([]);
   const [reviewQueueIndex, setReviewQueueIndex] = useState(0);
   const [pendingNotifReview, setPendingNotifReview] = useState(false);
@@ -187,9 +237,6 @@ function AfaiuApp() {
     DEFAULT_POMODORO_CONFIG
   );
   const [clockNowMs, setClockNowMs] = useState<number>(() => Date.now());
-  const [clockReturnTo, setClockReturnTo] = useState<
-    "home" | "section" | "detail"
-  >("home");
   const [clockPrefillTarget, setClockPrefillTarget] =
     useState<ClockPrefillTarget | null>(null);
   const [clockNotice, setClockNotice] = useState<string | null>(null);
@@ -258,7 +305,10 @@ function AfaiuApp() {
       setPomodoroConfig(savedPomoCfg);
       setClockNowMs(Date.now());
       if (onboardingDone !== "1") {
-        setMode("tutorial");
+        setNavStack([
+          createHomeEntry(),
+          { ...createHomeEntry(), mode: "tutorial" },
+        ]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load your library.");
@@ -674,8 +724,7 @@ function AfaiuApp() {
     setPendingClockAction(null);
     void Notifications.clearLastNotificationResponseAsync?.();
     if (action === "open") {
-      setClockReturnTo("home");
-      setMode("clock");
+      pushNav({ mode: "clock", selectedSlug, activeSectionName });
     } else if (action === "pause") {
       void handlePauseClock();
     } else if (action === "resume") {
@@ -686,6 +735,9 @@ function AfaiuApp() {
   }, [
     pendingClockAction,
     loading,
+    pushNav,
+    selectedSlug,
+    activeSectionName,
     handlePauseClock,
     handleResumeClock,
     handleCompleteOrFinishClock,
@@ -706,19 +758,17 @@ function AfaiuApp() {
 
   const goHome = useCallback(() => {
     setPendingConfirm(null);
-    setSelectedSlug(null);
-    setActiveSectionName(null);
     setReviewQueueSlugs([]);
     setReviewQueueIndex(0);
     setFeynmanDirty(false);
-    setMode("home");
+    setNavStack([createHomeEntry()]);
   }, []);
 
   const performCloseImport = useCallback(() => {
     setPendingConfirm(null);
     setImportDraft(createEmptyDraft(sectionNameList[0] ?? "General"));
-    setMode(importReturnTo === "section" && activeSectionName ? "section" : "home");
-  }, [importReturnTo, activeSectionName, sectionNameList]);
+    popNav();
+  }, [popNav, sectionNameList]);
 
   const requestCloseImport = useCallback(() => {
     if (hasUnsavedImportDraft) {
@@ -737,8 +787,8 @@ function AfaiuApp() {
   const performCloseSettings = useCallback(() => {
     setPendingConfirm(null);
     setSettingsDirty(false);
-    setMode(settingsReturnTo);
-  }, [settingsReturnTo]);
+    popNav();
+  }, [popNav]);
 
   const requestCloseSettings = useCallback(() => {
     if (settingsDirty) {
@@ -759,18 +809,8 @@ function AfaiuApp() {
     setFeynmanDirty(false);
     setReviewQueueSlugs([]);
     setReviewQueueIndex(0);
-    if (feynmanReturnTo === "detail" && selectedSlug) {
-      setMode("detail");
-    } else if (feynmanReturnTo === "dateDial") {
-      setSelectedSlug(null);
-      setMode("dateDial");
-    } else if (feynmanReturnTo === "section" && activeSectionName) {
-      setSelectedSlug(null);
-      setMode("section");
-    } else {
-      setMode("home");
-    }
-  }, [feynmanReturnTo, selectedSlug, activeSectionName]);
+    popNav();
+  }, [popNav]);
 
   const requestCloseFeynman = useCallback(() => {
     if (feynmanDirty) {
@@ -789,8 +829,8 @@ function AfaiuApp() {
   const performCloseEdit = useCallback(() => {
     setPendingConfirm(null);
     setEditDirty(false);
-    setMode("detail");
-  }, []);
+    popNav();
+  }, [popNav]);
 
   const requestCloseEdit = useCallback(() => {
     if (editDirty) {
@@ -814,25 +854,20 @@ function AfaiuApp() {
       }
       if (mode === "tutorial") {
         void setAppMeta("onboarding_completed", "1");
-        setMode("home");
+        popNav();
         return true;
       }
       if (mode === "dateDial" || mode === "journey") {
-        setMode("home");
+        popNav();
         return true;
       }
       if (mode === "clock") {
-        setMode(
-          clockReturnTo === "detail" && selectedSlug
-            ? "detail"
-            : clockReturnTo === "section" && activeSectionName
-              ? "section"
-              : "home"
-        );
+        setClockPrefillTarget(null);
+        popNav();
         return true;
       }
       if (mode === "practice" && !practiceSessionActive) {
-        setMode("home");
+        popNav();
         return true;
       }
       if (mode === "edit") {
@@ -851,14 +886,8 @@ function AfaiuApp() {
         requestCloseSettings();
         return true;
       }
-      if (mode === "detail") {
-        setSelectedSlug(null);
-        setMode(activeSectionName ? "section" : "home");
-        return true;
-      }
-      if (mode === "section") {
-        setActiveSectionName(null);
-        setMode("home");
+      if (mode === "detail" || mode === "section") {
+        popNav();
         return true;
       }
       return false;
@@ -868,9 +897,7 @@ function AfaiuApp() {
     mode,
     pendingConfirm,
     practiceSessionActive,
-    activeSectionName,
-    clockReturnTo,
-    selectedSlug,
+    popNav,
     requestCloseEdit,
     requestCloseFeynman,
     requestCloseImport,
@@ -890,12 +917,14 @@ function AfaiuApp() {
     [concepts, activeSectionName]
   );
 
-  const openImportFlow = (defaultSection?: string, returnTo: "home" | "section" = "home") => {
+  const openImportFlow = (defaultSection?: string, returnSection: string | null = null) => {
     const target = defaultSection ?? sectionNameList[0] ?? "General";
     setPendingConfirm(null);
     setImportDraft(createEmptyDraft(target));
-    setImportReturnTo(returnTo);
-    setMode("import");
+    pushNav({
+      mode: "import",
+      activeSectionName: returnSection,
+    });
   };
 
   const handleToggleDone = async (concept: ConceptWithProgress) => {
@@ -905,14 +934,18 @@ function AfaiuApp() {
     setConcepts(updated);
     if (nextCompleted) {
       setPendingConfirm(null);
-      setSelectedSlug(null);
-      setActiveSectionName(concept.category);
-      setMode("section");
+      if (navStack.length > 1) {
+        popNav();
+      } else {
+        setNavStack([
+          createHomeEntry(),
+          { ...createHomeEntry(), mode: "section", activeSectionName: concept.category },
+        ]);
+      }
     }
   };
 
   const handleDeleteConcept = async (concept: ConceptWithProgress) => {
-    const folderName = concept.category;
     await softDeleteConcept(concept.id);
     const [updated, updatedLinks] = await Promise.all([
       listConcepts(),
@@ -922,12 +955,16 @@ function AfaiuApp() {
     setConceptLinks(updatedLinks);
     setPendingConfirm(null);
     setEditDirty(false);
-    setSelectedSlug(null);
-    setActiveSectionName(folderName);
-    setMode("section");
+    setNavStack((prev) => {
+      const cleaned = stripDeletedLessonEntries(prev, [concept.slug]);
+      return cleaned;
+    });
   };
 
   const handleBulkDeleteConcepts = async (conceptIds: string[]) => {
+    const deletedSlugs = concepts
+      .filter((c) => conceptIds.includes(c.id))
+      .map((c) => c.slug);
     for (const id of conceptIds) {
       await softDeleteConcept(id);
     }
@@ -937,6 +974,9 @@ function AfaiuApp() {
     ]);
     setConcepts(updated);
     setConceptLinks(updatedLinks);
+    if (deletedSlugs.length > 0) {
+      setNavStack((prev) => stripDeletedLessonEntries(prev, deletedSlugs));
+    }
   };
 
   const handleConnectLesson = async (
@@ -999,7 +1039,7 @@ function AfaiuApp() {
     setConcepts(updatedConcepts);
     setSections(updatedSections);
     if (activeSectionName === oldName) {
-      setActiveSectionName(newName);
+      patchTopNav({ activeSectionName: newName });
     }
   };
 
@@ -1031,12 +1071,10 @@ function AfaiuApp() {
       .map((c) => c.slug);
 
     if (dueSlugs.length === 0) return;
-    setDateDialInitialView(sourceView);
+    patchTopNav({ dateDialView: sourceView });
     setReviewQueueSlugs(dueSlugs);
     setReviewQueueIndex(0);
-    setSelectedSlug(dueSlugs[0]);
-    setFeynmanReturnTo("dateDial");
-    setMode("feynman");
+    pushNav({ mode: "feynman", selectedSlug: dueSlugs[0], activeSectionName });
   };
 
   const handleClozeRated = async (conceptId: string, gotIt: boolean) => {
@@ -1073,10 +1111,8 @@ function AfaiuApp() {
     setFeynmanDirty(false);
     setReviewQueueSlugs(dueSlugs);
     setReviewQueueIndex(0);
-    setSelectedSlug(dueSlugs[0]);
-    setFeynmanReturnTo("home");
-    setMode("feynman");
-  }, [concepts]);
+    pushNav({ mode: "feynman", selectedSlug: dueSlugs[0], activeSectionName });
+  }, [concepts, pushNav, activeSectionName]);
 
   useEffect(() => {
     if (!pendingNotifReview || loading || mode === "tutorial") return;
@@ -1136,7 +1172,7 @@ function AfaiuApp() {
       {/* Keep FeynmanScreen & EditLessonScreen mounted when jumping to Settings to add an AI key so drafts are 100% preserved */}
       {activeConcept &&
       (mode === "feynman" ||
-        (mode === "settings" && settingsReturnTo === "feynman")) ? (
+        (mode === "settings" && previousNav?.mode === "feynman")) ? (
         <View
           style={{
             flex: 1,
@@ -1158,8 +1194,7 @@ function AfaiuApp() {
             onDirtyChange={setFeynmanDirty}
             onOpenSettings={() => {
               setPendingConfirm(null);
-              setSettingsReturnTo("feynman");
-              setMode("settings");
+              pushNav({ mode: "settings", selectedSlug, activeSectionName });
             }}
             onRequestClose={requestCloseFeynman}
             onViewNotes={() => {
@@ -1167,10 +1202,13 @@ function AfaiuApp() {
               setFeynmanDirty(false);
               setReviewQueueSlugs([]);
               setReviewQueueIndex(0);
-              setMode("detail");
+              pushNav({
+                mode: "detail",
+                selectedSlug: activeConcept.slug,
+                activeSectionName: activeConcept.category,
+              });
             }}
             onCompleteReview={async (payload) => {
-              const lessonFolder = activeConcept.category;
               await saveFeynmanReview(payload);
               const updated = await listConcepts();
               setConcepts(updated);
@@ -1180,19 +1218,13 @@ function AfaiuApp() {
               ) {
                 const nextIdx = reviewQueueIndex + 1;
                 setReviewQueueIndex(nextIdx);
-                setSelectedSlug(reviewQueueSlugs[nextIdx]);
+                patchTopNav({ selectedSlug: reviewQueueSlugs[nextIdx] });
               } else {
                 setPendingConfirm(null);
-                setSelectedSlug(null);
                 setReviewQueueSlugs([]);
                 setReviewQueueIndex(0);
                 setFeynmanDirty(false);
-                if (feynmanReturnTo === "dateDial") {
-                  setMode("dateDial");
-                } else {
-                  setActiveSectionName(lessonFolder);
-                  setMode("section");
-                }
+                popNav();
               }
             }}
           />
@@ -1201,7 +1233,7 @@ function AfaiuApp() {
 
       {activeConcept &&
       (mode === "edit" ||
-        (mode === "settings" && settingsReturnTo === "edit")) ? (
+        (mode === "settings" && previousNav?.mode === "edit")) ? (
         <View
           style={{
             flex: 1,
@@ -1217,8 +1249,7 @@ function AfaiuApp() {
             onDelete={(concept) => void handleDeleteConcept(concept)}
             onOpenSettings={() => {
               setPendingConfirm(null);
-              setSettingsReturnTo("edit");
-              setMode("settings");
+              pushNav({ mode: "settings", selectedSlug, activeSectionName });
             }}
             onRequestClose={requestCloseEdit}
             onSaved={async (updatedConcept) => {
@@ -1228,11 +1259,26 @@ function AfaiuApp() {
               ]);
               setConcepts(refreshedConcepts);
               setSections(refreshedSections);
-              setSelectedSlug(updatedConcept.slug);
-              if (activeSectionName) {
-                setActiveSectionName(updatedConcept.category);
-              }
-              setMode("detail");
+              setEditDirty(false);
+              setNavStack((prev) => {
+                const popped = popNavEntry(prev).stack;
+                const top = popped[popped.length - 1];
+                if (top?.mode === "detail") {
+                  return patchTopNavEntry(popped, {
+                    selectedSlug: updatedConcept.slug,
+                    activeSectionName: top.activeSectionName
+                      ? updatedConcept.category
+                      : null,
+                  });
+                }
+                return pushNavEntry(popped, {
+                  mode: "detail",
+                  selectedSlug: updatedConcept.slug,
+                  activeSectionName: updatedConcept.category,
+                  dateDialView: "dial",
+                  clockTab: "timer",
+                });
+              });
             }}
           />
         </View>
@@ -1246,14 +1292,12 @@ function AfaiuApp() {
         <MiniTimerBar
           activeClock={activeClock}
           onOpenClock={() => {
-            setClockReturnTo(
-              mode === "detail"
-                ? "detail"
-                : mode === "section"
-                  ? "section"
-                  : "home"
-            );
-            setMode("clock");
+            setClockPrefillTarget(null);
+            pushNav({
+              mode: "clock",
+              selectedSlug,
+              activeSectionName,
+            });
           }}
           onTogglePause={() => {
             if (activeClock.status === "running") {
@@ -1279,6 +1323,8 @@ function AfaiuApp() {
           concepts={concepts}
           folderNames={sectionNameList}
           pomodoroConfig={pomodoroConfig}
+          initialTab={currentNav.clockTab}
+          onTabChange={(nextTab) => patchTopNav({ clockTab: nextTab })}
           prefillTarget={clockPrefillTarget}
           clockNotice={clockNotice}
           onDismissNotice={() => setClockNotice(null)}
@@ -1315,20 +1361,14 @@ function AfaiuApp() {
           }}
           onBack={() => {
             setClockPrefillTarget(null);
-            setMode(
-              clockReturnTo === "detail" && selectedSlug
-                ? "detail"
-                : clockReturnTo === "section" && activeSectionName
-                  ? "section"
-                  : "home"
-            );
+            popNav();
           }}
         />
       ) : mode === "tutorial" ? (
         <OnboardingTutorialScreen
           onFinish={() => {
             void setAppMeta("onboarding_completed", "1");
-            setMode("home");
+            popNav();
           }}
         />
       ) : mode === "dateDial" ? (
@@ -1338,25 +1378,21 @@ function AfaiuApp() {
           completionsByDate={completionsByDate}
           dueByDate={dueByDate}
           studySecondsByDate={clockAnalytics.byDateKey}
-          initialViewMode={dateDialInitialView}
+          initialViewMode={currentNav.dateDialView}
+          onViewModeChange={(view) => patchTopNav({ dateDialView: view })}
           onSelectDate={setSelectedDate}
           onStartReviewForDate={handleStartReviewForDate}
           onOpenConcept={(slug) => {
-            setActiveSectionName(null);
-            setSelectedSlug(slug);
-            setMode("detail");
+            pushNav({ mode: "detail", selectedSlug: slug, activeSectionName: null });
           }}
           onStartFeynmanConcept={(slug, sourceView = "list") => {
-            setDateDialInitialView(sourceView);
+            patchTopNav({ dateDialView: sourceView });
             setReviewQueueSlugs([]);
             setReviewQueueIndex(0);
-            setSelectedSlug(slug);
-            setFeynmanReturnTo("dateDial");
-            setMode("feynman");
+            pushNav({ mode: "feynman", selectedSlug: slug, activeSectionName: null });
           }}
           onClose={() => {
-            setDateDialInitialView("dial");
-            setMode("home");
+            popNav();
           }}
           onGridTap={handleGridTap}
         />
@@ -1368,9 +1404,7 @@ function AfaiuApp() {
           onStartFeynmanConcept={(slug) => {
             setReviewQueueSlugs([]);
             setReviewQueueIndex(0);
-            setSelectedSlug(slug);
-            setFeynmanReturnTo("home");
-            setMode("feynman");
+            pushNav({ mode: "feynman", selectedSlug: slug, activeSectionName: null });
           }}
           onStartDueReviewQueue={handleStartDueTodayQueue}
           onClozeRated={handleClozeRated}
@@ -1383,16 +1417,12 @@ function AfaiuApp() {
           folderNames={sectionNameList}
           hasAiKey={hasAiKey}
           onOpenLesson={(slug) => {
-            setActiveSectionName(null);
-            setSelectedSlug(slug);
-            setMode("detail");
+            pushNav({ mode: "detail", selectedSlug: slug, activeSectionName: null });
           }}
           onStartFeynman={(slug) => {
             setReviewQueueSlugs([]);
             setReviewQueueIndex(0);
-            setSelectedSlug(slug);
-            setFeynmanReturnTo("home");
-            setMode("feynman");
+            pushNav({ mode: "feynman", selectedSlug: slug, activeSectionName: null });
           }}
         />
       ) : mode === "settings" ? (
@@ -1439,8 +1469,7 @@ function AfaiuApp() {
           onChangeDraft={setImportDraft}
           onOpenSettings={() => {
             setPendingConfirm(null);
-            setSettingsReturnTo("import");
-            setMode("settings");
+            pushNav({ mode: "settings", activeSectionName });
           }}
           onRequestClose={requestCloseImport}
           onImported={async (concept) => {
@@ -1451,9 +1480,11 @@ function AfaiuApp() {
             setConcepts(refreshedConcepts);
             setSections(refreshedSections);
             setImportDraft(createEmptyDraft(concept.category));
-            setActiveSectionName(concept.category);
-            setSelectedSlug(concept.slug);
-            setMode("detail");
+            replaceTopNav({
+              mode: "detail",
+              selectedSlug: concept.slug,
+              activeSectionName: concept.category,
+            });
           }}
         />
       ) : mode === "detail" && activeConcept ? (
@@ -1465,14 +1496,16 @@ function AfaiuApp() {
           hasAiKey={hasAiKey}
           studiedSeconds={clockAnalytics.secondsByConceptId.get(activeConcept.id) ?? 0}
           onBack={() => {
-            setSelectedSlug(null);
-            setMode(activeSectionName ? "section" : "home");
+            popNav();
           }}
           onEdit={(concept) => {
             setPendingConfirm(null);
             setEditDirty(false);
-            setSelectedSlug(concept.slug);
-            setMode("edit");
+            pushNav({
+              mode: "edit",
+              selectedSlug: concept.slug,
+              activeSectionName,
+            });
           }}
           onStartFocusTimer={() => {
             setClockPrefillTarget({
@@ -1480,8 +1513,11 @@ function AfaiuApp() {
               conceptId: activeConcept.id,
               title: activeConcept.title,
             });
-            setClockReturnTo("detail");
-            setMode("clock");
+            pushNav({
+              mode: "clock",
+              selectedSlug: activeConcept.slug,
+              activeSectionName,
+            });
           }}
           onLessonUpdated={async (updatedConcept) => {
             const [refreshedConcepts, refreshedSections, refreshedLinks] =
@@ -1493,18 +1529,23 @@ function AfaiuApp() {
             setConcepts(refreshedConcepts);
             setSections(refreshedSections);
             setConceptLinks(refreshedLinks);
-            setSelectedSlug(updatedConcept.slug);
+            patchTopNav({ selectedSlug: updatedConcept.slug });
           }}
           onOpenLesson={(slug) => {
-            setSelectedSlug(slug);
-            setMode("detail");
+            pushNav({
+              mode: "detail",
+              selectedSlug: slug,
+              activeSectionName,
+            });
           }}
           onStartFeynman={(concept) => {
             setReviewQueueSlugs([]);
             setReviewQueueIndex(0);
-            setSelectedSlug(concept.slug);
-            setFeynmanReturnTo("detail");
-            setMode("feynman");
+            pushNav({
+              mode: "feynman",
+              selectedSlug: concept.slug,
+              activeSectionName,
+            });
           }}
           onConnectLesson={(otherId, connectMode) =>
             handleConnectLesson(activeConcept.id, otherId, connectMode)
@@ -1519,8 +1560,7 @@ function AfaiuApp() {
           concepts={sectionConcepts}
           studiedSeconds={clockAnalytics.secondsBySection.get(activeSectionName) ?? 0}
           onBack={() => {
-            setActiveSectionName(null);
-            setMode("home");
+            popNav();
           }}
           onStartFocusTimer={() => {
             setClockPrefillTarget({
@@ -1528,8 +1568,10 @@ function AfaiuApp() {
               conceptId: null,
               title: `${activeSectionName} Study`,
             });
-            setClockReturnTo("section");
-            setMode("clock");
+            pushNav({
+              mode: "clock",
+              activeSectionName,
+            });
           }}
           onOpenConcept={(slug) => {
             const target = concepts.find((c) => c.slug === slug);
@@ -1538,17 +1580,22 @@ function AfaiuApp() {
               setFeynmanDirty(false);
               setReviewQueueSlugs([]);
               setReviewQueueIndex(0);
-              setSelectedSlug(slug);
-              setFeynmanReturnTo("section");
-              setMode("feynman");
+              pushNav({
+                mode: "feynman",
+                selectedSlug: slug,
+                activeSectionName,
+              });
               return;
             }
-            setSelectedSlug(slug);
-            setMode("detail");
+            pushNav({
+              mode: "detail",
+              selectedSlug: slug,
+              activeSectionName,
+            });
           }}
           onReorderConcepts={handleReorderSectionConcepts}
           onBulkDeleteConcepts={handleBulkDeleteConcepts}
-          onAddLessonHere={() => openImportFlow(activeSectionName, "section")}
+          onAddLessonHere={() => openImportFlow(activeSectionName, activeSectionName)}
         />
       ) : (
         <HomeScreen
@@ -1561,32 +1608,27 @@ function AfaiuApp() {
           clockRunning={activeClock?.status === "running"}
           onOpenClock={() => {
             setClockPrefillTarget(null);
-            setClockReturnTo("home");
-            setMode("clock");
+            pushNav({ mode: "clock" });
           }}
-          onOpenDateDial={() => setMode("dateDial")}
+          onOpenDateDial={() => pushNav({ mode: "dateDial", dateDialView: "dial" })}
           onCreateSection={handleCreateSection}
           onRenameSection={handleRenameSection}
           onDeleteSection={handleDeleteSection}
           onRetry={() => void loadLibrary()}
           onOpenSection={(sectionName) => {
-            setActiveSectionName(sectionName);
-            setMode("section");
+            pushNav({ mode: "section", activeSectionName: sectionName });
           }}
           onOpenConcept={(slug) => {
-            setActiveSectionName(null);
-            setSelectedSlug(slug);
-            setMode("detail");
+            pushNav({ mode: "detail", selectedSlug: slug, activeSectionName: null });
           }}
-          onOpenImport={(defaultSection) => openImportFlow(defaultSection, "home")}
+          onOpenImport={(defaultSection) => openImportFlow(defaultSection, null)}
           onOpenSettings={() => {
             setPendingConfirm(null);
-            setSettingsReturnTo("home");
-            setMode("settings");
+            pushNav({ mode: "settings" });
           }}
           onOpenTutorial={() => {
             setPendingConfirm(null);
-            setMode("tutorial");
+            pushNav({ mode: "tutorial" });
           }}
           onGridTap={handleGridTap}
           createFolderRequestId={createFolderRequestId}
@@ -1599,12 +1641,12 @@ function AfaiuApp() {
           dueCount={dueTodayCount}
           onSelectTab={(tab) => {
             setPendingConfirm(null);
-            setMode(tab);
+            resetToTab(tab);
           }}
-          onPressNewLesson={() => openImportFlow(undefined, "home")}
+          onPressNewLesson={() => openImportFlow(undefined, null)}
           onPressNewFolder={() => {
             setPendingConfirm(null);
-            setMode("home");
+            resetToTab("home");
             setCreateFolderRequestId((n) => n + 1);
           }}
         />
