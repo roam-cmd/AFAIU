@@ -45,11 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.41",
+      "releaseLabel": "v1.1.42",
       "releaseNotes": [
-        "Unified navigation history across the entire app so every Back button and hardware Back returns to the exact previous screen you came from.",
-        "Preserves chained lesson navigation (Lesson A -> Lesson B -> Back -> Lesson A), Practice/Journey/Date Dial returns after Feynman reviews, and exact Clock & Date Dial sub-tabs.",
-        "Safely cleans up deleted lessons from Back history and returns straight to the caller after adding or completing a lesson."
+        "Added a \"CHECKING...\" spinner animation and inline status strip in Add Lesson while checking pasted text for lesson JSON.",
+        "Shows a clear message when pasted text is treated as plain notes instead of lesson JSON."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

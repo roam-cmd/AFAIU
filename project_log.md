@@ -765,3 +765,8 @@
   - Added comprehensive unit test in `apps/mobile/src/__tests__/lessonPipeline.test.mts`.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-25 — Added Loading Animation & Non-JSON Feedback on Paste in Add Lesson
+- **What changed:** Added `pasteCheckState` (`idle` / `checking` / `json` / `notes`) in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx`. Whenever a paste (15+ chars) lands in the box, it immediately shows a monochrome `ActivityIndicator` badge (`CHECKING...`) and inline message (`Checking if pasted text is a lesson JSON...`), then resolves to `JSON DETECTED` or a clear `"Not a lesson JSON — treated as plain notes..."` message.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
+- **Next steps:** Run `--update` to publish via OTA.

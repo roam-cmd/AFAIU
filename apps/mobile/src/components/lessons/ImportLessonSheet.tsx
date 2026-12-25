@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AppState, Pressable, ScrollView, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, AppState, Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
 import * as Clipboard from "expo-clipboard";
 import { Check, Copy } from "lucide-react-native";
@@ -68,6 +68,46 @@ export function ImportLessonSheet({
   const [forceJsonMode, setForceJsonMode] = useState(false);
   const [useAutoFolder, setUseAutoFolder] = useState(true);
   const [clipboardJsonHint, setClipboardJsonHint] = useState<string | null>(null);
+  const [pasteCheckState, setPasteCheckState] = useState<
+    "idle" | "checking" | "json" | "notes"
+  >("idle");
+  const prevContentLenRef = useRef(draft.content.length);
+  const detectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (detectTimerRef.current) clearTimeout(detectTimerRef.current);
+    };
+  }, []);
+
+  const triggerPasteCheck = useCallback((text: string) => {
+    if (detectTimerRef.current) clearTimeout(detectTimerRef.current);
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setPasteCheckState("idle");
+      return;
+    }
+    setPasteCheckState("checking");
+    detectTimerRef.current = setTimeout(() => {
+      const matched = looksLikeLessonJsonPayload(trimmed);
+      setPasteCheckState(matched ? "json" : "notes");
+    }, 180);
+  }, []);
+
+  useEffect(() => {
+    const prevLen = prevContentLenRef.current;
+    const nextLen = draft.content.length;
+    prevContentLenRef.current = nextLen;
+    if (nextLen === 0) {
+      if (detectTimerRef.current) clearTimeout(detectTimerRef.current);
+      setPasteCheckState("idle");
+      return;
+    }
+    // Show the checking animation whenever a paste / large chunk (>= 15 chars) arrives
+    if (nextLen - prevLen >= 15) {
+      triggerPasteCheck(draft.content);
+    }
+  }, [draft.content, triggerPasteCheck]);
 
   const checkClipboardForJson = useCallback(async () => {
     try {
@@ -412,6 +452,7 @@ export function ImportLessonSheet({
                 setError(null);
                 setForceNotesMode(false);
                 setForceJsonMode(false);
+                setPasteCheckState("idle");
                 onChangeDraft((prev) => ({ ...prev, content: "", aiDraft: null }));
               }}
             />
@@ -455,10 +496,19 @@ export function ImportLessonSheet({
           {/* Paste / Clear Action Strip (wraps cleanly inside card) */}
           <View className="flex-row flex-wrap items-center justify-between gap-2">
             <View className="flex-row flex-wrap items-center gap-2">
-              <Badge variant={isJson ? "default" : "outline"}>
-                {isJson ? "JSON DETECTED" : "NOTES / TEXT"}
-              </Badge>
-              {detectedJson || hasBracePair ? (
+              {pasteCheckState === "checking" ? (
+                <View className="flex-row items-center gap-1.5 rounded-full border border-foreground bg-secondary px-2.5 py-1">
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <Text className="text-[10px] font-bold uppercase tracking-wider text-foreground">
+                    Checking...
+                  </Text>
+                </View>
+              ) : (
+                <Badge variant={isJson ? "default" : "outline"}>
+                  {isJson ? "JSON DETECTED" : "NOTES / TEXT"}
+                </Badge>
+              )}
+              {pasteCheckState !== "checking" && (detectedJson || hasBracePair) ? (
                 <Pressable
                   onPress={() => {
                     if (isJson) {
@@ -563,6 +613,21 @@ export function ImportLessonSheet({
             className="min-h-40 py-3"
             style={{ fontFamily: "monospace", fontSize: 12 }}
           />
+
+          {pasteCheckState === "checking" ? (
+            <View className="flex-row items-center gap-2 rounded-lg border border-border bg-background px-3 py-2">
+              <ActivityIndicator size="small" color="#FFFFFF" />
+              <Text className="text-xs text-muted-foreground">
+                Checking if pasted text is a lesson JSON...
+              </Text>
+            </View>
+          ) : pasteCheckState === "notes" && !isJson ? (
+            <View className="rounded-lg border border-border bg-background px-3 py-2">
+              <Text className="text-xs text-muted-foreground leading-4">
+                Not a lesson JSON — treated as plain notes. Pick a style below to copy an AI prompt, or tap Save Offline.
+              </Text>
+            </View>
+          ) : null}
 
           {isJson ? (
             <View className="gap-3">
