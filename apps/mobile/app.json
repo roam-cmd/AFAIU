@@ -45,10 +45,9 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.42",
+      "releaseLabel": "v1.1.43",
       "releaseNotes": [
-        "Added a \"CHECKING...\" spinner animation and inline status strip in Add Lesson while checking pasted text for lesson JSON.",
-        "Shows a clear message when pasted text is treated as plain notes instead of lesson JSON."
+        "Added a \"Recently Added\" section on the Folders page showing the latest 3 lessons across all folders with the folder name underneath each."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

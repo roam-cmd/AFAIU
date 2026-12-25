@@ -770,3 +770,8 @@
 - **What changed:** Added `pasteCheckState` (`idle` / `checking` / `json` / `notes`) in `apps/mobile/src/components/lessons/ImportLessonSheet.tsx`. Whenever a paste (15+ chars) lands in the box, it immediately shows a monochrome `ActivityIndicator` badge (`CHECKING...`) and inline message (`Checking if pasted text is a lesson JSON...`), then resolves to `JSON DETECTED` or a clear `"Not a lesson JSON — treated as plain notes..."` message.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-25 — Added "Recently Added" Lessons Section on Home / Folders Page
+- **What changed:** Added a left-aligned **`RECENTLY ADDED`** section above the folder cabinet in `apps/mobile/src/screens/HomeScreen.tsx` showing the latest 3 added/updated lessons across all folders, with each lesson's title and folder name (`lesson.category`) right underneath. Hidden while searching.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
+- **Next steps:** Run `--update` to publish via OTA.

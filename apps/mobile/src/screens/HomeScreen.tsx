@@ -199,6 +199,20 @@ export function HomeScreen({
     );
   }, [concepts, normalizedQuery]);
 
+  const recentLessons = useMemo(() => {
+    if (concepts.length === 0) return [];
+    return [...concepts]
+      .sort((a, b) => {
+        const aTime = Date.parse(a.updatedAt);
+        const bTime = Date.parse(b.updatedAt);
+        const diff =
+          (Number.isNaN(bTime) ? 0 : bTime) - (Number.isNaN(aTime) ? 0 : aTime);
+        if (diff !== 0) return diff;
+        return b.id.localeCompare(a.id);
+      })
+      .slice(0, 3);
+  }, [concepts]);
+
   const resetSectionForm = () => {
     setSectionFormMode(null);
     setSectionNameDraft("");
@@ -706,6 +720,36 @@ export function HomeScreen({
                       </Card>
                     </Pressable>
                   ))}
+                </View>
+              ) : null}
+
+              {!normalizedQuery && recentLessons.length > 0 ? (
+                <View className="gap-2 items-start w-full">
+                  <Text className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
+                    Recently Added
+                  </Text>
+                  <View className="w-full gap-2">
+                    {recentLessons.map((lesson) => (
+                      <Pressable
+                        key={`recent-${lesson.id}`}
+                        onPress={() => onOpenConcept(lesson.slug)}
+                        className="w-full rounded-lg border border-border bg-card px-3.5 py-2.5 active:opacity-80"
+                      >
+                        <Text
+                          numberOfLines={1}
+                          className="text-sm font-semibold text-foreground text-left"
+                        >
+                          {lesson.title}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          className="text-[11px] text-muted-foreground text-left mt-0.5"
+                        >
+                          {lesson.category}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
                 </View>
               ) : null}
 
