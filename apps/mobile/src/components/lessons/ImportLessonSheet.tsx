@@ -71,6 +71,12 @@ export function ImportLessonSheet({
   const [pasteCheckState, setPasteCheckState] = useState<
     "idle" | "checking" | "json" | "notes"
   >("idle");
+  const [detectedJson, setDetectedJson] = useState<boolean>(() =>
+    looksLikeLessonJsonPayload(draft.content)
+  );
+  const [jsonSuggestedFolder, setJsonSuggestedFolder] = useState<string | null>(
+    null
+  );
   const prevContentLenRef = useRef(draft.content.length);
   const detectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -84,14 +90,36 @@ export function ImportLessonSheet({
     if (detectTimerRef.current) clearTimeout(detectTimerRef.current);
     const trimmed = text.trim();
     if (!trimmed) {
+      setDetectedJson(false);
+      setJsonSuggestedFolder(null);
       setPasteCheckState("idle");
       return;
     }
+    // Paint spinner FIRST before running JSON parsing off the render path
     setPasteCheckState("checking");
     detectTimerRef.current = setTimeout(() => {
       const matched = looksLikeLessonJsonPayload(trimmed);
-      setPasteCheckState(matched ? "json" : "notes");
-    }, 180);
+      setDetectedJson(matched);
+      if (matched) {
+        try {
+          const extracted = extractJsonObject(trimmed);
+          const decoded = JSON.parse(extracted) as Record<string, unknown>;
+          const raw =
+            typeof decoded.category === "string"
+              ? decoded.category
+              : typeof decoded.section === "string"
+                ? decoded.section
+                : null;
+          setJsonSuggestedFolder(raw?.trim() || null);
+        } catch {
+          setJsonSuggestedFolder(null);
+        }
+        setPasteCheckState("json");
+      } else {
+        setJsonSuggestedFolder(null);
+        setPasteCheckState("notes");
+      }
+    }, 60);
   }, []);
 
   useEffect(() => {
@@ -100,11 +128,13 @@ export function ImportLessonSheet({
     prevContentLenRef.current = nextLen;
     if (nextLen === 0) {
       if (detectTimerRef.current) clearTimeout(detectTimerRef.current);
+      setDetectedJson(false);
+      setJsonSuggestedFolder(null);
       setPasteCheckState("idle");
       return;
     }
-    // Show the checking animation whenever a paste / large chunk (>= 15 chars) arrives
-    if (nextLen - prevLen >= 15) {
+    // Always re-check asynchronously when content is pasted or changed
+    if (nextLen - prevLen >= 15 || nextLen < prevLen) {
       triggerPasteCheck(draft.content);
     }
   }, [draft.content, triggerPasteCheck]);
@@ -138,30 +168,9 @@ export function ImportLessonSheet({
 
   const isBusy = activeAction !== null;
 
-  const detectedJson = useMemo(
-    () => looksLikeLessonJsonPayload(draft.content),
-    [draft.content]
-  );
   const hasBracePair =
     draft.content.includes("{") && draft.content.includes("}");
   const isJson = (detectedJson || forceJsonMode) && !forceNotesMode;
-
-  const jsonSuggestedFolder = useMemo(() => {
-    if (!isJson) return null;
-    try {
-      const extracted = extractJsonObject(draft.content);
-      const decoded = JSON.parse(extracted) as Record<string, unknown>;
-      const raw =
-        typeof decoded.category === "string"
-          ? decoded.category
-          : typeof decoded.section === "string"
-            ? decoded.section
-            : null;
-      return raw?.trim() || null;
-    } catch {
-      return null;
-    }
-  }, [draft.content, isJson]);
 
   const effectiveSection = useMemo(() => {
     if (draft.creatingNewSection && draft.newSectionName.trim()) {

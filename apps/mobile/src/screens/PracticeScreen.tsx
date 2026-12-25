@@ -684,14 +684,16 @@ export function PracticeScreen({
 
           {/* 1. Interleaved Quick Drill */}
           <Card className="p-4 border-border bg-card gap-3.5">
-            <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-row items-center justify-between gap-2.5">
               <View className="flex-row items-center gap-2 flex-1 min-w-0">
                 <Shuffle size={18} color="#FFFFFF" />
-                <Text className="text-base font-bold text-foreground" numberOfLines={1}>
+                <Text className="text-base font-bold text-foreground flex-1" numberOfLines={1}>
                   Interleaved Quick Drill
                 </Text>
               </View>
-              <Badge variant="outline">{`${totalDrillAvailable} READY`}</Badge>
+              <View className="shrink-0">
+                <Badge variant="outline">{`${totalDrillAvailable} READY`}</Badge>
+              </View>
             </View>
 
             <Text className="text-xs text-muted-foreground leading-5">

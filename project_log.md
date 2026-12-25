@@ -775,3 +775,10 @@
 - **What changed:** Added a left-aligned **`RECENTLY ADDED`** section above the folder cabinet in `apps/mobile/src/screens/HomeScreen.tsx` showing the latest 3 added/updated lessons across all folders, with each lesson's title and folder name (`lesson.category`) right underneath. Hidden while searching.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-25 — Fixed Practice Card Layout Bugs & Async Paste-Checking Spinner
+- **What changed:**
+  - **Practice / Folder Quiz layout (`FolderQuizCard.tsx`, `PracticeScreen.tsx`):** Added `flex-1` to card header titles and `shrink-0` wrappers around badges so `"2 LESSONS"` and `"447 READY"` never get cramped or clipped. Converted the 4-column Difficulty selector into a clean **2×2 grid** with `numberOfLines={1}` so `"Application"` and `"Easy → Hard"` never wrap mid-word. Fixed singular/plural `"1 LESSON"` vs `"2 LESSONS"`.
+  - **Non-blocking paste spinner (`ImportLessonSheet.tsx`):** Moved `detectedJson` and `jsonSuggestedFolder` out of synchronous `useMemo` into state, so `CHECKING...` paints immediately **before** JSON parsing runs inside `setTimeout(..., 60)` instead of appearing after the synchronous parse finished.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
+- **Next steps:** Run `--update` to publish via OTA.

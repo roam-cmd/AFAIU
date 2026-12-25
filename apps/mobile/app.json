@@ -45,9 +45,11 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.43",
+      "releaseLabel": "v1.1.44",
       "releaseNotes": [
-        "Added a \"Recently Added\" section on the Folders page showing the latest 3 lessons across all folders with the folder name underneath each."
+        "Fixed cramped Practice card headers and clipped badges (\"2 LESSONS\", \"447 READY\").",
+        "Changed the Folder Quiz difficulty selector to a clean 2x2 grid so labels like \"Application\" and \"Easy → Hard\" never wrap mid-word.",
+        "Fixed the Add Lesson paste-checking spinner so it appears immediately while analyzing instead of after parsing finishes."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

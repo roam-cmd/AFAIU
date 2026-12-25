@@ -197,14 +197,18 @@ export function FolderQuizSetupCard({
 
   return (
     <Card className="p-4 border-border bg-card gap-3.5">
-      <View className="flex-row items-center justify-between gap-2">
+      <View className="flex-row items-center justify-between gap-2.5">
         <View className="flex-row items-center gap-2 flex-1 min-w-0">
           <ListChecks size={18} color="#FFFFFF" />
-          <Text className="text-base font-bold text-foreground" numberOfLines={1}>
+          <Text className="text-base font-bold text-foreground flex-1" numberOfLines={1}>
             Folder Multiple-Choice Quiz
           </Text>
         </View>
-        <Badge variant="outline">{`${folderConcepts.length} LESSONS`}</Badge>
+        <View className="shrink-0">
+          <Badge variant="outline">{`${folderConcepts.length} ${
+            folderConcepts.length === 1 ? "LESSON" : "LESSONS"
+          }`}</Badge>
+        </View>
       </View>
 
       <Text className="text-xs text-muted-foreground leading-5">
@@ -256,36 +260,46 @@ export function FolderQuizSetupCard({
         <Text className="text-[11px] uppercase tracking-widest text-muted-foreground">
           Difficulty
         </Text>
-        <View className="flex-row flex-wrap gap-2">
-          {DIFFICULTY_OPTIONS.map((opt) => {
-            const active = difficultyMode === opt.id;
-            return (
-              <Pressable
-                key={`fqd-${opt.id}`}
-                onPress={() => setDifficultyMode(opt.id)}
-                className={`rounded-lg border px-3 py-2 flex-1 min-w-[70px] items-center ${
-                  active
-                    ? "border-foreground bg-foreground"
-                    : "border-border bg-background"
-                }`}
-              >
-                <Text
-                  className={`text-xs font-bold ${
-                    active ? "text-background" : "text-foreground"
-                  }`}
-                >
-                  {opt.label}
-                </Text>
-                <Text
-                  className={`text-[9px] mt-0.5 ${
-                    active ? "text-background/70" : "text-muted-foreground"
-                  }`}
-                >
-                  {opt.hint}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View className="gap-2">
+          {[DIFFICULTY_OPTIONS.slice(0, 2), DIFFICULTY_OPTIONS.slice(2, 4)].map(
+            (row, rowIdx) => (
+              <View key={`fqd-row-${rowIdx}`} className="flex-row gap-2">
+                {row.map((opt) => {
+                  const active = difficultyMode === opt.id;
+                  return (
+                    <Pressable
+                      key={`fqd-${opt.id}`}
+                      onPress={() => setDifficultyMode(opt.id)}
+                      className={`flex-1 rounded-lg border px-3 py-2.5 items-center ${
+                        active
+                          ? "border-foreground bg-foreground"
+                          : "border-border bg-background"
+                      }`}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        className={`text-xs font-bold ${
+                          active ? "text-background" : "text-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        className={`text-[10px] mt-0.5 ${
+                          active
+                            ? "text-background/70"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        {opt.hint}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )
+          )}
         </View>
       </View>
 
