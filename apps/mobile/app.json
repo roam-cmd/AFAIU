@@ -45,9 +45,10 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.46",
+      "releaseLabel": "v1.1.47",
       "releaseNotes": [
-        "Fixed a bug where saving a new note or JSON with the same title/slug as an older lesson overwrote and opened the older lesson instead of creating a new one."
+        "Removed the background clipboard handlers in Add Lesson that were silently overwriting pasted notes with an older clipboard item and duplicating old lessons.",
+        "Fixed the misplaced tip text inside the JSON badge row."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

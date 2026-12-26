@@ -797,3 +797,11 @@
   - Passed `allowOverwrite: false` from `importConceptJson()` (`conceptRepository.ts`), `handleSaveOffline()`, and `handleSaveAiDraft()` (`apps/mobile/src/components/lessons/ImportLessonSheet.tsx`), while keeping `allowOverwrite: true` (default) for in-place **Redo explanation with AI** updates in `LessonDetailScreen.tsx`.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-26 — Removed Silent Clipboard Auto-Overwrite That Duplicated Old Lessons
+- **What changed:**
+  - Removed the `onContentSizeChange` and `onSelectionChange` `Clipboard.getStringAsync()` auto-overwrite handlers from `apps/mobile/src/components/lessons/ImportLessonSheet.tsx`. Those handlers had been silently replacing newly pasted text (e.g., from Samsung Keyboard clipboard history or before `onChangeText` flushed) with the older OS clipboard item (`APM & Performance Observability`), which `v1.1.46` then saved as a duplicate `#4` row.
+  - Moved the misplaced Samsung Keyboard `Tip:` line out of the badge row so it sits cleanly below `<Input>`.
+  - Verified `Clipboard.getStringAsync()` now runs only for the optional banner hint and explicit **`Paste`** button tap.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
+- **Next steps:** Run `--update` to publish via OTA, and delete the duplicate `#4 APM & Performance Observability` card.

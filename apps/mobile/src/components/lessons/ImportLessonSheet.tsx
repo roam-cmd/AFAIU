@@ -534,13 +534,7 @@ export function ImportLessonSheet({
           {/* Paste / Clear Action Strip (wraps cleanly inside card) */}
           <View className="flex-row flex-wrap items-center justify-between gap-2">
             <View className="flex-row flex-wrap items-center gap-2">
-              {draft.content.trim().length === 0 ? (
-            <Text className="text-[11px] text-muted-foreground leading-4">
-              Tip: On Samsung Keyboard, tap the Paste button above (or the clipboard banner) for instant JSON detection.
-            </Text>
-          ) : null}
-
-          {pasteCheckState === "checking" ? (
+              {pasteCheckState === "checking" ? (
                 <View className="flex-row items-center gap-1.5 rounded-full border border-foreground bg-secondary px-2.5 py-1">
                   <ActivityIndicator size="small" color="#FFFFFF" />
                   <Text className="text-[10px] font-bold uppercase tracking-wider text-foreground">
@@ -614,47 +608,6 @@ export function ImportLessonSheet({
               if (typeof nextText === "string" && nextText !== draft.content) {
                 setError(null);
                 onChangeDraft((prev) => ({ ...prev, content: nextText, aiDraft: null }));
-              }
-            }}
-            onContentSizeChange={(e) => {
-              // Android keyboard clipboard taps can expand the native EditText height
-              // without firing onChangeText or onSelectionChange.
-              if (
-                draft.content.trim().length === 0 &&
-                e.nativeEvent.contentSize.height > 120
-              ) {
-                void Clipboard.getStringAsync().then((clip) => {
-                  if (clip && clip.trim().length > 0) {
-                    setError(null);
-                    setForceNotesMode(false);
-                    setForceJsonMode(false);
-                    onChangeDraft((prev) =>
-                      prev.content.trim().length === 0
-                        ? { ...prev, content: clip, aiDraft: null }
-                        : prev
-                    );
-                  }
-                });
-              }
-            }}
-            onSelectionChange={(e) => {
-              // Android keyboard clipboard pastes sometimes advance the cursor
-              // before flushing onChangeText; if selection.end exceeds React state,
-              // pull the clipboard immediately so JSON detection fires without long-press.
-              const cursorEnd = e.nativeEvent.selection.end;
-              if (cursorEnd > draft.content.length + 1) {
-                void Clipboard.getStringAsync().then((clip) => {
-                  if (clip && clip.length >= cursorEnd && clip !== draft.content) {
-                    setError(null);
-                    setForceNotesMode(false);
-                    setForceJsonMode(false);
-                    onChangeDraft((prev) =>
-                      prev.content.length < clip.length
-                        ? { ...prev, content: clip, aiDraft: null }
-                        : prev
-                    );
-                  }
-                });
               }
             }}
             onEndEditing={(e) => {
