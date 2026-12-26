@@ -535,6 +535,7 @@ export async function importConceptJson(
   return saveCustomConcept({
     ...input,
     category: overrideSection?.trim() || input.category,
+    allowOverwrite: false,
   });
 }
 
@@ -613,16 +614,36 @@ export async function saveCustomConcept(input: {
   category: string;
   tagline: string;
   blocks: LessonBlock[];
+  allowOverwrite?: boolean;
 }): Promise<ConceptWithProgress> {
   const db = await getDb();
   const now = new Date().toISOString();
   const section = await ensureSection(input.category);
-  const slug = input.slug ? slugify(input.slug) : slugify(input.title);
+  const baseSlug = input.slug ? slugify(input.slug) : slugify(input.title);
+  const shouldOverwrite = input.allowOverwrite !== false;
 
-  const existing = await db.getFirstAsync<{ id: string; sort_order: number | null }>(
-    "SELECT id, sort_order FROM concepts WHERE slug = ?",
-    [slug]
-  );
+  let slug = baseSlug;
+  let existing: { id: string; sort_order: number | null } | null = null;
+
+  if (shouldOverwrite) {
+    existing = await db.getFirstAsync<{ id: string; sort_order: number | null }>(
+      "SELECT id, sort_order FROM concepts WHERE slug = ?",
+      [slug]
+    );
+  } else {
+    const takenRows = await db.getAllAsync<{ slug: string }>(
+      "SELECT slug FROM concepts WHERE slug = ? OR slug LIKE ?",
+      [baseSlug, `${baseSlug}-%`]
+    );
+    const takenSet = new Set(takenRows.map((r) => r.slug));
+    if (takenSet.has(baseSlug)) {
+      let suffix = 2;
+      while (takenSet.has(`${baseSlug}-${suffix}`)) {
+        suffix += 1;
+      }
+      slug = `${baseSlug}-${suffix}`;
+    }
+  }
 
   let sortOrder = existing?.sort_order ?? null;
   if (sortOrder === null) {

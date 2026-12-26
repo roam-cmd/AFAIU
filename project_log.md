@@ -790,3 +790,10 @@
   - **Spinner duration & Samsung Keyboard paste handling (`ImportLessonSheet.tsx`):** Added native `onChange` listener alongside `onChangeText`, increased the paste-checking indicator window from `60ms` to `240ms` so it is clearly visible, and added a concise empty-state tip recommending the **`Paste`** button (or clipboard banner) on Samsung Keyboard.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-26 — Fixed Slug Collision Overwriting Previously Saved Lessons on Add Lesson
+- **What changed:**
+  - Added `allowOverwrite?: boolean` to `saveCustomConcept()` in `apps/mobile/src/db/conceptRepository.ts`. When `allowOverwrite === false`, it checks existing slugs (including soft-deleted rows) and appends `-2`, `-3`, etc. so every new lesson creates a distinct row and never overwrites or redirects to an older lesson.
+  - Passed `allowOverwrite: false` from `importConceptJson()` (`conceptRepository.ts`), `handleSaveOffline()`, and `handleSaveAiDraft()` (`apps/mobile/src/components/lessons/ImportLessonSheet.tsx`), while keeping `allowOverwrite: true` (default) for in-place **Redo explanation with AI** updates in `LessonDetailScreen.tsx`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
+- **Next steps:** Run `--update` to publish via OTA.

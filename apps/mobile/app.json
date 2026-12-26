@@ -45,12 +45,9 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.45",
+      "releaseLabel": "v1.1.46",
       "releaseNotes": [
-        "Replaced raw JSON schema error dumps in Add Lesson with plain-English messages pointing to the exact issue.",
-        "Fixed stale errors getting stuck after pasting or typing new notes/JSON.",
-        "Auto-recovers flow diagrams with more than 6 nodes by keeping the first 6 valid nodes.",
-        "Made the paste-checking spinner stay visible longer and added a Samsung Keyboard tip pointing to the instant Paste button."
+        "Fixed a bug where saving a new note or JSON with the same title/slug as an older lesson overwrote and opened the older lesson instead of creating a new one."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

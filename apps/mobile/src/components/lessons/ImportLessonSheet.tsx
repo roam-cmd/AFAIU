@@ -278,7 +278,10 @@ export function ImportLessonSheet({
         effectiveSection,
         draft.content
       );
-      const saved = await saveCustomConcept(parsed);
+      const saved = await saveCustomConcept({
+        ...parsed,
+        allowOverwrite: false,
+      });
       onImported(saved);
     } catch (err) {
       setError(
@@ -334,6 +337,7 @@ export function ImportLessonSheet({
       const saved = await saveCustomConcept({
         ...draft.aiDraft.concept,
         category: effectiveSection,
+        allowOverwrite: false,
       });
       onImported(saved);
     } catch (err) {
