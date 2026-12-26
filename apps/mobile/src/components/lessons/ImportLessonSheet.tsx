@@ -64,6 +64,31 @@ export function ImportLessonSheet({
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+
+  const formatFriendlyImportError = (err: unknown): string => {
+    if (err && typeof err === "object" && "issues" in err && Array.isArray((err as { issues: unknown[] }).issues)) {
+      const first = (err as { issues: Array<{ path?: (string | number)[]; message?: string }> }).issues[0];
+      const field = first?.path?.length ? first.path.join(".") : "lesson";
+      if (field === "blocks") {
+        return 'This lesson JSON needs at least 1 valid content block in "blocks". Re-copy the JSON or tap "Use as Notes".';
+      }
+      return `Invalid "${field}": ${first?.message ?? "Please check the JSON format."}`;
+    }
+    const rawMsg = err instanceof Error ? err.message : "";
+    if (rawMsg.trim().startsWith("[") && rawMsg.includes('"code"')) {
+      try {
+        const arr = JSON.parse(rawMsg) as Array<{ path?: (string | number)[]; message?: string }>;
+        if (arr[0]) {
+          const field = arr[0].path?.length ? arr[0].path.join(".") : "lesson";
+          if (field === "blocks") {
+            return 'This lesson JSON needs at least 1 valid content block in "blocks". Re-copy the JSON or tap "Use as Notes".';
+          }
+          return `Invalid "${field}": ${arr[0].message ?? "Please check the JSON format."}`;
+        }
+      } catch {}
+    }
+    return rawMsg || "Could not read that JSON. Try copying the full JSON block again.";
+  };
   const [forceNotesMode, setForceNotesMode] = useState(false);
   const [forceJsonMode, setForceJsonMode] = useState(false);
   const [useAutoFolder, setUseAutoFolder] = useState(true);
@@ -119,13 +144,17 @@ export function ImportLessonSheet({
         setJsonSuggestedFolder(null);
         setPasteCheckState("notes");
       }
-    }, 60);
+    }, 240);
   }, []);
 
   useEffect(() => {
     const prevLen = prevContentLenRef.current;
     const nextLen = draft.content.length;
     prevContentLenRef.current = nextLen;
+    // Clear stale validation errors whenever the user replaces or edits pasted content
+    if (nextLen !== prevLen) {
+      setError(null);
+    }
     if (nextLen === 0) {
       if (detectTimerRef.current) clearTimeout(detectTimerRef.current);
       setDetectedJson(false);
@@ -230,11 +259,7 @@ export function ImportLessonSheet({
       );
       onImported(saved);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Could not read that JSON. Try copying the full JSON block again."
-      );
+      setError(formatFriendlyImportError(err));
     } finally {
       setActiveAction(null);
     }
@@ -505,7 +530,13 @@ export function ImportLessonSheet({
           {/* Paste / Clear Action Strip (wraps cleanly inside card) */}
           <View className="flex-row flex-wrap items-center justify-between gap-2">
             <View className="flex-row flex-wrap items-center gap-2">
-              {pasteCheckState === "checking" ? (
+              {draft.content.trim().length === 0 ? (
+            <Text className="text-[11px] text-muted-foreground leading-4">
+              Tip: On Samsung Keyboard, tap the Paste button above (or the clipboard banner) for instant JSON detection.
+            </Text>
+          ) : null}
+
+          {pasteCheckState === "checking" ? (
                 <View className="flex-row items-center gap-1.5 rounded-full border border-foreground bg-secondary px-2.5 py-1">
                   <ActivityIndicator size="small" color="#FFFFFF" />
                   <Text className="text-[10px] font-bold uppercase tracking-wider text-foreground">
@@ -520,6 +551,7 @@ export function ImportLessonSheet({
               {pasteCheckState !== "checking" && (detectedJson || hasBracePair) ? (
                 <Pressable
                   onPress={() => {
+                    setError(null);
                     if (isJson) {
                       setForceNotesMode(true);
                       setForceJsonMode(false);
@@ -569,7 +601,15 @@ export function ImportLessonSheet({
             autoCapitalize="none"
             onChangeText={(text) => {
               if (text !== draft.content) {
+                setError(null);
                 onChangeDraft((prev) => ({ ...prev, content: text, aiDraft: null }));
+              }
+            }}
+            onChange={(e) => {
+              const nextText = e.nativeEvent.text;
+              if (typeof nextText === "string" && nextText !== draft.content) {
+                setError(null);
+                onChangeDraft((prev) => ({ ...prev, content: nextText, aiDraft: null }));
               }
             }}
             onContentSizeChange={(e) => {
@@ -581,6 +621,7 @@ export function ImportLessonSheet({
               ) {
                 void Clipboard.getStringAsync().then((clip) => {
                   if (clip && clip.trim().length > 0) {
+                    setError(null);
                     setForceNotesMode(false);
                     setForceJsonMode(false);
                     onChangeDraft((prev) =>
@@ -600,6 +641,7 @@ export function ImportLessonSheet({
               if (cursorEnd > draft.content.length + 1) {
                 void Clipboard.getStringAsync().then((clip) => {
                   if (clip && clip.length >= cursorEnd && clip !== draft.content) {
+                    setError(null);
                     setForceNotesMode(false);
                     setForceJsonMode(false);
                     onChangeDraft((prev) =>
@@ -614,6 +656,7 @@ export function ImportLessonSheet({
             onEndEditing={(e) => {
               const latest = e.nativeEvent.text;
               if (typeof latest === "string" && latest !== draft.content) {
+                setError(null);
                 onChangeDraft((prev) => ({ ...prev, content: latest, aiDraft: null }));
               }
             }}
@@ -622,6 +665,12 @@ export function ImportLessonSheet({
             className="min-h-40 py-3"
             style={{ fontFamily: "monospace", fontSize: 12 }}
           />
+
+          {draft.content.trim().length === 0 ? (
+            <Text className="text-[11px] text-muted-foreground leading-4">
+              Tip: On Samsung Keyboard, tap the Paste button above (or the clipboard banner) for instant JSON detection.
+            </Text>
+          ) : null}
 
           {pasteCheckState === "checking" ? (
             <View className="flex-row items-center gap-2 rounded-lg border border-border bg-background px-3 py-2">

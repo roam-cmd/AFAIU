@@ -782,3 +782,11 @@
   - **Non-blocking paste spinner (`ImportLessonSheet.tsx`):** Moved `detectedJson` and `jsonSuggestedFolder` out of synchronous `useMemo` into state, so `CHECKING...` paints immediately **before** JSON parsing runs inside `setTimeout(..., 60)` instead of appearing after the synchronous parse finished.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
 - **Next steps:** Run `--update` to publish via OTA.
+
+## 2026-12-26 — Friendly Lesson JSON Errors, Auto-Clear Stale Errors & Paste Spinner/Hint Fixes
+- **What changed:**
+  - **Friendly Zod error formatting & flow recovery (`apps/mobile/src/schemas/lesson.ts`):** `normalizeFlexibleLessonJson()` now reports the exact invalid block type/field instead of silently dropping all blocks and throwing a raw Zod `[ { "code": "too_small" } ]` array dump, and auto-trims `flow_diagram` blocks with > 6 nodes to the first 6 valid nodes.
+  - **Auto-clear stale errors (`apps/mobile/src/components/lessons/ImportLessonSheet.tsx`):** Cleared `error` whenever the pasted text changes (`onChangeText`, `onChange`, `onContentSizeChange`, `onSelectionChange`, `onEndEditing`, `Use as Notes`/`Use as JSON`), and added `formatFriendlyImportError()` so raw Zod JSON arrays are never displayed.
+  - **Spinner duration & Samsung Keyboard paste handling (`ImportLessonSheet.tsx`):** Added native `onChange` listener alongside `onChangeText`, increased the paste-checking indicator window from `60ms` to `240ms` so it is clearly visible, and added a concise empty-state tip recommending the **`Paste`** button (or clipboard banner) on Samsung Keyboard.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
+- **Next steps:** Run `--update` to publish via OTA.

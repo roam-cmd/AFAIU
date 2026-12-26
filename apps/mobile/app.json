@@ -45,11 +45,12 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.44",
+      "releaseLabel": "v1.1.45",
       "releaseNotes": [
-        "Fixed cramped Practice card headers and clipped badges (\"2 LESSONS\", \"447 READY\").",
-        "Changed the Folder Quiz difficulty selector to a clean 2x2 grid so labels like \"Application\" and \"Easy → Hard\" never wrap mid-word.",
-        "Fixed the Add Lesson paste-checking spinner so it appears immediately while analyzing instead of after parsing finishes."
+        "Replaced raw JSON schema error dumps in Add Lesson with plain-English messages pointing to the exact issue.",
+        "Fixed stale errors getting stuck after pasting or typing new notes/JSON.",
+        "Auto-recovers flow diagrams with more than 6 nodes by keeping the first 6 valid nodes.",
+        "Made the paste-checking spinner stay visible longer and added a Samsung Keyboard tip pointing to the instant Paste button."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

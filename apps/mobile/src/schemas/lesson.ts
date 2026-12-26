@@ -481,20 +481,64 @@ export function normalizeFlexibleLessonJson(decoded: unknown): UserImportConcept
   const sectionReason = asString(root.sectionReason);
 
   const blocks: LessonBlock[] = [];
+  const blockErrors: string[] = [];
 
   if (Array.isArray(root.blocks)) {
-    for (const item of root.blocks) {
+    for (let i = 0; i < root.blocks.length; i += 1) {
+      const item = root.blocks[i];
       const parsedBlock = LessonBlockSchema.safeParse(item);
       if (parsedBlock.success) {
         blocks.push(parsedBlock.data);
         continue;
       }
       const rec = asRecord(item);
-      if (!rec) continue;
+      if (!rec) {
+        blockErrors.push(`Block #${i + 1} is not a valid object.`);
+        continue;
+      }
       if (rec.type === "quiz" || rec.question) {
         const quiz = normalizeQuizItem(rec);
-        if (quiz) blocks.push(quiz);
+        if (quiz) {
+          blocks.push(quiz);
+          continue;
+        }
       }
+      // Recover flow_diagram with > 6 nodes by trimming to the first 6 valid nodes
+      if (rec.type === "flow_diagram" && Array.isArray(rec.nodes) && rec.nodes.length > 6) {
+        const trimmedNodes = rec.nodes.slice(0, 6);
+        const validIds = new Set(
+          trimmedNodes
+            .map((n) => asRecord(n)?.id)
+            .filter((id): id is string => typeof id === "string")
+        );
+        const trimmedEdges = Array.isArray(rec.edges)
+          ? rec.edges.filter((e) => {
+              const er = asRecord(e);
+              return (
+                er &&
+                typeof er.from === "string" &&
+                typeof er.to === "string" &&
+                validIds.has(er.from) &&
+                validIds.has(er.to)
+              );
+            })
+          : [];
+        const retry = LessonBlockSchema.safeParse({
+          ...rec,
+          nodes: trimmedNodes,
+          edges: trimmedEdges.length > 0 ? trimmedEdges : [],
+        });
+        if (retry.success) {
+          blocks.push(retry.data);
+          continue;
+        }
+      }
+      const blockType = typeof rec.type === "string" ? rec.type : "unknown";
+      const firstIssue = parsedBlock.error.issues[0];
+      const field = firstIssue?.path?.length ? `.${firstIssue.path.join(".")}` : "";
+      blockErrors.push(
+        `Block #${i + 1} ("${blockType}"${field}): ${firstIssue?.message ?? "invalid format"}`
+      );
     }
   }
 
@@ -585,6 +629,16 @@ export function normalizeFlexibleLessonJson(decoded: unknown): UserImportConcept
       const normalized = normalizeQuizItem(singleQuiz);
       if (normalized) blocks.push(normalized);
     }
+  }
+
+  if (blocks.length === 0) {
+    const detail =
+      blockErrors.length > 0
+        ? ` (${blockErrors[0]})`
+        : " Make sure the JSON includes at least one valid block in \"blocks\".";
+    throw new Error(
+      `No valid lesson blocks found in this JSON.${detail} Tip: re-copy the full JSON or tap "Use as Notes".`
+    );
   }
 
   return UserImportConceptSchema.parse({
