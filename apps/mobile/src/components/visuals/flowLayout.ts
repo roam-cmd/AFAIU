@@ -30,8 +30,8 @@ export interface ComputedLayout {
 }
 
 /**
- * Automatically groups arbitrary directed graphs (linear chains, 1-to-N fan-out,
- * N-to-1 fan-in, or cyclic graphs) into clean vertical layers (max 3 nodes per row).
+ * O(V + E) Kahn topological longest-path layering for arbitrary directed graphs
+ * (linear chains, 1-to-N fan-out, N-to-1 fan-in, or cyclic graphs), chunked to <= 3 nodes per row.
  */
 export function buildSmartLayers(
   nodes: CanvasNode[],
@@ -39,83 +39,97 @@ export function buildSmartLayers(
 ): CanvasNode[][] {
   if (nodes.length === 0) return [];
 
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const nodeMap = new Map<string, CanvasNode>();
   const inDegree = new Map<string, number>();
   const adjacency = new Map<string, string[]>();
+  const edgeSeen = new Set<string>();
 
-  for (const node of nodes) {
-    inDegree.set(node.id, 0);
-    adjacency.set(node.id, []);
+  for (let i = 0; i < nodes.length; i++) {
+    const id = nodes[i].id;
+    nodeMap.set(id, nodes[i]);
+    inDegree.set(id, 0);
+    adjacency.set(id, []);
   }
 
-  for (const edge of edges) {
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i];
     if (!nodeMap.has(edge.from) || !nodeMap.has(edge.to) || edge.from === edge.to) {
       continue;
     }
+    const edgeKey = `${edge.from}->${edge.to}`;
+    if (edgeSeen.has(edgeKey)) continue;
+    edgeSeen.add(edgeKey);
     adjacency.get(edge.from)!.push(edge.to);
     inDegree.set(edge.to, (inDegree.get(edge.to) ?? 0) + 1);
   }
 
   const depth = new Map<string, number>();
+  const visited = new Set<string>();
   const queue: string[] = [];
+  let head = 0;
 
-  for (const node of nodes) {
-    if ((inDegree.get(node.id) ?? 0) === 0) {
-      depth.set(node.id, 0);
-      queue.push(node.id);
+  for (let i = 0; i < nodes.length; i++) {
+    const id = nodes[i].id;
+    if ((inDegree.get(id) ?? 0) === 0) {
+      depth.set(id, 0);
+      queue.push(id);
     }
   }
 
-  if (queue.length === 0) {
-    depth.set(nodes[0].id, 0);
-    queue.push(nodes[0].id);
-  }
+  const drainKahn = () => {
+    while (head < queue.length) {
+      const currentId = queue[head++];
+      visited.add(currentId);
+      const currentDepth = depth.get(currentId) ?? 0;
+      const nextIds = adjacency.get(currentId)!;
 
-  const visits = new Map<string, number>();
-  while (queue.length > 0) {
-    const currentId = queue.shift()!;
-    const currentDepth = depth.get(currentId) ?? 0;
-    const nextIds = adjacency.get(currentId) ?? [];
-
-    for (const nextId of nextIds) {
-      const seenCount = (visits.get(nextId) ?? 0) + 1;
-      if (seenCount > nodes.length) continue; // Cycle guard
-      visits.set(nextId, seenCount);
-
-      const candidateDepth = currentDepth + 1;
-      if ((depth.get(nextId) ?? -1) < candidateDepth) {
-        depth.set(nextId, candidateDepth);
-        queue.push(nextId);
+      for (let i = 0; i < nextIds.length; i++) {
+        const nextId = nextIds[i];
+        if (visited.has(nextId)) continue;
+        const candidateDepth = currentDepth + 1;
+        if ((depth.get(nextId) ?? -1) < candidateDepth) {
+          depth.set(nextId, candidateDepth);
+        }
+        const remaining = (inDegree.get(nextId) ?? 0) - 1;
+        inDegree.set(nextId, remaining);
+        if (remaining <= 0) {
+          queue.push(nextId);
+        }
       }
     }
-  }
+  };
 
-  // Assign any disconnected nodes cleanly at the end
-  let maxDepth = 0;
-  for (const d of depth.values()) {
-    if (d > maxDepth) maxDepth = d;
-  }
-  for (const node of nodes) {
-    if (!depth.has(node.id)) {
-      maxDepth += 1;
-      depth.set(node.id, maxDepth);
+  drainKahn();
+
+  // Break any remaining cycles cleanly in O(V + E)
+  if (visited.size < nodes.length) {
+    for (let i = 0; i < nodes.length; i++) {
+      const id = nodes[i].id;
+      if (visited.has(id)) continue;
+      if (!depth.has(id)) depth.set(id, 0);
+      inDegree.set(id, 0);
+      queue.push(id);
+      drainKahn();
     }
   }
 
   const buckets = new Map<number, CanvasNode[]>();
-  for (const node of nodes) {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
     const d = depth.get(node.id) ?? 0;
-    const list = buckets.get(d) ?? [];
+    let list = buckets.get(d);
+    if (!list) {
+      list = [];
+      buckets.set(d, list);
+    }
     list.push(node);
-    buckets.set(d, list);
   }
 
   const sortedKeys = Array.from(buckets.keys()).sort((a, b) => a - b);
   const layers: CanvasNode[][] = [];
 
-  for (const key of sortedKeys) {
-    const rowNodes = buckets.get(key) ?? [];
-    // Chunk rows to max 3 columns for phone readability
+  for (let k = 0; k < sortedKeys.length; k++) {
+    const rowNodes = buckets.get(sortedKeys[k])!;
     for (let i = 0; i < rowNodes.length; i += 3) {
       layers.push(rowNodes.slice(i, i + 3));
     }
@@ -193,4 +207,52 @@ export function computeCanvasLayout(
     edges: resolvedEdges,
     totalHeight: Math.max(120, currentY - rowGap + paddingY),
   };
+}
+
+export interface ViewportLayoutSlice {
+  nodes: PositionedNode[];
+  edges: ComputedLayout["edges"];
+}
+
+/**
+ * Returns only nodes and edges intersecting the vertical [minY, maxY] window.
+ * Since `layout.nodes` are ordered monotonically by `y`, scanning can stop early past `maxY`.
+ */
+export function filterLayoutViewport(
+  layout: ComputedLayout,
+  minY: number,
+  maxY: number,
+  pinnedNodeIds?: ReadonlySet<string>
+): ViewportLayoutSlice {
+  const visibleNodes: PositionedNode[] = [];
+  for (let i = 0; i < layout.nodes.length; i++) {
+    const node = layout.nodes[i];
+    if (node.y > maxY) {
+      if (!pinnedNodeIds || pinnedNodeIds.size === 0) break;
+      if (pinnedNodeIds.has(node.id)) {
+        visibleNodes.push(node);
+      }
+      continue;
+    }
+    if (node.y + node.height >= minY || pinnedNodeIds?.has(node.id)) {
+      visibleNodes.push(node);
+    }
+  }
+
+  const visibleEdges: ComputedLayout["edges"] = [];
+  for (let i = 0; i < layout.edges.length; i++) {
+    const edge = layout.edges[i];
+    const y1 = edge.fromNode.y + edge.fromNode.height;
+    const y2 = edge.toNode.y;
+    const edgeTop = y1 < y2 ? y1 : y2;
+    const edgeBottom = y1 > y2 ? y1 : y2;
+    const touchesPinned =
+      pinnedNodeIds !== undefined &&
+      (pinnedNodeIds.has(edge.from) || pinnedNodeIds.has(edge.to));
+    if (touchesPinned || (edgeBottom + 8 >= minY && edgeTop - 8 <= maxY)) {
+      visibleEdges.push(edge);
+    }
+  }
+
+  return { nodes: visibleNodes, edges: visibleEdges };
 }

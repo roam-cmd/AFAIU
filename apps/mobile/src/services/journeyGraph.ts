@@ -36,7 +36,18 @@ const STOPWORDS = new Set([
   "basics",
 ]);
 
+const tokenCache = new WeakMap<
+  ConceptWithProgress,
+  { key: string; tokens: Set<string> }
+>();
+
 function extractConceptTokens(concept: ConceptWithProgress): Set<string> {
+  const cacheKey = `${concept.id}:${concept.updatedAt}`;
+  const cached = tokenCache.get(concept);
+  if (cached && cached.key === cacheKey) {
+    return cached.tokens;
+  }
+
   const tokens = new Set<string>();
   const addText = (text: string) => {
     const words = text
@@ -62,15 +73,29 @@ function extractConceptTokens(concept: ConceptWithProgress): Set<string> {
       addText(block.expectedOrder.join(" "));
     }
   }
+  tokenCache.set(concept, { key: cacheKey, tokens });
   return tokens;
 }
 
-function overlapScore(a: Set<string>, b: Set<string>): number {
-  let count = 0;
-  for (const token of a) {
-    if (b.has(token)) count += 1;
+export function pickDefaultJourneyFolder(
+  concepts: ConceptWithProgress[],
+  folderNames: string[],
+  threshold = 30
+): string {
+  if (concepts.length <= threshold || folderNames.length === 0) {
+    return "ALL";
   }
-  return count;
+  const folderSet = new Set(folderNames);
+  let latestCategory: string | null = null;
+  let latestUpdated = "";
+  for (const c of concepts) {
+    if (!folderSet.has(c.category)) continue;
+    if (c.updatedAt > latestUpdated) {
+      latestUpdated = c.updatedAt;
+      latestCategory = c.category;
+    }
+  }
+  return latestCategory ?? folderNames[0] ?? "ALL";
 }
 
 export function computeJourneyGraphSignature(
@@ -112,48 +137,86 @@ export function buildOfflineJourneyEdges(
     edges.push(label ? { from, to, label } : { from, to });
   };
 
-  if (scope === "ALL") {
-    // Group by folder so each folder forms a parallel starting track,
-    // plus cross-folder links where topics share strong keywords.
-    const byFolder = new Map<string, number[]>();
-    list.forEach((c, idx) => {
-      const arr = byFolder.get(c.category) ?? [];
-      arr.push(idx);
-      byFolder.set(c.category, arr);
-    });
-
-    for (const indices of byFolder.values()) {
-      for (let k = 1; k < indices.length; k++) {
-        const curIdx = indices[k];
-        // Pick strongest earlier concept in the same folder (or immediate predecessor)
-        let bestPrev = indices[k - 1];
-        let bestScore = 0;
-        for (let p = 0; p < k; p++) {
-          const score = overlapScore(tokenSets[indices[p]], tokenSets[curIdx]);
-          if (score > bestScore) {
-            bestScore = score;
-            bestPrev = indices[p];
-          }
-        }
-        addEdge(list[bestPrev].id, list[curIdx].id);
+  const countEarlierOverlaps = (
+    inverted: Map<string, number[]>,
+    targetTokens: Set<string>
+  ): Map<number, number> => {
+    const counts = new Map<number, number>();
+    for (const tok of targetTokens) {
+      const postings = inverted.get(tok);
+      if (!postings) continue;
+      for (let m = 0; m < postings.length; m++) {
+        const idx = postings[m];
+        counts.set(idx, (counts.get(idx) ?? 0) + 1);
       }
     }
+    return counts;
+  };
 
-    // Add up to 1 cross-folder semantic bridge per concept when overlap >= 2
-    for (let i = 1; i < list.length; i++) {
-      let bestCross = -1;
-      let bestScore = 1;
-      for (let j = 0; j < i; j++) {
-        if (list[j].category === list[i].category) continue;
-        const score = overlapScore(tokenSets[j], tokenSets[i]);
-        if (score > bestScore) {
-          bestScore = score;
-          bestCross = j;
+  const indexTokens = (
+    inverted: Map<string, number[]>,
+    idx: number,
+    tokens: Set<string>
+  ) => {
+    for (const tok of tokens) {
+      let postings = inverted.get(tok);
+      if (!postings) {
+        postings = [];
+        inverted.set(tok, postings);
+      }
+      postings.push(idx);
+    }
+  };
+
+  if (scope === "ALL") {
+    // Group by folder so each folder forms a parallel starting track,
+    // plus cross-folder links where topics share strong keywords (inverted-index accelerated).
+    const folderInverted = new Map<string, Map<string, number[]>>();
+    const lastInFolder = new Map<string, number>();
+    const globalInverted = new Map<string, number[]>();
+
+    for (let i = 0; i < list.length; i++) {
+      const cat = list[i].category;
+      const tokens = tokenSets[i];
+
+      let fInverted = folderInverted.get(cat);
+      if (!fInverted) {
+        fInverted = new Map<string, number[]>();
+        folderInverted.set(cat, fInverted);
+      }
+
+      const prevIdx = lastInFolder.get(cat);
+      if (prevIdx !== undefined) {
+        let bestPrev = prevIdx;
+        let bestScore = 0;
+        const folderCounts = countEarlierOverlaps(fInverted, tokens);
+        for (const [candidateIdx, score] of folderCounts) {
+          if (score > bestScore || (score === bestScore && candidateIdx < bestPrev)) {
+            bestScore = score;
+            bestPrev = candidateIdx;
+          }
+        }
+        addEdge(list[bestPrev].id, list[i].id);
+      }
+      lastInFolder.set(cat, i);
+      indexTokens(fInverted, i, tokens);
+
+      if (i > 0) {
+        const globalCounts = countEarlierOverlaps(globalInverted, tokens);
+        let bestCross = -1;
+        let bestCrossScore = 1;
+        for (const [j, score] of globalCounts) {
+          if (list[j].category === cat) continue;
+          if (score > bestCrossScore || (score === bestCrossScore && j < bestCross)) {
+            bestCrossScore = score;
+            bestCross = j;
+          }
+        }
+        if (bestCross >= 0) {
+          addEdge(list[bestCross].id, list[i].id);
         }
       }
-      if (bestCross >= 0) {
-        addEdge(list[bestCross].id, list[i].id);
-      }
+      indexTokens(globalInverted, i, tokens);
     }
 
     return edges;
@@ -161,28 +224,39 @@ export function buildOfflineJourneyEdges(
 
   // Single-folder DAG: allow 2 parallel roots when >= 4 concepts (like "Start here..." / "...or here!")
   const rootCount = list.length >= 4 ? 2 : 1;
+  const inverted = new Map<string, number[]>();
+  for (let r = 0; r < rootCount; r++) {
+    indexTokens(inverted, r, tokenSets[r]);
+  }
 
   for (let i = rootCount; i < list.length; i++) {
-    const scored: Array<{ idx: number; score: number }> = [];
-    for (let j = 0; j < i; j++) {
-      scored.push({
-        idx: j,
-        score: overlapScore(tokenSets[j], tokenSets[i]),
-      });
-    }
-    scored.sort((a, b) => b.score - a.score || b.idx - a.idx);
+    const counts = countEarlierOverlaps(inverted, tokenSets[i]);
+    let topIdx = -1;
+    let topScore = 0;
+    let secondIdx = -1;
+    let secondScore = 0;
 
-    const top = scored[0];
-    if (top && top.score >= 1) {
-      addEdge(list[top.idx].id, list[i].id);
-      // Fan-in from a second parent if also strongly related (or converging the 2 roots)
-      const second = scored[1];
+    for (const [j, score] of counts) {
+      if (score > topScore || (score === topScore && j > topIdx)) {
+        secondIdx = topIdx;
+        secondScore = topScore;
+        topIdx = j;
+        topScore = score;
+      } else if (score > secondScore || (score === secondScore && j > secondIdx)) {
+        secondIdx = j;
+        secondScore = score;
+      }
+    }
+
+    if (topIdx >= 0 && topScore >= 1) {
+      addEdge(list[topIdx].id, list[i].id);
       if (
-        (second && second.score >= 2) ||
+        (secondIdx >= 0 && secondScore >= 2) ||
         (i === rootCount && rootCount === 2)
       ) {
-        const secondIdx = i === rootCount && rootCount === 2 ? (top.idx === 0 ? 1 : 0) : second!.idx;
-        addEdge(list[secondIdx].id, list[i].id);
+        const chosenSecond =
+          i === rootCount && rootCount === 2 ? (topIdx === 0 ? 1 : 0) : secondIdx;
+        addEdge(list[chosenSecond].id, list[i].id);
       }
     } else if (i === rootCount && rootCount === 2) {
       // Converge the two foundation roots into node #3 (classic React Flow fan-in!)
@@ -191,6 +265,8 @@ export function buildOfflineJourneyEdges(
     } else {
       addEdge(list[i - 1].id, list[i].id);
     }
+
+    indexTokens(inverted, i, tokenSets[i]);
   }
 
   return edges;
@@ -208,21 +284,27 @@ export function sanitizeJourneyEdges(
   }>,
   validIds: Set<string>
 ): JourneyEdge[] {
-  const adj = new Map<string, Set<string>>();
+  const adj = new Map<string, string[]>();
   const result: JourneyEdge[] = [];
   const seen = new Set<string>();
+  const visitedStamp = new Map<string, number>();
+  let stamp = 0;
 
   const createsCycle = (from: string, to: string): boolean => {
-    const visited = new Set<string>();
+    if (!adj.has(to)) return false;
+    stamp += 1;
     const stack = [to];
+    visitedStamp.set(to, stamp);
     while (stack.length > 0) {
       const cur = stack.pop()!;
       if (cur === from) return true;
-      if (visited.has(cur)) continue;
-      visited.add(cur);
       const nexts = adj.get(cur);
-      if (nexts) {
-        for (const n of nexts) stack.push(n);
+      if (!nexts) continue;
+      for (let i = 0; i < nexts.length; i++) {
+        const n = nexts[i];
+        if (visitedStamp.get(n) === stamp) continue;
+        visitedStamp.set(n, stamp);
+        stack.push(n);
       }
     }
     return false;
@@ -236,9 +318,12 @@ export function sanitizeJourneyEdges(
     const key = `${from}->${to}`;
     if (seen.has(key) || createsCycle(from, to)) continue;
     seen.add(key);
-    const set = adj.get(from) ?? new Set<string>();
-    set.add(to);
-    adj.set(from, set);
+    const list = adj.get(from);
+    if (list) {
+      list.push(to);
+    } else {
+      adj.set(from, [to]);
+    }
     result.push({
       from,
       to,

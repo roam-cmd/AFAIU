@@ -45,10 +45,12 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.47",
+      "releaseLabel": "v1.1.48",
       "releaseNotes": [
-        "Removed the background clipboard handlers in Add Lesson that were silently overwriting pasted notes with an older clipboard item and duplicating old lessons.",
-        "Fixed the misplaced tip text inside the JSON badge row."
+        "Made the Journey map much smoother and faster on large libraries by loading only visible lessons and connection lines while you scroll.",
+        "Added a smart default folder view on Journey when you have over 30 lessons (with All Folders still one tap away).",
+        "Added a quick Jump-to-Lesson search bar on Journey and docked the selected lesson card at the bottom for easy access anywhere on tall maps.",
+        "Connection wires now stay crisp when idle and animate smoothly when you tap a lesson node."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

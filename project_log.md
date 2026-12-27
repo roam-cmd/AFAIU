@@ -805,3 +805,19 @@
   - Verified `Clipboard.getStringAsync()` now runs only for the optional banner hint and explicit **`Paste`** button tap.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`27/27` passed).
 - **Next steps:** Run `--update` to publish via OTA, and delete the duplicate `#4 APM & Performance Observability` card.
+
+
+## 2026-12-27 — Optimized Journey Page Performance, Virtualization & Navigation
+- **What changed:**
+  - **Windowed DAG Virtualization & Floating Preview Dock (`apps/mobile/src/screens/JourneyScreen.tsx`, `apps/mobile/src/components/visuals/flowLayout.ts`):**
+    - Quantized `ScrollView` offset into `180px` buckets (`+420px` overscan) and added `filterLayoutViewport()` so only nodes and edges intersecting the active viewport are mounted.
+    - Replaced the full-height multi-thousand-pixel `<Svg>` surface with a sliding viewport-sized `<Svg>` aligned on `18px` dot-grid boundaries (`translate(0, -svgWindowTop)`).
+    - Split `StaticJourneyEdge` (zero Reanimated subscriptions) from `AnimatedJourneyEdge` (mounted only for tapped node connections; `dashOffset` animation cancels immediately when idle).
+    - Memoized `JourneyNodeCard` with precomputed metadata and removed heavy per-card Android `elevation` shadows across mastered nodes; initialized `canvasWidth` synchronously via `useWindowDimensions()`; cached computed layouts in a 12-entry LRU map.
+    - Added **Smart Default Scope** (`pickDefaultJourneyFolder` opens the most recently updated folder when `concepts.length > 30`, keeping `All Folders (N)` 1 tap away), a quick **Search / Jump-to-Node** input, and a **Floating Bottom Preview Dock** positioned above the bottom nav bar.
+  - **Graph & Layering Engine (`apps/mobile/src/services/journeyGraph.ts`, `apps/mobile/src/components/visuals/flowLayout.ts`):**
+    - Added `WeakMap` token caching + inverted-index overlap counting in `buildOfflineJourneyEdges`, `adj.has(to)` cycle short-circuiting in `sanitizeJourneyEdges`, and skipped offline edge generation when SQLite cached AI edges exist.
+    - Upgraded `buildSmartLayers()` to $O(V + E)$ Kahn topological longest-path layering with index pointer iteration and cycle-breaking.
+  - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit test covering `pickDefaultJourneyFolder()`, 300-node DAG layout speed/correctness, and `filterLayoutViewport()` window culling.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`28/28` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

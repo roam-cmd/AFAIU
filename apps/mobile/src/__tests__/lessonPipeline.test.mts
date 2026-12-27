@@ -23,6 +23,7 @@ import {
 import {
   buildOfflineJourneyEdges,
   mergePinnedAndAutoJourneyEdges,
+  pickDefaultJourneyFolder,
   sanitizeJourneyEdges,
 } from "../services/journeyGraph.ts";
 import { evaluatePasswordStrength } from "../services/passwordPolicy.ts";
@@ -35,6 +36,7 @@ import {
 import {
   buildSmartLayers,
   computeCanvasLayout,
+  filterLayoutViewport,
 } from "../components/visuals/flowLayout.ts";
 import {
   buildFolderQuizPrompt,
@@ -1082,4 +1084,84 @@ test("navStack preserves exact Back history across lessons, tabs, sub-views, and
   ];
   const afterDelete = stripDeletedLessonEntries(editStack, ["lesson-b"]);
   assert.equal(afterDelete[afterDelete.length - 1]?.selectedSlug, "lesson-a");
+});
+
+test("Journey optimization handles 300-node DAGs cleanly, picks smart default folders, and culls viewport slices", () => {
+  const folderNames = ["Linux", "Databases", "Networking", "Security", "Docker"];
+  const smallBatch = Array.from({ length: 12 }, (_, idx) => ({
+    ...ConceptSchema.parse({
+      id: `small-${idx}`,
+      slug: `small-${idx}`,
+      title: `Concept ${idx}`,
+      category: folderNames[idx % folderNames.length]!,
+      tagline: "Quick lesson.",
+      sourceHash: `sh-${idx}`,
+      updatedAt: `2026-12-${String((idx % 20) + 1).padStart(2, "0")}T10:00:00Z`,
+      blocks: [{ type: "micro_cards", heading: "Core", cards: [{ title: "Card", summary: "Summary." }] }],
+    }),
+    completedAt: null,
+    nextReviewAt: null,
+    intervalDays: 0,
+    easeFactor: 2.5,
+    repetitions: 0,
+    feynmanNote: null,
+  }));
+  assert.equal(pickDefaultJourneyFolder(smallBatch, folderNames, 30), "ALL");
+
+  const largeConcepts = Array.from({ length: 300 }, (_, idx) => {
+    const folder = folderNames[idx % folderNames.length]!;
+    return {
+      ...ConceptSchema.parse({
+        id: `big-${idx}`,
+        slug: `big-${idx}`,
+        title: `${folder} Topic ${idx} Indexing Socket Container`,
+        category: folder,
+        tagline: `Core mechanics for ${folder} module ${idx}.`,
+        sourceHash: `bh-${idx}`,
+        updatedAt:
+          idx === 299
+            ? "2026-12-27T12:00:00Z"
+            : `2026-12-${String((idx % 26) + 1).padStart(2, "0")}T09:00:00Z`,
+        blocks: [
+          {
+            type: "micro_cards",
+            heading: "Core",
+            cards: [
+              {
+                title: `Step ${idx % 10}`,
+                summary: "Practical workflow detail.",
+                command: `cmd_${idx % 15} --flag-${idx % 7}`,
+              },
+            ],
+          },
+        ],
+      }),
+      completedAt: idx % 3 === 0 ? "2026-12-20T00:00:00Z" : null,
+      nextReviewAt: null,
+      intervalDays: 0,
+      easeFactor: 2.5,
+      repetitions: 0,
+      feynmanNote: null,
+    };
+  });
+
+  // 299 has 2026-12-27 and belongs to folderNames[299 % 5] === "Docker"
+  assert.equal(pickDefaultJourneyFolder(largeConcepts, folderNames, 30), "Docker");
+
+  const t0 = performance.now();
+  const edges = buildOfflineJourneyEdges(largeConcepts, "ALL");
+  const nodes = largeConcepts.map((c) => ({ id: c.id, title: c.title, subtitle: c.category }));
+  const layers = buildSmartLayers(nodes, edges);
+  const layout = computeCanvasLayout(layers, edges, 360);
+  const elapsedMs = performance.now() - t0;
+
+  assert.equal(layout.nodes.length, 300);
+  assert.ok(edges.length >= 290);
+  assert.ok(elapsedMs < 500, `Expected 300-node layout under 500ms, got ${elapsedMs.toFixed(1)}ms`);
+
+  // Viewport culling mounts only the visible slice + preserves pinned active nodes
+  const pinned = new Set(["big-299"]);
+  const slice = filterLayoutViewport(layout, 500, 1400, pinned);
+  assert.ok(slice.nodes.length > 0 && slice.nodes.length < 80);
+  assert.ok(slice.nodes.some((n) => n.id === "big-299"));
 });
