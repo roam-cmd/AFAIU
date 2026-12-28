@@ -246,6 +246,7 @@ function AfaiuApp() {
   const completingClockRef = useRef(false);
   const [feynmanDirty, setFeynmanDirty] = useState(false);
   const [editDirty, setEditDirty] = useState(false);
+  const [focusAttemptId, setFocusAttemptId] = useState<string | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   useEffect(() => {
@@ -1197,6 +1198,7 @@ function AfaiuApp() {
               pushNav({ mode: "settings", selectedSlug, activeSectionName });
             }}
             onRequestClose={requestCloseFeynman}
+            onSaveDraftAndExit={performCloseFeynman}
             onViewNotes={() => {
               setPendingConfirm(null);
               setFeynmanDirty(false);
@@ -1406,6 +1408,10 @@ function AfaiuApp() {
             setReviewQueueIndex(0);
             pushNav({ mode: "feynman", selectedSlug: slug, activeSectionName: null });
           }}
+          onOpenLessonForAiReview={(slug, attemptId) => {
+            setFocusAttemptId(attemptId);
+            pushNav({ mode: "detail", selectedSlug: slug, activeSectionName: null });
+          }}
           onStartDueReviewQueue={handleStartDueTodayQueue}
           onClozeRated={handleClozeRated}
           onSessionActiveChange={setPracticeSessionActive}
@@ -1495,7 +1501,13 @@ function AfaiuApp() {
           existingSections={sectionNameList}
           hasAiKey={hasAiKey}
           studiedSeconds={clockAnalytics.secondsByConceptId.get(activeConcept.id) ?? 0}
+          initialAttemptId={focusAttemptId}
+          onOpenSettings={() => {
+            setPendingConfirm(null);
+            pushNav({ mode: "settings", selectedSlug: activeConcept.slug, activeSectionName });
+          }}
           onBack={() => {
+            setFocusAttemptId(null);
             popNav();
           }}
           onEdit={(concept) => {

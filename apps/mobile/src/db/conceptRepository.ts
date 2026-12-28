@@ -21,6 +21,12 @@ import {
   buildWelcomeConcept,
 } from "@/db/welcomeLesson";
 import { slugify } from "@/services/markdownParser";
+import {
+  AI_REVIEW_SKIPPED_MARKER,
+  parseFeynmanDraft,
+  serializeFeynmanDraft,
+  type FeynmanDraft,
+} from "@/services/feynmanEngine";
 import type { JourneyEdge } from "@/services/journeyGraph";
 import type {
   FolderQuizMode,
@@ -907,27 +913,129 @@ export async function listFeynmanAttempts(
      ORDER BY created_at ASC`,
     [conceptId]
   );
-  return rows.map((r) =>
-    FeynmanAttemptSchema.parse({
-      id: r.id,
-      conceptId: r.concept_id,
-      explanation: r.explanation,
-      selfRating:
-        r.self_rating === "forgot" || r.self_rating === "shaky" || r.self_rating === "nailed"
-          ? r.self_rating
-          : "shaky",
-      aiClarityScore: r.ai_clarity_score,
-      offlineCoverageScore: r.offline_coverage_score ?? 3,
-      aiProvider: r.ai_provider ?? "",
-      whatClicked: r.what_clicked ?? "",
-      missingGap: r.missing_gap ?? "",
-      gapClosed: (r.gap_closed ?? 0) === 1,
-      isCustomOverride: r.is_custom_override === 1,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-      deletedAt: r.deleted_at,
-    })
+  return rows.map(rowToFeynmanAttempt);
+}
+
+function rowToFeynmanAttempt(r: FeynmanAttemptRow): FeynmanAttempt {
+  return FeynmanAttemptSchema.parse({
+    id: r.id,
+    conceptId: r.concept_id,
+    explanation: r.explanation,
+    selfRating:
+      r.self_rating === "forgot" || r.self_rating === "shaky" || r.self_rating === "nailed"
+        ? r.self_rating
+        : "shaky",
+    aiClarityScore: r.ai_clarity_score,
+    offlineCoverageScore: r.offline_coverage_score ?? 3,
+    aiProvider: r.ai_provider ?? "",
+    whatClicked: r.what_clicked ?? "",
+    missingGap: r.missing_gap ?? "",
+    gapClosed: (r.gap_closed ?? 0) === 1,
+    isCustomOverride: r.is_custom_override === 1,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    deletedAt: r.deleted_at,
+  });
+}
+
+export async function updateFeynmanAttemptAiReview(params: {
+  id: string;
+  aiClarityScore: number | null;
+  aiProvider: string;
+  whatClicked?: string;
+  missingGap?: string;
+  gapClosed?: boolean;
+  explanation?: string;
+}): Promise<FeynmanAttempt | null> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const existing = await db.getFirstAsync<FeynmanAttemptRow>(
+    `SELECT * FROM feynman_attempts WHERE id = ? AND deleted_at IS NULL`,
+    [params.id]
   );
+  if (!existing) return null;
+
+  const nextExplanation =
+    params.explanation !== undefined ? params.explanation : existing.explanation;
+  const nextWhatClicked =
+    params.whatClicked !== undefined ? params.whatClicked.trim() : existing.what_clicked;
+  const nextMissingGap =
+    params.missingGap !== undefined ? params.missingGap.trim() : existing.missing_gap;
+  const nextGapClosed =
+    params.gapClosed !== undefined ? (params.gapClosed ? 1 : 0) : existing.gap_closed;
+
+  await db.runAsync(
+    `UPDATE feynman_attempts
+     SET explanation = ?,
+         ai_clarity_score = ?,
+         ai_provider = ?,
+         what_clicked = ?,
+         missing_gap = ?,
+         gap_closed = ?,
+         is_custom_override = 1,
+         updated_at = ?
+     WHERE id = ?`,
+    [
+      nextExplanation,
+      params.aiClarityScore,
+      params.aiProvider.trim(),
+      nextWhatClicked,
+      nextMissingGap,
+      nextGapClosed,
+      now,
+      params.id,
+    ]
+  );
+
+  const updated = await db.getFirstAsync<FeynmanAttemptRow>(
+    `SELECT * FROM feynman_attempts WHERE id = ?`,
+    [params.id]
+  );
+  return updated ? rowToFeynmanAttempt(updated) : null;
+}
+
+export async function skipFeynmanAttemptAiReview(id: string): Promise<FeynmanAttempt | null> {
+  return updateFeynmanAttemptAiReview({
+    id,
+    aiClarityScore: null,
+    aiProvider: AI_REVIEW_SKIPPED_MARKER,
+  });
+}
+
+export async function listPendingAiFeynmanItems(): Promise<{
+  pendingAttempts: FeynmanAttempt[];
+  draftConceptIds: string[];
+}> {
+  const db = await getDb();
+  const [attemptRows, draftRows] = await Promise.all([
+    db.getAllAsync<FeynmanAttemptRow>(
+      `SELECT fa.*
+       FROM feynman_attempts fa
+       INNER JOIN concepts c ON c.id = fa.concept_id AND c.deleted_at IS NULL
+       WHERE fa.deleted_at IS NULL
+         AND fa.ai_clarity_score IS NULL
+         AND COALESCE(fa.ai_provider, '') != ?
+         AND TRIM(fa.explanation) != ''
+       ORDER BY fa.created_at DESC`,
+      [AI_REVIEW_SKIPPED_MARKER]
+    ),
+    db.getAllAsync<{ key: string; value: string }>(
+      `SELECT key, value FROM app_meta WHERE key LIKE 'feynman_draft:%'`
+    ),
+  ]);
+
+  const draftConceptIds: string[] = [];
+  for (const row of draftRows) {
+    if (parseFeynmanDraft(row.value)) {
+      const conceptId = row.key.slice("feynman_draft:".length);
+      if (conceptId) draftConceptIds.push(conceptId);
+    }
+  }
+
+  return {
+    pendingAttempts: attemptRows.map(rowToFeynmanAttempt),
+    draftConceptIds,
+  };
 }
 
 export async function listConceptLinks(): Promise<ConceptLink[]> {
@@ -1325,6 +1433,29 @@ export async function setAppMeta(key: string, value: string): Promise<void> {
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     [key, value]
   );
+}
+
+export async function deleteAppMeta(key: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(`DELETE FROM app_meta WHERE key = ?`, [key]);
+}
+
+const FEYNMAN_DRAFT_PREFIX = "feynman_draft:";
+
+export async function getFeynmanDraft(conceptId: string): Promise<FeynmanDraft | null> {
+  const raw = await getAppMeta(`${FEYNMAN_DRAFT_PREFIX}${conceptId}`);
+  return parseFeynmanDraft(raw);
+}
+
+export async function saveFeynmanDraft(
+  conceptId: string,
+  draft: FeynmanDraft
+): Promise<void> {
+  await setAppMeta(`${FEYNMAN_DRAFT_PREFIX}${conceptId}`, serializeFeynmanDraft(draft));
+}
+
+export async function clearFeynmanDraft(conceptId: string): Promise<void> {
+  await deleteAppMeta(`${FEYNMAN_DRAFT_PREFIX}${conceptId}`);
 }
 
 interface SavedQuizRow {

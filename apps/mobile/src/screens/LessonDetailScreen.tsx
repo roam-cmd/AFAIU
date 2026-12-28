@@ -55,6 +55,8 @@ interface LessonDetailScreenProps {
   existingSections: string[];
   hasAiKey: boolean;
   studiedSeconds?: number;
+  initialAttemptId?: string | null;
+  onOpenSettings?: () => void;
   onBack: () => void;
   onEdit: (concept: ConceptWithProgress) => void;
   onStartFocusTimer?: () => void;
@@ -74,6 +76,8 @@ export function LessonDetailScreen({
   existingSections,
   hasAiKey,
   studiedSeconds = 0,
+  initialAttemptId = null,
+  onOpenSettings,
   onBack,
   onEdit,
   onStartFocusTimer,
@@ -559,7 +563,18 @@ export function LessonDetailScreen({
                 No Feynman explanations recorded yet. Tap Practice with Feynman below to log your first explanation and AI clarity score.
               </Text>
             ) : (
-              <FeynmanHistoryFlow attempts={attempts} />
+              <FeynmanHistoryFlow
+                attempts={attempts}
+                concept={concept}
+                hasAiKey={hasAiKey}
+                initialSelectedId={initialAttemptId}
+                onOpenSettings={onOpenSettings}
+                onAttemptUpdated={(updated) => {
+                  setAttempts((prev) =>
+                    prev.map((a) => (a.id === updated.id ? updated : a))
+                  );
+                }}
+              />
             )}
           </Card>
 

@@ -18,6 +18,7 @@ import {
   buildProviderFallbackOrder,
   type AiProviderId,
 } from "@/services/aiProviderOrder";
+import { classifyAiNetworkError } from "@/services/feynmanEngine";
 import {
   sanitizeJourneyEdges,
   type JourneyEdge,
@@ -281,9 +282,18 @@ function rankGeminiModels(available: string[]): string[] {
   return [...ordered, ...remaining];
 }
 
-async function listRankedGeminiModels(apiKey: string): Promise<string[]> {
+const MIN_RETRY_BUDGET_MS = 1500;
+
+function getRemainingBudgetMs(deadlineMs: number): number {
+  return deadlineMs - Date.now();
+}
+
+async function listRankedGeminiModels(
+  apiKey: string,
+  timeoutMs = 12000
+): Promise<string[]> {
   const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`;
-  const response = await fetch(listUrl);
+  const response = await fetchWithTimeout(listUrl, {}, timeoutMs);
 
   if (!response.ok) {
     let detail = "";
@@ -317,11 +327,23 @@ async function callGeminiJson(
   prompt: string,
   apiKey: string,
   temperature: number,
-  timeoutMs: number
+  deadlineMs: number
 ): Promise<string> {
   // Fast path: if we already have a working model cached, try it immediately
   // without paying an extra /v1beta/models round-trip.
-  const tryModel = async (model: string): Promise<{ ok: true; text: string } | { ok: false; retryable: boolean; error: string }> => {
+  const tryModel = async (
+    model: string
+  ): Promise<
+    { ok: true; text: string } | { ok: false; retryable: boolean; error: string }
+  > => {
+    const remaining = getRemainingBudgetMs(deadlineMs);
+    if (remaining < MIN_RETRY_BUDGET_MS) {
+      return {
+        ok: false,
+        retryable: false,
+        error: "Request timed out due to slow internet.",
+      };
+    }
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
     let response: Response;
     try {
@@ -338,13 +360,16 @@ async function callGeminiJson(
             },
           }),
         },
-        timeoutMs
+        remaining
       );
     } catch (err) {
+      const message = err instanceof Error ? err.message : "Network error";
+      const kind = classifyAiNetworkError(message);
       return {
         ok: false,
-        retryable: true,
-        error: err instanceof Error ? err.message : "Network error",
+        // Never retry other models when completely offline or out of time budget
+        retryable: kind === null,
+        error: message,
       };
     }
 
@@ -393,9 +418,14 @@ async function callGeminiJson(
     cachedWorkingGeminiModel = null;
   }
 
-  const ranked = await listRankedGeminiModels(apiKey);
+  const listBudget = getRemainingBudgetMs(deadlineMs);
+  if (listBudget < MIN_RETRY_BUDGET_MS) {
+    throw new Error(lastError);
+  }
+  const ranked = await listRankedGeminiModels(apiKey, listBudget);
   for (const model of ranked.slice(0, 8)) {
     if (tried.has(model) || deadGeminiModels.has(model)) continue;
+    if (getRemainingBudgetMs(deadlineMs) < MIN_RETRY_BUDGET_MS) break;
     tried.add(model);
     const res = await tryModel(model);
     if (res.ok) {
@@ -416,11 +446,15 @@ async function callOpenAiJson(
   prompt: string,
   apiKey: string,
   temperature: number,
-  timeoutMs: number
+  deadlineMs: number
 ): Promise<string> {
   let lastError = "ChatGPT request failed.";
 
   for (const model of PREFERRED_OPENAI_MODELS) {
+    const remaining = getRemainingBudgetMs(deadlineMs);
+    if (remaining < MIN_RETRY_BUDGET_MS) {
+      throw new Error("Request timed out due to slow internet.");
+    }
     const response = await fetchWithTimeout(
       "https://api.openai.com/v1/chat/completions",
       {
@@ -442,7 +476,7 @@ async function callOpenAiJson(
           ],
         }),
       },
-      timeoutMs
+      remaining
     );
 
     if (!response.ok) {
@@ -482,11 +516,15 @@ async function callClaudeJson(
   prompt: string,
   apiKey: string,
   temperature: number,
-  timeoutMs: number
+  deadlineMs: number
 ): Promise<string> {
   let lastError = "Claude request failed.";
 
   for (const model of PREFERRED_CLAUDE_MODELS) {
+    const remaining = getRemainingBudgetMs(deadlineMs);
+    if (remaining < MIN_RETRY_BUDGET_MS) {
+      throw new Error("Request timed out due to slow internet.");
+    }
     const response = await fetchWithTimeout(
       "https://api.anthropic.com/v1/messages",
       {
@@ -505,7 +543,7 @@ async function callClaudeJson(
           messages: [{ role: "user", content: prompt }],
         }),
       },
-      timeoutMs
+      remaining
     );
 
     if (!response.ok) {
@@ -543,7 +581,7 @@ async function callOpenRouterJson(
   prompt: string,
   apiKey: string,
   temperature: number,
-  timeoutMs: number
+  deadlineMs: number
 ): Promise<string> {
   let lastError = "OpenRouter request failed.";
   const candidates = cachedWorkingOpenRouterModel
@@ -557,6 +595,10 @@ async function callOpenRouterJson(
 
   for (const model of candidates) {
     if (!model.endsWith(":free")) continue;
+    const remaining = getRemainingBudgetMs(deadlineMs);
+    if (remaining < MIN_RETRY_BUDGET_MS) {
+      throw new Error("Request timed out due to slow internet.");
+    }
     let response: Response;
     try {
       response = await fetchWithTimeout(
@@ -582,12 +624,16 @@ async function callOpenRouterJson(
             ],
           }),
         },
-        timeoutMs
+        remaining
       );
     } catch (err) {
       lastError = err instanceof Error ? err.message : "OpenRouter timed out";
       if (cachedWorkingOpenRouterModel === model) {
         cachedWorkingOpenRouterModel = null;
+      }
+      // Do not keep trying other models when completely offline or out of time budget
+      if (classifyAiNetworkError(lastError) !== null) {
+        throw new Error(lastError);
       }
       continue;
     }
@@ -717,14 +763,12 @@ export function formatFriendlyAiError(
   if (lower.includes("404") || lower.includes("no longer available")) {
     return `${providerLabel}: Model is currently unavailable. Try another AI provider in Settings or use Copy Prompt.`;
   }
-  if (
-    lower.includes("timed out") ||
-    lower.includes("timeout") ||
-    lower.includes("abort") ||
-    lower.includes("network") ||
-    lower.includes("failed to fetch")
-  ) {
-    return `${providerLabel}: Request timed out or you're offline. Check your connection and try again.`;
+  const netKind = classifyAiNetworkError(rawMessage);
+  if (netKind === "offline") {
+    return `${providerLabel}: No internet connection. Check your Wi-Fi or mobile data and try again.`;
+  }
+  if (netKind === "timeout") {
+    return `${providerLabel}: Slow internet connection — request timed out. Try again when your signal is stronger.`;
   }
   const cleaned = rawMessage
     .replace(/https?:\/\/\S+/g, "")
@@ -738,7 +782,8 @@ export function formatFriendlyAiError(
 async function runJsonPromptWithFallback(
   prompt: string,
   temperature: number,
-  timeoutMs = 18000
+  timeoutMs = 18000,
+  context: "default" | "feynman" = "default"
 ): Promise<{
   rawText: string;
   provider: AiProviderId;
@@ -757,6 +802,7 @@ async function runJsonPromptWithFallback(
     );
   }
 
+  const deadlineMs = Date.now() + timeoutMs;
   const errors: string[] = [];
 
   for (let i = 0; i < order.length; i++) {
@@ -764,15 +810,23 @@ async function runJsonPromptWithFallback(
     const apiKey = keys[provider];
     if (!apiKey) continue;
 
+    if (getRemainingBudgetMs(deadlineMs) < MIN_RETRY_BUDGET_MS) {
+      throw new Error(
+        context === "feynman"
+          ? "Slow internet connection — AI check timed out. Try again when your signal is stronger, or continue offline and review later in History."
+          : "Slow internet connection — request timed out. Try again when your signal is stronger."
+      );
+    }
+
     try {
       const rawText =
         provider === "gemini"
-          ? await callGeminiJson(prompt, apiKey, temperature, timeoutMs)
+          ? await callGeminiJson(prompt, apiKey, temperature, deadlineMs)
           : provider === "openai"
-            ? await callOpenAiJson(prompt, apiKey, temperature, timeoutMs)
+            ? await callOpenAiJson(prompt, apiKey, temperature, deadlineMs)
             : provider === "openrouter"
-              ? await callOpenRouterJson(prompt, apiKey, temperature, timeoutMs)
-              : await callClaudeJson(prompt, apiKey, temperature, timeoutMs);
+              ? await callOpenRouterJson(prompt, apiKey, temperature, deadlineMs)
+              : await callClaudeJson(prompt, apiKey, temperature, deadlineMs);
 
       return {
         rawText,
@@ -782,6 +836,21 @@ async function runJsonPromptWithFallback(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Request failed";
+      const netKind = classifyAiNetworkError(msg);
+      if (netKind === "offline") {
+        throw new Error(
+          context === "feynman"
+            ? "No internet connection — no AI review or follow-up right now. Your answer is safe; retry when online or finish offline and inspect later in History."
+            : "No internet connection. Check your Wi-Fi or mobile data and try again."
+        );
+      }
+      if (netKind === "timeout") {
+        throw new Error(
+          context === "feynman"
+            ? "Slow internet connection — AI check timed out. Try again when your signal is stronger, or continue offline and review later in History."
+            : "Slow internet connection — request timed out. Try again when your signal is stronger."
+        );
+      }
       errors.push(formatFriendlyAiError(getProviderLabel(provider), msg));
     }
   }
@@ -858,7 +927,7 @@ Return ONLY a compact JSON object (no markdown fences):
 }`;
 
   const { rawText, provider, providerLabel, usedFallback } =
-    await runJsonPromptWithFallback(prompt, 0.2);
+    await runJsonPromptWithFallback(prompt, 0.2, 15000, "feynman");
 
   const parsed = JSON.parse(extractJsonObject(rawText)) as Partial<AiFeynmanFeedback>;
   const score = Math.max(1, Math.min(5, Number(parsed.clarityScore ?? 3)));
@@ -918,7 +987,7 @@ Return ONLY a compact JSON object (no markdown fences):
 }`;
 
   const { rawText, provider, providerLabel, usedFallback } =
-    await runJsonPromptWithFallback(prompt, 0.2);
+    await runJsonPromptWithFallback(prompt, 0.2, 15000, "feynman");
 
   const parsed = JSON.parse(extractJsonObject(rawText)) as Partial<AiFeynmanFeedback>;
   const score = Math.max(1, Math.min(5, Number(parsed.clarityScore ?? 4)));

@@ -69,13 +69,19 @@ import {
   stripDeletedLessonEntries,
 } from "../services/navStack.ts";
 import {
+  AI_REVIEW_SKIPPED_MARKER,
   buildAdaptiveWarmUp,
   buildLessonDigest,
   calculateNextReview,
+  classifyAiNetworkError,
   evaluateOfflineFeynman,
   extractBuildingBlocks,
   extractKeyConcepts,
+  isAttemptAiSkipped,
+  isAttemptPendingAiReview,
   isReviewDue,
+  parseFeynmanDraft,
+  serializeFeynmanDraft,
   shuffleBuildingBlocks,
 } from "../services/feynmanEngine.ts";
 
@@ -1164,4 +1170,62 @@ test("Journey optimization handles 300-node DAGs cleanly, picks smart default fo
   const slice = filterLayoutViewport(layout, 500, 1400, pinned);
   assert.ok(slice.nodes.length > 0 && slice.nodes.length < 80);
   assert.ok(slice.nodes.some((n) => n.id === "big-299"));
+});
+
+test("feynmanEngine classifies offline vs slow-internet errors, skipped AI attempts, and drafts", () => {
+  assert.equal(classifyAiNetworkError("Network request failed"), "offline");
+  assert.equal(classifyAiNetworkError("TypeError: Failed to fetch"), "offline");
+  assert.equal(classifyAiNetworkError("getaddrinfo ENOTFOUND api.openai.com"), "offline");
+  assert.equal(classifyAiNetworkError("Request timed out after 15s"), "timeout");
+  assert.equal(classifyAiNetworkError("AbortError: aborted"), "timeout");
+  assert.equal(classifyAiNetworkError("429 quota exceeded"), null);
+
+  assert.equal(
+    isAttemptPendingAiReview({
+      aiClarityScore: null,
+      aiProvider: "",
+      explanation: "A B-Tree keeps rows sorted.",
+    }),
+    true
+  );
+  assert.equal(
+    isAttemptPendingAiReview({
+      aiClarityScore: null,
+      aiProvider: AI_REVIEW_SKIPPED_MARKER,
+      explanation: "A B-Tree keeps rows sorted.",
+    }),
+    false
+  );
+  assert.equal(
+    isAttemptAiSkipped({
+      aiClarityScore: null,
+      aiProvider: AI_REVIEW_SKIPPED_MARKER,
+    }),
+    true
+  );
+  assert.equal(
+    isAttemptPendingAiReview({
+      aiClarityScore: 4,
+      aiProvider: "Gemini",
+      explanation: "A B-Tree keeps rows sorted.",
+    }),
+    false
+  );
+
+  const raw = serializeFeynmanDraft({
+    step: "check",
+    explanation: "Connection pooling reuses open DB sockets.",
+    implementation: "Use Pool with min_size and max_size.",
+    followUpReply: "Because TCP handshakes are slow.",
+    followUpRounds: 1,
+    followUpHistory: [{ question: "Why reuse?", answer: "Less latency." }],
+    updatedAt: "2026-12-28T10:00:00Z",
+  });
+  const parsed = parseFeynmanDraft(raw);
+  assert.ok(parsed !== null);
+  assert.equal(parsed?.step, "check");
+  assert.equal(parsed?.followUpRounds, 1);
+  assert.equal(parsed?.followUpHistory.length, 1);
+  assert.equal(parseFeynmanDraft("not-json"), null);
+  assert.equal(parseFeynmanDraft(JSON.stringify({ explanation: "   ", implementation: "" })), null);
 });

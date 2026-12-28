@@ -1,4 +1,103 @@
-import type { Concept } from "../schemas/lesson.ts";
+import type { Concept, FeynmanAttempt } from "../schemas/lesson.ts";
+
+export const AI_REVIEW_SKIPPED_MARKER = "skipped";
+
+export type AiNetworkErrorKind = "offline" | "timeout";
+
+export function classifyAiNetworkError(rawMessage: string): AiNetworkErrorKind | null {
+  const lower = rawMessage.toLowerCase();
+  if (
+    lower.includes("timed out") ||
+    lower.includes("timeout") ||
+    lower.includes("abort")
+  ) {
+    return "timeout";
+  }
+  if (
+    lower.includes("network request failed") ||
+    lower.includes("failed to fetch") ||
+    lower.includes("no internet") ||
+    lower.includes("internet connection") ||
+    lower.includes("network error") ||
+    lower.includes("err_network") ||
+    lower.includes("err_internet_disconnected") ||
+    lower.includes("enotfound") ||
+    lower.includes("econnrefused") ||
+    lower.includes("eai_again") ||
+    lower.includes("socket closed") ||
+    lower.includes("unable to resolve host")
+  ) {
+    return "offline";
+  }
+  return null;
+}
+
+export function isAttemptAiSkipped(
+  attempt: Pick<FeynmanAttempt, "aiClarityScore" | "aiProvider">
+): boolean {
+  return (
+    attempt.aiClarityScore === null &&
+    attempt.aiProvider === AI_REVIEW_SKIPPED_MARKER
+  );
+}
+
+export function isAttemptPendingAiReview(
+  attempt: Pick<FeynmanAttempt, "aiClarityScore" | "aiProvider" | "explanation">
+): boolean {
+  return (
+    attempt.aiClarityScore === null &&
+    attempt.aiProvider !== AI_REVIEW_SKIPPED_MARKER &&
+    attempt.explanation.trim().length > 0
+  );
+}
+
+export interface FeynmanDraft {
+  step: "teach" | "check";
+  explanation: string;
+  implementation: string;
+  followUpReply: string;
+  followUpRounds: number;
+  followUpHistory: Array<{ question: string; answer: string }>;
+  updatedAt: string;
+}
+
+export function isFeynmanDraftEmpty(draft: Pick<FeynmanDraft, "explanation" | "implementation">): boolean {
+  return draft.explanation.trim().length === 0 && draft.implementation.trim().length === 0;
+}
+
+export function serializeFeynmanDraft(draft: FeynmanDraft): string {
+  return JSON.stringify(draft);
+}
+
+export function parseFeynmanDraft(raw: string | null | undefined): FeynmanDraft | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<FeynmanDraft>;
+    const explanation = typeof parsed.explanation === "string" ? parsed.explanation : "";
+    const implementation = typeof parsed.implementation === "string" ? parsed.implementation : "";
+    if (!explanation.trim() && !implementation.trim()) return null;
+    const history = Array.isArray(parsed.followUpHistory)
+      ? parsed.followUpHistory.filter(
+          (h): h is { question: string; answer: string } =>
+            Boolean(h) && typeof h.question === "string" && typeof h.answer === "string"
+        )
+      : [];
+    return {
+      step: parsed.step === "check" ? "check" : "teach",
+      explanation,
+      implementation,
+      followUpReply: typeof parsed.followUpReply === "string" ? parsed.followUpReply : "",
+      followUpRounds:
+        typeof parsed.followUpRounds === "number" && Number.isFinite(parsed.followUpRounds)
+          ? Math.max(0, Math.floor(parsed.followUpRounds))
+          : 0,
+      followUpHistory: history,
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
 
 export type MasteryRating = "forgot" | "shaky" | "nailed";
 

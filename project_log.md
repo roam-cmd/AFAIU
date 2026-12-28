@@ -821,3 +821,22 @@
   - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit test covering `pickDefaultJourneyFolder()`, 300-node DAG layout speed/correctness, and `filterLayoutViewport()` window culling.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`28/28` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+
+## 2026-12-28 — Offline vs Slow-Internet AI Detection, Saved Drafts, In-Place AI Review Upgrade & Pending Queue
+- **What changed:**
+  - **Offline fail-fast & shared timeout budget (`apps/mobile/src/services/feynmanEngine.ts`, `apps/mobile/src/services/aiLessonService.ts`):**
+    - Added `classifyAiNetworkError()` (`"offline" | "timeout" | null`) and distinct user-facing messages for no internet vs slow internet.
+    - Updated `runJsonPromptWithFallback()`, `listRankedGeminiModels()`, and all 4 provider callers (`Gemini`, `OpenAI`, `Claude`, `OpenRouter`) to share a single `deadlineMs` (`15s` total budget for Feynman Gap Spotter & Follow-Up) and fail fast immediately without cascading retries when offline or out of time budget.
+  - **Zero-migration draft & AI-skip persistence (`apps/mobile/src/services/feynmanEngine.ts`, `apps/mobile/src/db/conceptRepository.ts`):**
+    - Added `AI_REVIEW_SKIPPED_MARKER = "skipped"`, `isAttemptPendingAiReview()`, `isAttemptAiSkipped()`, and `FeynmanDraft` serialization/parsing helpers.
+    - Added `updateFeynmanAttemptAiReview()`, `skipFeynmanAttemptAiReview()`, `listPendingAiFeynmanItems()`, `deleteAppMeta()`, and `get/save/clearFeynmanDraft()` backed by `app_meta` and existing `feynman_attempts` columns (100% OTA & cloud-sync compatible).
+  - **In-place AI upgrade & "No AI Needed" controls (`apps/mobile/src/components/visuals/FeynmanHistoryFlow.tsx`, `apps/mobile/src/screens/LessonDetailScreen.tsx`):**
+    - Offline attempts now show **`Inspect with AI & Get Follow-Up`** (upgrades that exact attempt in-place from `OFFLINE X/5` to `AI X/5` and opens an inline Beginner Follow-Up input that appends Q&A onto the same record) alongside **`No AI Needed — Keep Offline Only`** (marks `ai_provider = "skipped"`, shows quiet `Offline Only` badge with a `Run AI Anyway` link if ever reconsidered).
+  - **Auto-saved offline drafts & Save Draft & Exit (`apps/mobile/src/screens/FeynmanScreen.tsx`, `apps/mobile/App.tsx`):**
+    - Auto-saves Feynman progress (`350ms` debounce) to SQLite, restores it on reopen with a `Clear` link, preserves follow-up answers on network failures with **`Retry Follow-Up Answer`**, adds **`Save Draft & Exit (Review When Online)`** on Step 3 AI errors, and clears drafts once rated/saved.
+  - **Pending AI Reviews queue (`apps/mobile/src/screens/PracticeScreen.tsx`, `apps/mobile/App.tsx`):**
+    - Added a **`Pending AI Reviews`** card listing saved drafts (`Resume Draft & Run AI`) and unreviewed offline attempts (`Inspect with AI` jumping directly to that exact attempt in History + `No AI Needed` to dismiss directly).
+  - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit tests for `classifyAiNetworkError`, `isAttemptPendingAiReview`, `isAttemptAiSkipped`, and `FeynmanDraft` round-trip/validation.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`29/29` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

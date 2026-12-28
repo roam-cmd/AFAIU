@@ -16,8 +16,11 @@ import { Text } from "@/components/ui/text";
 import { BuildingBlocksFlowCanvas } from "@/components/visuals/BuildingBlocksFlowCanvas";
 import { FeynmanHistoryFlow } from "@/components/visuals/FeynmanHistoryFlow";
 import {
+  clearFeynmanDraft,
   getAppMeta,
+  getFeynmanDraft,
   listFeynmanAttempts,
+  saveFeynmanDraft,
   setAppMeta,
   type ConceptWithProgress,
   type FeynmanAttemptInput,
@@ -55,6 +58,7 @@ interface FeynmanScreenProps {
     attempt?: FeynmanAttemptInput;
   }) => Promise<void>;
   onRequestClose: () => void;
+  onSaveDraftAndExit?: () => void;
   onViewNotes?: () => void;
 }
 
@@ -76,6 +80,7 @@ export function FeynmanScreen({
   onOpenSettings,
   onCompleteReview,
   onRequestClose,
+  onSaveDraftAndExit,
   onViewNotes,
 }: FeynmanScreenProps) {
   const warmUp = useMemo(() => buildAdaptiveWarmUp(concept), [concept]);
@@ -117,25 +122,119 @@ export function FeynmanScreen({
   const [confirmingRating, setConfirmingRating] = useState<MasteryRating | null>(null);
   const [pastAttempts, setPastAttempts] = useState<FeynmanAttempt[]>([]);
   const [showPastHistory, setShowPastHistory] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const draftLoadedRef = useRef(false);
+  const draftClearedBySubmitRef = useRef(false);
   const prevHasAiKeyRef = useRef(hasAiKey);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void listFeynmanAttempts(concept.id).then((rows) => {
-      if (!cancelled) {
-        setPastAttempts(rows);
+    draftLoadedRef.current = false;
+    draftClearedBySubmitRef.current = false;
+    setDraftRestored(false);
+    void Promise.all([
+      listFeynmanAttempts(concept.id),
+      getAppMeta(implMetaKey),
+      getFeynmanDraft(concept.id),
+    ]).then(([rows, implVal, savedDraft]) => {
+      if (cancelled) return;
+      setPastAttempts(rows);
+      const isNa = implVal === "1";
+      setImplNotApplicable(isNa);
+      if (savedDraft) {
+        setExplanation(savedDraft.explanation);
+        setImplementation(savedDraft.implementation);
+        setFollowUpReply(savedDraft.followUpReply);
+        setFollowUpRounds(savedDraft.followUpRounds);
+        setFollowUpHistory(savedDraft.followUpHistory);
+        setDraftRestored(true);
+        onDirtyChange(true);
+        if (savedDraft.step === "check" && savedDraft.explanation.trim().length > 0) {
+          const activeImpl = isNa ? undefined : savedDraft.implementation.trim();
+          setOfflineReport(
+            evaluateOfflineFeynman(concept, savedDraft.explanation, activeImpl)
+          );
+          setStep("check");
+        } else {
+          setStep("teach");
+        }
       }
-    });
-    void getAppMeta(implMetaKey).then((val) => {
-      if (!cancelled) {
-        setImplNotApplicable(val === "1");
-      }
+      draftLoadedRef.current = true;
     });
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [concept.id, implMetaKey]);
+
+  // Debounced auto-save draft while typing so offline answers are never lost
+  useEffect(() => {
+    if (!draftLoadedRef.current || draftClearedBySubmitRef.current) return;
+    const hasContent =
+      explanation.trim().length > 0 || implementation.trim().length > 0;
+    const timer = setTimeout(() => {
+      if (draftClearedBySubmitRef.current) return;
+      if (!hasContent) {
+        void clearFeynmanDraft(concept.id);
+        return;
+      }
+      void saveFeynmanDraft(concept.id, {
+        step: step === "check" ? "check" : "teach",
+        explanation,
+        implementation,
+        followUpReply,
+        followUpRounds,
+        followUpHistory,
+        updatedAt: new Date().toISOString(),
+      });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [
+    concept.id,
+    step,
+    explanation,
+    implementation,
+    followUpReply,
+    followUpRounds,
+    followUpHistory,
+  ]);
+
+  const handleSaveDraftAndExit = async () => {
+    draftClearedBySubmitRef.current = true;
+    if (explanation.trim().length > 0 || implementation.trim().length > 0) {
+      await saveFeynmanDraft(concept.id, {
+        step: step === "check" ? "check" : "teach",
+        explanation,
+        implementation,
+        followUpReply,
+        followUpRounds,
+        followUpHistory,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    onDirtyChange(false);
+    if (onSaveDraftAndExit) {
+      onSaveDraftAndExit();
+    } else {
+      onRequestClose();
+    }
+  };
+
+  const handleClearRestoredDraft = () => {
+    setExplanation("");
+    setImplementation("");
+    setFollowUpReply("");
+    setFollowUpRounds(0);
+    setFollowUpHistory([]);
+    setOfflineReport(null);
+    setAiFeedback(null);
+    setAiError(null);
+    setDraftRestored(false);
+    onDirtyChange(false);
+    void clearFeynmanDraft(concept.id);
+    setStep("teach");
+  };
 
   const toggleBlock = (id: string) => {
     setWarmUpChecked(false);
@@ -287,6 +386,8 @@ export function FeynmanScreen({
             `\n\nFollow-up ${idx + 1} — Q: ${entry.question}\nA: ${entry.answer}`
         ),
       ].join("");
+      draftClearedBySubmitRef.current = true;
+      await clearFeynmanDraft(concept.id);
       onDirtyChange(false);
       await onCompleteReview({
         conceptId: concept.id,
@@ -653,6 +754,18 @@ export function FeynmanScreen({
             {/* STEP 2: TEACH IT SIMPLY */}
             {step === "teach" ? (
               <Animated.View entering={FadeInDown.duration(200)} className="gap-3">
+                {draftRestored ? (
+                  <View className="rounded-lg border border-border bg-card px-3 py-2 flex-row items-center justify-between gap-2">
+                    <Text className="text-xs text-muted-foreground flex-1">
+                      Saved offline draft restored — pick up where you left off.
+                    </Text>
+                    <Pressable onPress={handleClearRestoredDraft} hitSlop={8}>
+                      <Text className="text-xs font-semibold text-foreground underline">
+                        Clear
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
                 <Card className="p-4 border-border bg-card gap-3">
                   <Text className="text-xs uppercase tracking-widest text-muted-foreground">
                     Teach It Simply (No Peeking)
@@ -963,20 +1076,32 @@ export function FeynmanScreen({
                                 disabled={followUpReply.trim().length < 4}
                                 onPress={() => void handleSubmitFollowUp()}
                               >
-                                Answer & Re-Check Clarity
+                                {aiError ? "Retry Follow-Up Answer" : "Answer & Re-Check Clarity"}
                               </Button>
                             </View>
                           ) : null}
                         </View>
                       ) : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          loading={loadingAi}
-                          onPress={() => void runAiGapCheck()}
-                        >
-                          {aiError ? "Retry AI Gap Check" : "Run Deep AI Gap Check"}
-                        </Button>
+                        <View className="gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            loading={loadingAi}
+                            onPress={() => void runAiGapCheck()}
+                          >
+                            {aiError ? "Retry AI Gap Check" : "Run Deep AI Gap Check"}
+                          </Button>
+                          {aiError ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={loadingAi}
+                              onPress={() => void handleSaveDraftAndExit()}
+                            >
+                              Save Draft & Exit (Review When Online)
+                            </Button>
+                          ) : null}
+                        </View>
                       )}
                     </>
                   )}
@@ -1005,7 +1130,17 @@ export function FeynmanScreen({
                     </Pressable>
 
                     {showPastHistory ? (
-                      <FeynmanHistoryFlow attempts={pastAttempts} />
+                      <FeynmanHistoryFlow
+                        attempts={pastAttempts}
+                        concept={concept}
+                        hasAiKey={hasAiKey}
+                        onOpenSettings={onOpenSettings}
+                        onAttemptUpdated={(updated) => {
+                          setPastAttempts((prev) =>
+                            prev.map((a) => (a.id === updated.id ? updated : a))
+                          );
+                        }}
+                      />
                     ) : null}
                   </Card>
                 ) : null}

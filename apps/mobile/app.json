@@ -45,12 +45,12 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.48",
+      "releaseLabel": "v1.1.49",
       "releaseNotes": [
-        "Made the Journey map much smoother and faster on large libraries by loading only visible lessons and connection lines while you scroll.",
-        "Added a smart default folder view on Journey when you have over 30 lessons (with All Folders still one tap away).",
-        "Added a quick Jump-to-Lesson search bar on Journey and docked the selected lesson card at the bottom for easy access anywhere on tall maps.",
-        "Connection wires now stay crisp when idle and animate smoothly when you tap a lesson node."
+        "Added distinct messages for no internet vs slow internet during Feynman AI checks, with a 15-second total limit so retries never hang.",
+        "Feynman answers now auto-save as drafts while offline so you can exit and finish the AI check later without retyping.",
+        "Saved offline Feynman attempts now let you run Inspect with AI & Get Follow-Up later in History, upgrading the same record in place.",
+        "Added a No AI Needed — Keep Offline Only button in History and a Pending AI Reviews queue on Practice to manage or dismiss offline items."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

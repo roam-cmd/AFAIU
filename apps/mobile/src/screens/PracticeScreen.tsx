@@ -13,11 +13,14 @@ import {
 } from "@/components/lessons/FolderQuizCard";
 import {
   deleteSavedQuiz,
+  listPendingAiFeynmanItems,
   listSavedQuizzes,
   saveFolderQuiz,
+  skipFeynmanAttemptAiReview,
   updateSavedQuizScore,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
+import type { FeynmanAttempt } from "@/schemas/lesson";
 import { isReviewDue } from "@/services/feynmanEngine";
 import type { SavedFolderQuiz } from "@/services/folderQuizService";
 import {
@@ -32,6 +35,7 @@ interface PracticeScreenProps {
   folderNames: string[];
   hasAiKey: boolean;
   onStartFeynmanConcept: (slug: string) => void;
+  onOpenLessonForAiReview?: (slug: string, attemptId: string) => void;
   onStartDueReviewQueue: () => void;
   onClozeRated: (conceptId: string, gotIt: boolean) => Promise<void>;
   onSessionActiveChange: (active: boolean) => void;
@@ -50,6 +54,7 @@ export function PracticeScreen({
   folderNames,
   hasAiKey,
   onStartFeynmanConcept,
+  onOpenLessonForAiReview,
   onStartDueReviewQueue,
   onClozeRated,
   onSessionActiveChange,
@@ -66,21 +71,64 @@ export function PracticeScreen({
   const [activeFolderQuiz, setActiveFolderQuiz] =
     useState<ActiveFolderQuizSession | null>(null);
   const [savedQuizzes, setSavedQuizzes] = useState<SavedFolderQuiz[]>([]);
+  const [pendingAttempts, setPendingAttempts] = useState<FeynmanAttempt[]>([]);
+  const [draftConceptIds, setDraftConceptIds] = useState<string[]>([]);
+  const [skippingAttemptId, setSkippingAttemptId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     void listSavedQuizzes().then((rows) => {
       if (!cancelled) setSavedQuizzes(rows);
     });
+    void listPendingAiFeynmanItems().then((res) => {
+      if (!cancelled) {
+        setPendingAttempts(res.pendingAttempts);
+        setDraftConceptIds(res.draftConceptIds);
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [concepts]);
 
   const refreshSavedQuizzes = async () => {
     const rows = await listSavedQuizzes();
     setSavedQuizzes(rows);
   };
+
+  const refreshPendingAiQueue = async () => {
+    const res = await listPendingAiFeynmanItems();
+    setPendingAttempts(res.pendingAttempts);
+    setDraftConceptIds(res.draftConceptIds);
+  };
+
+  const conceptById = useMemo(() => {
+    const map = new Map<string, ConceptWithProgress>();
+    for (const c of concepts) map.set(c.id, c);
+    return map;
+  }, [concepts]);
+
+  const validDraftConcepts = useMemo(() => {
+    const list: ConceptWithProgress[] = [];
+    for (const cid of draftConceptIds) {
+      const match = conceptById.get(cid);
+      if (match) list.push(match);
+    }
+    return list;
+  }, [draftConceptIds, conceptById]);
+
+  const validPendingAttempts = useMemo(
+    () =>
+      pendingAttempts
+        .map((attempt) => {
+          const concept = conceptById.get(attempt.conceptId);
+          return concept ? { attempt, concept } : null;
+        })
+        .filter((x): x is { attempt: FeynmanAttempt; concept: ConceptWithProgress } => x !== null),
+    [pendingAttempts, conceptById]
+  );
+
+  const totalPendingAi = validDraftConcepts.length + validPendingAttempts.length;
 
   // Drill runner state
   const [drillItems, setDrillItems] = useState<DrillItem[]>([]);
@@ -666,6 +714,121 @@ export function PracticeScreen({
         </View>
 
         <View className="gap-4">
+          {/* Pending Offline AI Reviews & Drafts Queue */}
+          {totalPendingAi > 0 ? (
+            <Card className="p-4 border-foreground bg-card gap-3">
+              <View className="flex-row items-center justify-between gap-2">
+                <View className="flex-row items-center gap-2 flex-1 min-w-0">
+                  <Sparkles size={16} color="#FFFFFF" />
+                  <Text
+                    className="text-base font-bold text-foreground flex-1"
+                    numberOfLines={1}
+                  >
+                    Pending AI Reviews
+                  </Text>
+                </View>
+                <Badge variant="default">{`${totalPendingAi} WAITING`}</Badge>
+              </View>
+              <Text className="text-xs text-muted-foreground leading-5">
+                Answers saved while offline. Run AI inspection & follow-ups when you have Wi-Fi, or mark any item as no AI needed.
+              </Text>
+
+              <View className="gap-2">
+                {validDraftConcepts.map((c) => (
+                  <View
+                    key={`aidraft-${c.id}`}
+                    className="rounded-lg border border-border bg-background p-3 gap-2"
+                  >
+                    <View className="flex-row items-center justify-between gap-2">
+                      <View className="flex-1 min-w-0">
+                        <Text
+                          numberOfLines={1}
+                          className="text-xs font-semibold text-foreground"
+                        >
+                          {c.title}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          className="text-[11px] text-muted-foreground"
+                        >
+                          {c.category}
+                        </Text>
+                      </View>
+                      <Badge variant="outline">DRAFT</Badge>
+                    </View>
+                    <Button
+                      variant="default"
+                      size="sm"
+                      onPress={() => onStartFeynmanConcept(c.slug)}
+                    >
+                      Resume Draft & Run AI
+                    </Button>
+                  </View>
+                ))}
+
+                {validPendingAttempts.slice(0, 6).map(({ attempt, concept: c }) => (
+                  <View
+                    key={`aiatt-${attempt.id}`}
+                    className="rounded-lg border border-border bg-background p-3 gap-2"
+                  >
+                    <View className="flex-row items-center justify-between gap-2">
+                      <View className="flex-1 min-w-0">
+                        <Text
+                          numberOfLines={1}
+                          className="text-xs font-semibold text-foreground"
+                        >
+                          {c.title}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          className="text-[11px] text-muted-foreground"
+                        >
+                          {c.category}
+                        </Text>
+                      </View>
+                      <Badge variant="outline">
+                        {`OFFLINE ${attempt.offlineCoverageScore}/5`}
+                      </Badge>
+                    </View>
+                    <View className="flex-row gap-2">
+                      <Button
+                        variant="default"
+                        size="sm"
+                        className="flex-1"
+                        onPress={() => {
+                          if (onOpenLessonForAiReview) {
+                            onOpenLessonForAiReview(c.slug, attempt.id);
+                          } else {
+                            onStartFeynmanConcept(c.slug);
+                          }
+                        }}
+                      >
+                        Inspect with AI
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={skippingAttemptId === attempt.id}
+                        disabled={skippingAttemptId !== null}
+                        onPress={async () => {
+                          setSkippingAttemptId(attempt.id);
+                          try {
+                            await skipFeynmanAttemptAiReview(attempt.id);
+                            await refreshPendingAiQueue();
+                          } finally {
+                            setSkippingAttemptId(null);
+                          }
+                        }}
+                      >
+                        No AI Needed
+                      </Button>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </Card>
+          ) : null}
+
           {/* 0. Dedicated Smart Folder Multiple-Choice Quiz */}
           <FolderQuizSetupCard
             concepts={concepts}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View, type LayoutChangeEvent } from "react-native";
 import Svg, { Circle, Defs, Path, Pattern, Rect } from "react-native-svg";
 import Animated, {
@@ -12,14 +12,36 @@ import Animated, {
 } from "react-native-reanimated";
 import { Check, Sparkles } from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
+import {
+  skipFeynmanAttemptAiReview,
+  updateFeynmanAttemptAiReview,
+  type ConceptWithProgress,
+} from "@/db/conceptRepository";
 import type { FeynmanAttempt } from "@/schemas/lesson";
+import {
+  evaluateFeynmanFollowUpWithAi,
+  spotFeynmanGapsWithAi,
+  type AiFeynmanFeedback,
+} from "@/services/aiLessonService";
+import {
+  buildLessonDigest,
+  isAttemptAiSkipped,
+  isAttemptPendingAiReview,
+} from "@/services/feynmanEngine";
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 interface FeynmanHistoryFlowProps {
   attempts: FeynmanAttempt[];
+  concept?: ConceptWithProgress;
+  hasAiKey?: boolean;
+  initialSelectedId?: string | null;
+  onOpenSettings?: () => void;
+  onAttemptUpdated?: (updated: FeynmanAttempt) => void;
 }
 
 const NODE_HEIGHT = 64;
@@ -100,13 +122,40 @@ function AttemptEdge({
   );
 }
 
-export function FeynmanHistoryFlow({ attempts }: FeynmanHistoryFlowProps) {
+export function FeynmanHistoryFlow({
+  attempts,
+  concept,
+  hasAiKey = false,
+  initialSelectedId = null,
+  onOpenSettings,
+  onAttemptUpdated,
+}: FeynmanHistoryFlowProps) {
   const [canvasWidth, setCanvasWidth] = useState(300);
   const [selectedId, setSelectedId] = useState<string | null>(
-    attempts[attempts.length - 1]?.id ?? null
+    initialSelectedId && attempts.some((a) => a.id === initialSelectedId)
+      ? initialSelectedId
+      : (attempts[attempts.length - 1]?.id ?? null)
   );
+  const [busyAttemptId, setBusyAttemptId] = useState<string | null>(null);
+  const [aiErrors, setAiErrors] = useState<Record<string, string>>({});
+  const [followUpFeedbackById, setFollowUpFeedbackById] = useState<
+    Record<string, AiFeynmanFeedback>
+  >({});
+  const [followUpReplyById, setFollowUpReplyById] = useState<
+    Record<string, string>
+  >({});
+  const appliedInitialRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (
+      initialSelectedId &&
+      appliedInitialRef.current !== initialSelectedId &&
+      attempts.some((a) => a.id === initialSelectedId)
+    ) {
+      appliedInitialRef.current = initialSelectedId;
+      setSelectedId(initialSelectedId);
+      return;
+    }
     if (attempts.length === 0) {
       setSelectedId(null);
       return;
@@ -114,7 +163,129 @@ export function FeynmanHistoryFlow({ attempts }: FeynmanHistoryFlowProps) {
     if (!selectedId || !attempts.some((a) => a.id === selectedId)) {
       setSelectedId(attempts[attempts.length - 1].id);
     }
-  }, [attempts, selectedId]);
+  }, [attempts, initialSelectedId, selectedId]);
+
+  const lessonDigest = useMemo(
+    () => (concept ? buildLessonDigest(concept) : ""),
+    [concept]
+  );
+
+  const handleInspectWithAi = async (attempt: FeynmanAttempt) => {
+    if (!concept || busyAttemptId) return;
+    setBusyAttemptId(attempt.id);
+    setAiErrors((prev) => {
+      const next = { ...prev };
+      delete next[attempt.id];
+      return next;
+    });
+    try {
+      const feedback = await spotFeynmanGapsWithAi({
+        conceptTitle: concept.title,
+        referenceSummary: lessonDigest,
+        userExplanation: attempt.explanation.trim(),
+      });
+      const updated = await updateFeynmanAttemptAiReview({
+        id: attempt.id,
+        aiClarityScore: feedback.clarityScore,
+        aiProvider: feedback.providerLabel ?? "",
+        whatClicked: feedback.whatClicked,
+        missingGap: feedback.missingGap,
+        gapClosed: feedback.gapClosed,
+      });
+      if (updated) {
+        onAttemptUpdated?.(updated);
+      }
+      if (!feedback.gapClosed && feedback.followUpQuestion) {
+        setFollowUpFeedbackById((prev) => ({
+          ...prev,
+          [attempt.id]: feedback,
+        }));
+      }
+    } catch (err) {
+      setAiErrors((prev) => ({
+        ...prev,
+        [attempt.id]:
+          err instanceof Error ? err.message : "Could not inspect answer with AI.",
+      }));
+    } finally {
+      setBusyAttemptId(null);
+    }
+  };
+
+  const handleSkipAiReview = async (attempt: FeynmanAttempt) => {
+    if (busyAttemptId) return;
+    setBusyAttemptId(attempt.id);
+    setAiErrors((prev) => {
+      const next = { ...prev };
+      delete next[attempt.id];
+      return next;
+    });
+    try {
+      const updated = await skipFeynmanAttemptAiReview(attempt.id);
+      if (updated) {
+        onAttemptUpdated?.(updated);
+      }
+    } finally {
+      setBusyAttemptId(null);
+    }
+  };
+
+  const handleSubmitHistoryFollowUp = async (attempt: FeynmanAttempt) => {
+    if (!concept || busyAttemptId) return;
+    const activeFeedback = followUpFeedbackById[attempt.id];
+    const reply = (followUpReplyById[attempt.id] ?? "").trim();
+    if (!activeFeedback?.followUpQuestion || reply.length < 4) return;
+
+    setBusyAttemptId(attempt.id);
+    setAiErrors((prev) => {
+      const next = { ...prev };
+      delete next[attempt.id];
+      return next;
+    });
+    try {
+      const result = await evaluateFeynmanFollowUpWithAi({
+        conceptTitle: concept.title,
+        referenceSummary: lessonDigest,
+        previousExplanation: attempt.explanation.trim(),
+        followUpQuestion: activeFeedback.followUpQuestion,
+        userFollowUpAnswer: reply,
+      });
+      const appendedExplanation = `${attempt.explanation.trim()}\n\nFollow-up — Q: ${activeFeedback.followUpQuestion}\nA: ${reply}`;
+      const updated = await updateFeynmanAttemptAiReview({
+        id: attempt.id,
+        explanation: appendedExplanation,
+        aiClarityScore: result.clarityScore,
+        aiProvider: result.providerLabel ?? "",
+        whatClicked: result.whatClicked,
+        missingGap: result.missingGap,
+        gapClosed: result.gapClosed,
+      });
+      if (updated) {
+        onAttemptUpdated?.(updated);
+      }
+      setFollowUpReplyById((prev) => ({ ...prev, [attempt.id]: "" }));
+      if (result.gapClosed || !result.followUpQuestion) {
+        setFollowUpFeedbackById((prev) => {
+          const next = { ...prev };
+          delete next[attempt.id];
+          return next;
+        });
+      } else {
+        setFollowUpFeedbackById((prev) => ({
+          ...prev,
+          [attempt.id]: result,
+        }));
+      }
+    } catch (err) {
+      setAiErrors((prev) => ({
+        ...prev,
+        [attempt.id]:
+          err instanceof Error ? err.message : "Could not check follow-up answer.",
+      }));
+    } finally {
+      setBusyAttemptId(null);
+    }
+  };
 
   const dashOffset = useSharedValue(14);
   useEffect(() => {
@@ -404,7 +575,9 @@ export function FeynmanHistoryFlow({ attempts }: FeynmanHistoryFlowProps) {
                 <Badge variant="default">
                   {selectedAttempt.aiClarityScore !== null
                     ? `AI ${selectedAttempt.aiClarityScore}/5${selectedAttempt.aiProvider ? ` · ${selectedAttempt.aiProvider}` : ""}`
-                    : `Offline ${selectedAttempt.offlineCoverageScore}/5`}
+                    : isAttemptAiSkipped(selectedAttempt)
+                      ? `Offline Only · ${selectedAttempt.offlineCoverageScore}/5`
+                      : `Offline ${selectedAttempt.offlineCoverageScore}/5`}
                 </Badge>
                 <Badge variant="outline">
                   {ratingLabel(selectedAttempt.selfRating)}
@@ -442,6 +615,138 @@ export function FeynmanHistoryFlow({ attempts }: FeynmanHistoryFlowProps) {
                 <Text className="text-xs text-muted-foreground leading-5">
                   {selectedAttempt.missingGap}
                 </Text>
+              </View>
+            ) : null}
+
+            {/* Pending AI Review / Offline Upgrade / No AI Needed Controls */}
+            {concept && isAttemptPendingAiReview(selectedAttempt) ? (
+              <View className="rounded-md border border-foreground bg-card p-3 gap-2.5">
+                <View className="gap-0.5">
+                  <Text className="text-[10px] font-semibold uppercase tracking-wider text-foreground">
+                    Saved Offline — Ready for AI Review
+                  </Text>
+                  <Text className="text-xs text-muted-foreground leading-5">
+                    Inspect this exact recorded answer with AI to get a 1–5 clarity score and follow-up question, or mark it done without AI.
+                  </Text>
+                </View>
+
+                {aiErrors[selectedAttempt.id] ? (
+                  <View className="rounded-md border border-foreground bg-background p-2.5">
+                    <Text className="text-xs text-foreground leading-5">
+                      {aiErrors[selectedAttempt.id]}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {hasAiKey ? (
+                  <Button
+                    variant="default"
+                    size="sm"
+                    loading={busyAttemptId === selectedAttempt.id}
+                    disabled={busyAttemptId !== null}
+                    icon={<Sparkles size={13} color="#000000" />}
+                    onPress={() => void handleInspectWithAi(selectedAttempt)}
+                  >
+                    {aiErrors[selectedAttempt.id]
+                      ? "Retry AI Review & Follow-Up"
+                      : "Inspect with AI & Get Follow-Up"}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onPress={() => onOpenSettings?.()}
+                  >
+                    Connect AI Key in Settings
+                  </Button>
+                )}
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busyAttemptId !== null}
+                  onPress={() => void handleSkipAiReview(selectedAttempt)}
+                >
+                  No AI Needed — Keep Offline Only
+                </Button>
+              </View>
+            ) : null}
+
+            {/* Quiet indicator when user chose "No AI Needed" */}
+            {isAttemptAiSkipped(selectedAttempt) ? (
+              <View className="rounded-md border border-border bg-card p-2.5 flex-row flex-wrap items-center justify-between gap-2">
+                <Text className="text-[11px] text-muted-foreground">
+                  Kept offline only — no AI follow-up requested.
+                </Text>
+                {concept && hasAiKey ? (
+                  <Pressable
+                    disabled={busyAttemptId !== null}
+                    onPress={() => void handleInspectWithAi(selectedAttempt)}
+                    hitSlop={6}
+                  >
+                    <Text className="text-[11px] font-semibold text-foreground underline">
+                      Run AI Anyway
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+
+            {/* Inline Beginner Follow-Up right after upgrading an offline attempt */}
+            {concept &&
+            followUpFeedbackById[selectedAttempt.id] &&
+            !followUpFeedbackById[selectedAttempt.id].gapClosed &&
+            followUpFeedbackById[selectedAttempt.id].followUpQuestion ? (
+              <View className="rounded-md border border-foreground bg-card p-3 gap-2.5">
+                <View className="gap-1">
+                  <Text className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Beginner Follow-Up
+                  </Text>
+                  <Text className="text-sm font-semibold text-foreground leading-5">
+                    {followUpFeedbackById[selectedAttempt.id].followUpQuestion}
+                  </Text>
+                </View>
+
+                {aiErrors[selectedAttempt.id] ? (
+                  <View className="rounded-md border border-foreground bg-background p-2.5">
+                    <Text className="text-xs text-foreground leading-5">
+                      {aiErrors[selectedAttempt.id]}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <Input
+                  multiline
+                  numberOfLines={3}
+                  value={followUpReplyById[selectedAttempt.id] ?? ""}
+                  editable={busyAttemptId !== selectedAttempt.id}
+                  onChangeText={(txt) =>
+                    setFollowUpReplyById((prev) => ({
+                      ...prev,
+                      [selectedAttempt.id]: txt,
+                    }))
+                  }
+                  placeholder="Type your quick 1–2 sentence answer..."
+                  textAlignVertical="top"
+                  className={`min-h-20 py-2.5 ${
+                    busyAttemptId === selectedAttempt.id ? "opacity-60" : ""
+                  }`}
+                />
+
+                <Button
+                  variant="default"
+                  size="sm"
+                  loading={busyAttemptId === selectedAttempt.id}
+                  disabled={
+                    busyAttemptId !== null ||
+                    (followUpReplyById[selectedAttempt.id] ?? "").trim().length < 4
+                  }
+                  onPress={() => void handleSubmitHistoryFollowUp(selectedAttempt)}
+                >
+                  {aiErrors[selectedAttempt.id]
+                    ? "Retry Follow-Up Answer"
+                    : "Answer & Re-Check Clarity"}
+                </Button>
               </View>
             ) : null}
           </Card>
