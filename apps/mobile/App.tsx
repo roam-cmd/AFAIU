@@ -80,6 +80,7 @@ import {
   setAppMeta,
   softDeleteClockSession,
   softDeleteConcept,
+  softDeleteConceptsBatch,
   toggleConceptCompleted,
   updateClockSession,
   updateConceptsOrder,
@@ -905,9 +906,17 @@ function AfaiuApp() {
     requestCloseSettings,
   ]);
 
+  const conceptBySlug = useMemo(() => {
+    const map = new Map<string, ConceptWithProgress>();
+    for (let i = 0; i < concepts.length; i++) {
+      map.set(concepts[i].slug, concepts[i]);
+    }
+    return map;
+  }, [concepts]);
+
   const activeConcept = useMemo(
-    () => concepts.find((c) => c.slug === selectedSlug) ?? null,
-    [concepts, selectedSlug]
+    () => (selectedSlug ? (conceptBySlug.get(selectedSlug) ?? null) : null),
+    [conceptBySlug, selectedSlug]
   );
 
   const sectionConcepts = useMemo(
@@ -963,12 +972,12 @@ function AfaiuApp() {
   };
 
   const handleBulkDeleteConcepts = async (conceptIds: string[]) => {
+    if (conceptIds.length === 0) return;
+    const idSet = new Set(conceptIds);
     const deletedSlugs = concepts
-      .filter((c) => conceptIds.includes(c.id))
+      .filter((c) => idSet.has(c.id))
       .map((c) => c.slug);
-    for (const id of conceptIds) {
-      await softDeleteConcept(id);
-    }
+    await softDeleteConceptsBatch(conceptIds);
     const [updated, updatedLinks] = await Promise.all([
       listConcepts(),
       listConceptLinks(),
@@ -1586,7 +1595,7 @@ function AfaiuApp() {
             });
           }}
           onOpenConcept={(slug) => {
-            const target = concepts.find((c) => c.slug === slug);
+            const target = conceptBySlug.get(slug);
             if (target && isReviewDue(target.nextReviewAt)) {
               setPendingConfirm(null);
               setFeynmanDirty(false);

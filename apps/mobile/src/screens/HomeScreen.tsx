@@ -199,18 +199,32 @@ export function HomeScreen({
     );
   }, [concepts, normalizedQuery]);
 
+  // Single O(N) top-3 partial selection (avoids full sort & repeated Date.parse calls)
   const recentLessons = useMemo(() => {
     if (concepts.length === 0) return [];
-    return [...concepts]
-      .sort((a, b) => {
-        const aTime = Date.parse(a.updatedAt);
-        const bTime = Date.parse(b.updatedAt);
-        const diff =
-          (Number.isNaN(bTime) ? 0 : bTime) - (Number.isNaN(aTime) ? 0 : aTime);
-        if (diff !== 0) return diff;
-        return b.id.localeCompare(a.id);
-      })
-      .slice(0, 3);
+    const top: Array<{ concept: ConceptWithProgress; time: number }> = [];
+    for (let i = 0; i < concepts.length; i++) {
+      const c = concepts[i];
+      const parsed = Date.parse(c.updatedAt);
+      const time = Number.isNaN(parsed) ? 0 : parsed;
+      let insertAt = top.length;
+      while (insertAt > 0) {
+        const prev = top[insertAt - 1];
+        if (
+          time > prev.time ||
+          (time === prev.time && c.id.localeCompare(prev.concept.id) > 0)
+        ) {
+          insertAt -= 1;
+        } else {
+          break;
+        }
+      }
+      if (insertAt < 3) {
+        top.splice(insertAt, 0, { concept: c, time });
+        if (top.length > 3) top.pop();
+      }
+    }
+    return top.map((entry) => entry.concept);
   }, [concepts]);
 
   const resetSectionForm = () => {

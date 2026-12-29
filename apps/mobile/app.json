@@ -45,12 +45,12 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.49",
+      "releaseLabel": "v1.1.50",
       "releaseNotes": [
-        "Added distinct messages for no internet vs slow internet during Feynman AI checks, with a 15-second total limit so retries never hang.",
-        "Feynman answers now auto-save as drafts while offline so you can exit and finish the AI check later without retyping.",
-        "Saved offline Feynman attempts now let you run Inspect with AI & Get Follow-Up later in History, upgrading the same record in place.",
-        "Added a No AI Needed — Keep Offline Only button in History and a Pending AI Reviews queue on Practice to manage or dismiss offline items."
+        "Faster library loading and smoother navigation with improved on-device storage caching and indexing.",
+        "Instant Practice quiz and Cloze card counts, plus faster sorting across Folders, Recently Added, and the Date Dial.",
+        "Faster bulk deletion when removing multiple lessons inside a folder.",
+        "Lower battery and GPU usage by pausing background animations when diagrams or previews are idle."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

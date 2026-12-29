@@ -144,6 +144,8 @@ async function runInitDatabase(): Promise<void> {
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
+    PRAGMA cache_size = -16000;
+    PRAGMA temp_store = MEMORY;
     CREATE TABLE IF NOT EXISTS sections (
       id TEXT PRIMARY KEY NOT NULL,
       name TEXT UNIQUE NOT NULL,
@@ -242,8 +244,10 @@ async function runInitDatabase(): Promise<void> {
       deleted_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_concepts_deleted_cat ON concepts(deleted_at, category);
+    CREATE INDEX IF NOT EXISTS idx_concepts_deleted_sort ON concepts(deleted_at, is_custom_override DESC, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_progress_next_review ON lesson_progress(next_review_at);
     CREATE INDEX IF NOT EXISTS idx_feynman_attempts_concept ON feynman_attempts(concept_id, deleted_at, created_at);
+    CREATE INDEX IF NOT EXISTS idx_feynman_attempts_pending ON feynman_attempts(deleted_at, ai_clarity_score, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_concept_links_active ON concept_links(deleted_at, source_id, target_id);
     CREATE INDEX IF NOT EXISTS idx_saved_quizzes_active ON saved_quizzes(deleted_at, updated_at);
     CREATE INDEX IF NOT EXISTS idx_clock_sessions_active ON clock_sessions(deleted_at, started_at);
@@ -486,21 +490,32 @@ async function seedStarterLessonIfFreshInstall(): Promise<void> {
   }
 }
 
+const parsedConceptCache = new Map<string, { sig: string; concept: Concept }>();
+
 function rowToConcept(row: ConceptRow): ConceptWithProgress {
-  const parsedBlocks = parseStoredLessonBlocks(row.blocks_json);
-  const concept = ConceptSchema.parse({
-    id: row.id,
-    slug: row.slug,
-    title: row.title,
-    category: row.category,
-    tagline: row.tagline,
-    sourceHash: row.source_hash,
-    sortOrder: row.sort_order ?? 0,
-    isCustomOverride: row.is_custom_override === 1,
-    updatedAt: row.updated_at,
-    deletedAt: row.deleted_at,
-    blocks: parsedBlocks,
-  });
+  const sig = `${row.updated_at}|${row.source_hash}|${row.sort_order ?? 0}|${row.is_custom_override}|${row.category}|${row.slug}|${row.title}|${row.tagline.length}|${row.blocks_json.length}`;
+  let cached = parsedConceptCache.get(row.id);
+  let concept: Concept;
+
+  if (cached && cached.sig === sig) {
+    concept = cached.concept;
+  } else {
+    const parsedBlocks = parseStoredLessonBlocks(row.blocks_json);
+    concept = ConceptSchema.parse({
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      category: row.category,
+      tagline: row.tagline,
+      sourceHash: row.source_hash,
+      sortOrder: row.sort_order ?? 0,
+      isCustomOverride: row.is_custom_override === 1,
+      updatedAt: row.updated_at,
+      deletedAt: row.deleted_at,
+      blocks: parsedBlocks,
+    });
+    parsedConceptCache.set(row.id, { sig, concept });
+  }
 
   return {
     ...concept,
@@ -548,13 +563,44 @@ export async function importConceptJson(
 export async function softDeleteConcept(conceptId: string): Promise<void> {
   const db = await getDb();
   const now = new Date().toISOString();
-  await db.runAsync(
-    "UPDATE concepts SET deleted_at = ?, updated_at = ?, is_custom_override = 1 WHERE id = ?",
-    [now, now, conceptId]
-  );
-  await db.runAsync("DELETE FROM lesson_progress WHERE concept_id = ?", [
-    conceptId,
-  ]);
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      "UPDATE concepts SET deleted_at = ?, updated_at = ?, is_custom_override = 1 WHERE id = ?",
+      [now, now, conceptId]
+    );
+    await db.runAsync("DELETE FROM lesson_progress WHERE concept_id = ?", [
+      conceptId,
+    ]);
+  });
+  parsedConceptCache.delete(conceptId);
+}
+
+/**
+ * Deletes multiple concepts atomically inside a single SQLite transaction
+ * using chunked parameterized IN (...) clauses (avoids 2*N disk commits).
+ */
+export async function softDeleteConceptsBatch(conceptIds: string[]): Promise<void> {
+  if (conceptIds.length === 0) return;
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const CHUNK_SIZE = 400;
+  await db.withTransactionAsync(async () => {
+    for (let i = 0; i < conceptIds.length; i += CHUNK_SIZE) {
+      const chunk = conceptIds.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => "?").join(", ");
+      await db.runAsync(
+        `UPDATE concepts SET deleted_at = ?, updated_at = ?, is_custom_override = 1 WHERE id IN (${placeholders})`,
+        [now, now, ...chunk]
+      );
+      await db.runAsync(
+        `DELETE FROM lesson_progress WHERE concept_id IN (${placeholders})`,
+        chunk
+      );
+    }
+  });
+  for (const id of conceptIds) {
+    parsedConceptCache.delete(id);
+  }
 }
 
 export async function renameSection(
@@ -1875,6 +1921,7 @@ export async function applySyncSnapshot(
       }
     }
   });
+  parsedConceptCache.clear();
 }
 
 interface ClockSessionRow {

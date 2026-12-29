@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { View } from "react-native";
 import Animated, {
   Easing,
+  cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -78,8 +79,12 @@ export function StyleWireframePreview({
         true
       );
     } else {
+      cancelAnimation(pulse);
       pulse.value = withTiming(1, { duration: 180 });
     }
+    return () => {
+      cancelAnimation(pulse);
+    };
   }, [active, pulse]);
 
   const pulseStyle = useAnimatedStyle(() => ({

@@ -37,7 +37,7 @@ interface LessonRendererProps {
 const FORMATTED_TEXT_REGEX =
   /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|<kbd>[^<]+<\/kbd>)/g;
 
-function FormattedText({
+const FormattedText = React.memo(function FormattedText({
   text,
   className,
 }: {
@@ -114,7 +114,7 @@ function FormattedText({
       })}
     </Text>
   );
-}
+});
 
 export const LessonRenderer = React.memo(function LessonRenderer({
   blocks,

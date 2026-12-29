@@ -26,6 +26,8 @@ import type { SavedFolderQuiz } from "@/services/folderQuizService";
 import {
   buildClozeCards,
   buildInterleavedDrill,
+  countAvailableClozeItems,
+  countAvailableDrillItems,
   type ClozeItem,
   type DrillItem,
 } from "@/services/practiceEngine";
@@ -154,12 +156,12 @@ export function PracticeScreen({
   }, [activeMode, onSessionActiveChange]);
 
   const totalDrillAvailable = useMemo(
-    () => buildInterleavedDrill(concepts, "all").length,
+    () => countAvailableDrillItems(concepts),
     [concepts]
   );
 
   const totalClozeAvailable = useMemo(
-    () => buildClozeCards(concepts, clozeFolder, "all").length,
+    () => countAvailableClozeItems(concepts, clozeFolder),
     [concepts, clozeFolder]
   );
 

@@ -336,28 +336,32 @@ const STOP_WORDS = new Set([
   "which", "while", "why", "will", "with", "work", "works", "your",
 ]);
 
-const GENERIC_HEADING_PATTERNS = [
-  /^(mental model|key points?|key ideas?|key rules?|overview|core breakdown|core idea|core concept|summary|takeaways?|why it matters|how it works|common pitfalls?|pitfalls?|mistakes?|best practices?|recommendations?|rule of thumb|before vs\.? after|comparison|example|examples|notes?|important|warning|tip|tldr|tl;dr|quick anchor|deep dive|at a glance)$/i,
-];
+const GENERIC_HEADING_RE =
+  /^(mental model|key points?|key ideas?|key rules?|overview|core breakdown|core idea|core concept|summary|takeaways?|why it matters|how it works|common pitfalls?|pitfalls?|mistakes?|best practices?|recommendations?|rule of thumb|before vs\.? after|comparison|example|examples|notes?|important|warning|tip|tldr|tl;dr|quick anchor|deep dive|at a glance)$/i;
+const LEADING_NUM_RE = /^\d+[.)]\s*/;
+const NON_WORD_TERM_RE = /[^\w\s./+-]/g;
+const INLINE_CODE_GLOBAL_RE = /`([^`]{2,40})`/g;
+const INLINE_BOLD_GLOBAL_RE = /\*\*([^*]{2,40})\*\*/g;
 
 function isGenericHeading(text: string): boolean {
   const cleaned = text
-    .replace(/^\d+[.)]\s*/, "")
-    .replace(/[^\w\s./+-]/g, "")
+    .replace(LEADING_NUM_RE, "")
+    .replace(NON_WORD_TERM_RE, "")
     .trim();
   if (cleaned.length < 2) return true;
-  return GENERIC_HEADING_PATTERNS.some((re) => re.test(cleaned));
+  return GENERIC_HEADING_RE.test(cleaned);
 }
 
 function extractInlineTerms(text: string): string[] {
   const found: string[] = [];
-  const codeMatches = text.match(/`([^`]{2,40})`/g) ?? [];
-  for (const raw of codeMatches) {
-    found.push(raw.slice(1, -1).trim());
+  INLINE_CODE_GLOBAL_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = INLINE_CODE_GLOBAL_RE.exec(text)) !== null) {
+    found.push(match[1].trim());
   }
-  const boldMatches = text.match(/\*\*([^*]{2,40})\*\*/g) ?? [];
-  for (const raw of boldMatches) {
-    found.push(raw.slice(2, -2).trim());
+  INLINE_BOLD_GLOBAL_RE.lastIndex = 0;
+  while ((match = INLINE_BOLD_GLOBAL_RE.exec(text)) !== null) {
+    found.push(match[1].trim());
   }
   return found;
 }

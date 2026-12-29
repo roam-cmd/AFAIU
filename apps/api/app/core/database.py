@@ -113,6 +113,27 @@ def init_db() -> None:
                     "ON synced_concept_links (user_id, deleted_at)"
                 )
             )
+        if inspector.has_table("synced_progress"):
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_synced_progress_user_concept "
+                    "ON synced_progress (user_id, concept_id)"
+                )
+            )
+        if inspector.has_table("synced_journey_graphs"):
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_synced_journey_graphs_user_scope "
+                    "ON synced_journey_graphs (user_id, scope)"
+                )
+            )
+        if inspector.has_table("synced_clock_sessions"):
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_synced_clock_sessions_user_deleted "
+                    "ON synced_clock_sessions (user_id, deleted_at)"
+                )
+            )
 
 
 def get_session() -> Generator[Session, None, None]:

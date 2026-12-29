@@ -11,6 +11,7 @@ import Svg, {
 import Animated, {
   Easing,
   FadeIn,
+  cancelAnimation,
   useAnimatedProps,
   useSharedValue,
   withRepeat,
@@ -95,13 +96,22 @@ export function BuildingBlocksFlowCanvas({
   const [canvasWidth, setCanvasWidth] = useState(280);
   const dashOffset = useSharedValue(20);
 
+  const hasActiveEdges = pickedIds.length > 1;
   useEffect(() => {
+    if (!hasActiveEdges) {
+      cancelAnimation(dashOffset);
+      dashOffset.value = 20;
+      return;
+    }
     dashOffset.value = withRepeat(
       withTiming(0, { duration: 1100, easing: Easing.linear }),
       -1,
       false
     );
-  }, [dashOffset]);
+    return () => {
+      cancelAnimation(dashOffset);
+    };
+  }, [hasActiveEdges, dashOffset]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const nextW = Math.round(event.nativeEvent.layout.width);

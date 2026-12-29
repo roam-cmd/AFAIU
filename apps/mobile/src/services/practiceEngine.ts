@@ -69,6 +69,7 @@ export function buildInterleavedDrill(
 
   for (const concept of concepts) {
     const list = byCategory.get(concept.category) ?? [];
+    const conceptStartCount = list.length;
 
     for (let bIdx = 0; bIdx < concept.blocks.length; bIdx++) {
       const block = concept.blocks[bIdx];
@@ -133,10 +134,7 @@ export function buildInterleavedDrill(
     }
 
     // Fallback: if a concept has only micro_cards, turn its top card into a flashcard
-    if (
-      !list.some((item) => item.conceptId === concept.id) &&
-      concept.blocks.length > 0
-    ) {
+    if (list.length === conceptStartCount && concept.blocks.length > 0) {
       const micro = concept.blocks.find((b) => b.type === "micro_cards");
       if (micro && micro.type === "micro_cards" && micro.cards[0]) {
         list.push({
@@ -162,22 +160,51 @@ export function buildInterleavedDrill(
     Array.from(byCategory.values()).map((items) => shuffleArray(items))
   );
 
-  // Round-robin interleave across folders so consecutive items mix topics
+  // Round-robin interleave across folders using index pointers (O(N), no bucket.shift())
   const interleaved: DrillItem[] = [];
-  let added = true;
-  while (added) {
-    added = false;
-    for (const bucket of buckets) {
-      const next = bucket.shift();
-      if (next) {
-        interleaved.push(next);
-        added = true;
+  let maxLen = 0;
+  for (let b = 0; b < buckets.length; b++) {
+    if (buckets[b].length > maxLen) maxLen = buckets[b].length;
+  }
+  for (let round = 0; round < maxLen; round++) {
+    for (let b = 0; b < buckets.length; b++) {
+      const item = buckets[b][round];
+      if (item) {
+        interleaved.push(item);
       }
     }
   }
 
   if (limit === "all") return interleaved;
   return interleaved.slice(0, Math.max(1, limit));
+}
+
+/**
+ * Counts available drill items in O(N) without allocating objects or shuffling tokens.
+ */
+export function countAvailableDrillItems(
+  concepts: ConceptWithProgress[]
+): number {
+  let total = 0;
+  for (let i = 0; i < concepts.length; i++) {
+    const concept = concepts[i];
+    let conceptItems = 0;
+    let hasMicroCard = false;
+    for (let b = 0; b < concept.blocks.length; b++) {
+      const block = concept.blocks[b];
+      if (block.type === "predict_output" || block.type === "command_builder") {
+        conceptItems += 1;
+      } else if (block.type === "quiz_card") {
+        conceptItems += block.questions.length;
+      } else if (block.type === "flashcards") {
+        conceptItems += block.cards.length;
+      } else if (block.type === "micro_cards" && block.cards[0]) {
+        hasMicroCard = true;
+      }
+    }
+    total += conceptItems > 0 ? conceptItems : hasMicroCard ? 1 : 0;
+  }
+  return total;
 }
 
 function tryBlankMarkedTerm(
@@ -240,6 +267,7 @@ export function buildClozeCards(
   };
 
   for (const concept of filtered) {
+    const conceptStartCount = items.length;
     for (let bIdx = 0; bIdx < concept.blocks.length; bIdx++) {
       const block = concept.blocks[bIdx];
 
@@ -309,7 +337,7 @@ export function buildClozeCards(
     }
 
     // Fallback: ensure every concept can contribute at least 1 cloze from its tagline
-    if (!items.some((i) => i.conceptId === concept.id)) {
+    if (items.length === conceptStartCount) {
       const markedTagline = tryBlankMarkedTerm(concept.tagline);
       if (markedTagline) {
         pushUnique({
@@ -347,4 +375,65 @@ export function buildClozeCards(
   const shuffled = shuffleArray(items);
   if (limit === "all") return shuffled;
   return shuffled.slice(0, Math.max(1, limit));
+}
+
+/**
+ * Counts available cloze items in O(N) without building/shuffling the full deck.
+ */
+export function countAvailableClozeItems(
+  concepts: ConceptWithProgress[],
+  folderName: string | "ALL"
+): number {
+  const seenKeys = new Set<string>();
+  let total = 0;
+  const addKey = (conceptId: string, hidden: string) => {
+    const sig = `${conceptId}:${hidden.toLowerCase()}`;
+    if (seenKeys.has(sig)) return;
+    seenKeys.add(sig);
+    total += 1;
+  };
+
+  for (let i = 0; i < concepts.length; i++) {
+    const concept = concepts[i];
+    if (folderName !== "ALL" && concept.category !== folderName) continue;
+    const before = total;
+    for (let b = 0; b < concept.blocks.length; b++) {
+      const block = concept.blocks[b];
+      if (block.type === "micro_cards") {
+        for (let c = 0; c < block.cards.length; c++) {
+          const card = block.cards[c];
+          if (card.command && card.command.trim().length >= 2) {
+            addKey(concept.id, card.command.trim());
+            continue;
+          }
+          const marked = tryBlankMarkedTerm(card.summary);
+          if (marked) {
+            addKey(concept.id, marked.hidden);
+          } else if (card.bullets) {
+            for (let li = 0; li < card.bullets.length; li++) {
+              const bMarked = tryBlankMarkedTerm(card.bullets[li]);
+              if (bMarked) {
+                addKey(concept.id, bMarked.hidden);
+                break;
+              }
+            }
+          }
+        }
+      } else if (block.type === "command_builder") {
+        const fullCmd = block.expectedOrder.join(" ").trim();
+        if (fullCmd.length >= 2) addKey(concept.id, fullCmd);
+      }
+    }
+    if (total === before) {
+      const markedTagline = tryBlankMarkedTerm(concept.tagline);
+      if (markedTagline) {
+        addKey(concept.id, markedTagline.hidden);
+      } else {
+        const words = concept.tagline.trim().split(/\s+/);
+        const target = words.find((w) => w.replace(/[^a-zA-Z0-9]/g, "").length >= 6);
+        if (target) addKey(concept.id, target);
+      }
+    }
+  }
+  return total;
 }

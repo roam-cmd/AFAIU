@@ -336,9 +336,17 @@ export function computeClockAnalytics(
     }
   }
 
-  // Sort each date group newest first
+  // Sort each date group newest first (precompute timestamps once per session)
   for (const list of sessionsByDateKey.values()) {
-    list.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+    if (list.length <= 1) continue;
+    const decorated = list.map((s) => ({
+      s,
+      t: Date.parse(s.startedAt) || 0,
+    }));
+    decorated.sort((a, b) => b.t - a.t);
+    for (let i = 0; i < decorated.length; i++) {
+      list[i] = decorated[i].s;
+    }
   }
 
   // Compute study streak (consecutive days ending today, or yesterday if today is still 0)

@@ -4,6 +4,7 @@ import Svg, { Circle, Defs, Path, Pattern, Rect } from "react-native-svg";
 import Animated, {
   Easing,
   FadeInDown,
+  cancelAnimation,
   useAnimatedProps,
   useSharedValue,
   withRepeat,
@@ -288,13 +289,22 @@ export function FeynmanHistoryFlow({
   };
 
   const dashOffset = useSharedValue(14);
+  const hasMultipleAttempts = attempts.length > 1;
   useEffect(() => {
+    if (!hasMultipleAttempts) {
+      cancelAnimation(dashOffset);
+      dashOffset.value = 14;
+      return;
+    }
     dashOffset.value = withRepeat(
       withTiming(0, { duration: 950, easing: Easing.linear }),
       -1,
       false
     );
-  }, [dashOffset]);
+    return () => {
+      cancelAnimation(dashOffset);
+    };
+  }, [hasMultipleAttempts, dashOffset]);
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const nextW = Math.round(e.nativeEvent.layout.width);

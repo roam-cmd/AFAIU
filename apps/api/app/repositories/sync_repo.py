@@ -1,9 +1,39 @@
 from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import TypeVar
+from functools import lru_cache
+from typing import Any, TypeVar
 from sqlmodel import Session, select
 
 T = TypeVar("T")
+_IN_CHUNK_SIZE = 500
+
+
+def _chunked(values: list[str], size: int = _IN_CHUNK_SIZE) -> list[list[str]]:
+    if len(values) <= size:
+        return [values]
+    return [values[i : i + size] for i in range(0, len(values), size)]
+
+
+def _fetch_existing_by_keys(
+    session: Session,
+    model: Any,
+    user_id: str,
+    key_col: Any,
+    key_attr: str,
+    keys: list[str],
+) -> dict[str, Any]:
+    """Batch-fetch existing rows using chunked IN clauses safe for SQLite & Postgres."""
+    existing_map: dict[str, Any] = {}
+    for chunk in _chunked(keys):
+        rows = session.exec(
+            select(model).where(
+                model.user_id == user_id,
+                key_col.in_(chunk),
+            )
+        ).all()
+        for row in rows:
+            existing_map[getattr(row, key_attr)] = row
+    return existing_map
 
 
 def _dedupe_by_key(
@@ -39,6 +69,7 @@ from app.schemas.sync import (
 )
 
 
+@lru_cache(maxsize=2048)
 def _parse_iso(ts: str) -> datetime:
     try:
         cleaned = ts.replace("Z", "+00:00")
@@ -61,15 +92,9 @@ def merge_sections(
     if not deduped:
         return 0
     ids = [item.id for item in deduped]
-    existing_map = {
-        row.id: row
-        for row in session.exec(
-            select(SyncedSection).where(
-                SyncedSection.user_id == user_id,
-                SyncedSection.id.in_(ids),  # type: ignore[attr-defined]
-            )
-        ).all()
-    }
+    existing_map = _fetch_existing_by_keys(
+        session, SyncedSection, user_id, SyncedSection.id, "id", ids  # type: ignore[arg-type]
+    )
     merged = 0
     for item in deduped:
         existing = existing_map.get(item.id)
@@ -104,15 +129,9 @@ def merge_concepts(
     if not deduped:
         return 0
     ids = [item.id for item in deduped]
-    existing_map = {
-        row.id: row
-        for row in session.exec(
-            select(SyncedConcept).where(
-                SyncedConcept.user_id == user_id,
-                SyncedConcept.id.in_(ids),  # type: ignore[attr-defined]
-            )
-        ).all()
-    }
+    existing_map = _fetch_existing_by_keys(
+        session, SyncedConcept, user_id, SyncedConcept.id, "id", ids  # type: ignore[arg-type]
+    )
     merged = 0
     for item in deduped:
         existing = existing_map.get(item.id)
@@ -157,15 +176,9 @@ def merge_progress(
     if not deduped:
         return 0
     ids = [item.concept_id for item in deduped]
-    existing_map = {
-        row.concept_id: row
-        for row in session.exec(
-            select(SyncedProgress).where(
-                SyncedProgress.user_id == user_id,
-                SyncedProgress.concept_id.in_(ids),  # type: ignore[attr-defined]
-            )
-        ).all()
-    }
+    existing_map = _fetch_existing_by_keys(
+        session, SyncedProgress, user_id, SyncedProgress.concept_id, "concept_id", ids  # type: ignore[arg-type]
+    )
     merged = 0
     for item in deduped:
         existing = existing_map.get(item.concept_id)
@@ -204,15 +217,9 @@ def merge_journey_graphs(
     if not deduped:
         return 0
     scopes = [item.scope for item in deduped]
-    existing_map = {
-        row.scope: row
-        for row in session.exec(
-            select(SyncedJourneyGraph).where(
-                SyncedJourneyGraph.user_id == user_id,
-                SyncedJourneyGraph.scope.in_(scopes),  # type: ignore[attr-defined]
-            )
-        ).all()
-    }
+    existing_map = _fetch_existing_by_keys(
+        session, SyncedJourneyGraph, user_id, SyncedJourneyGraph.scope, "scope", scopes  # type: ignore[arg-type]
+    )
     merged = 0
     for item in deduped:
         existing = existing_map.get(item.scope)
@@ -321,15 +328,9 @@ def merge_feynman_attempts(
     if not deduped:
         return 0
     ids = [item.id for item in deduped]
-    existing_map = {
-        row.id: row
-        for row in session.exec(
-            select(SyncedFeynmanAttempt).where(
-                SyncedFeynmanAttempt.user_id == user_id,
-                SyncedFeynmanAttempt.id.in_(ids),  # type: ignore[attr-defined]
-            )
-        ).all()
-    }
+    existing_map = _fetch_existing_by_keys(
+        session, SyncedFeynmanAttempt, user_id, SyncedFeynmanAttempt.id, "id", ids  # type: ignore[arg-type]
+    )
     merged = 0
     for item in deduped:
         existing = existing_map.get(item.id)
@@ -380,15 +381,9 @@ def merge_concept_links(
     if not deduped:
         return 0
     ids = [item.id for item in deduped]
-    existing_map = {
-        row.id: row
-        for row in session.exec(
-            select(SyncedConceptLink).where(
-                SyncedConceptLink.user_id == user_id,
-                SyncedConceptLink.id.in_(ids),  # type: ignore[attr-defined]
-            )
-        ).all()
-    }
+    existing_map = _fetch_existing_by_keys(
+        session, SyncedConceptLink, user_id, SyncedConceptLink.id, "id", ids  # type: ignore[arg-type]
+    )
     merged = 0
     for item in deduped:
         existing = existing_map.get(item.id)
@@ -472,15 +467,9 @@ def merge_clock_sessions(
     if not deduped:
         return 0
     ids = [item.id for item in deduped]
-    existing_map = {
-        row.id: row
-        for row in session.exec(
-            select(SyncedClockSession).where(
-                SyncedClockSession.user_id == user_id,
-                SyncedClockSession.id.in_(ids),  # type: ignore[attr-defined]
-            )
-        ).all()
-    }
+    existing_map = _fetch_existing_by_keys(
+        session, SyncedClockSession, user_id, SyncedClockSession.id, "id", ids  # type: ignore[arg-type]
+    )
     merged = 0
     for item in deduped:
         existing = existing_map.get(item.id)

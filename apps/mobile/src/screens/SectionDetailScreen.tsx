@@ -137,43 +137,45 @@ export function SectionDetailScreen({
       ? Math.round((counts.completed / concepts.length) * 100)
       : 0;
 
+  // Precompute parsed timestamps once per concept before sorting (Schwartzian transform)
   const sortedAllConcepts = useMemo(() => {
-    const copy = [...concepts];
-    copy.sort((a, b) => {
+    const decorated = concepts.map((c) => {
+      const updatedMs = Date.parse(c.updatedAt);
+      const dueMs = c.nextReviewAt ? Date.parse(c.nextReviewAt) : Number.POSITIVE_INFINITY;
+      return {
+        concept: c,
+        updatedMs: Number.isNaN(updatedMs) ? 0 : updatedMs,
+        dueMs: Number.isNaN(dueMs) ? Number.POSITIVE_INFINITY : dueMs,
+      };
+    });
+    decorated.sort((a, b) => {
       if (sortMode === "custom") {
-        if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
-        return Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
+        if (a.concept.sortOrder !== b.concept.sortOrder) {
+          return a.concept.sortOrder - b.concept.sortOrder;
+        }
+        return a.updatedMs - b.updatedMs;
       }
       if (sortMode === "newest") {
-        const aTime = Date.parse(a.updatedAt);
-        const bTime = Date.parse(b.updatedAt);
-        const diff =
-          (Number.isNaN(bTime) ? 0 : bTime) - (Number.isNaN(aTime) ? 0 : aTime);
+        const diff = b.updatedMs - a.updatedMs;
         if (diff !== 0) return diff;
-        const titleDiff = b.title.localeCompare(a.title);
+        const titleDiff = b.concept.title.localeCompare(a.concept.title);
         if (titleDiff !== 0) return titleDiff;
-        return b.id.localeCompare(a.id);
+        return b.concept.id.localeCompare(a.concept.id);
       }
       if (sortMode === "oldest") {
-        const aTime = Date.parse(a.updatedAt);
-        const bTime = Date.parse(b.updatedAt);
-        const diff =
-          (Number.isNaN(aTime) ? 0 : aTime) - (Number.isNaN(bTime) ? 0 : bTime);
+        const diff = a.updatedMs - b.updatedMs;
         if (diff !== 0) return diff;
-        const titleDiff = a.title.localeCompare(b.title);
+        const titleDiff = a.concept.title.localeCompare(b.concept.title);
         if (titleDiff !== 0) return titleDiff;
-        return a.id.localeCompare(b.id);
+        return a.concept.id.localeCompare(b.concept.id);
       }
       if (sortMode === "az") {
-        return a.title.localeCompare(b.title);
+        return a.concept.title.localeCompare(b.concept.title);
       }
-      // due_soonest
-      const aDue = a.nextReviewAt ? Date.parse(a.nextReviewAt) : Number.POSITIVE_INFINITY;
-      const bDue = b.nextReviewAt ? Date.parse(b.nextReviewAt) : Number.POSITIVE_INFINITY;
-      if (aDue !== bDue) return aDue - bDue;
-      return a.title.localeCompare(b.title);
+      if (a.dueMs !== b.dueMs) return a.dueMs - b.dueMs;
+      return a.concept.title.localeCompare(b.concept.title);
     });
-    return copy;
+    return decorated.map((item) => item.concept);
   }, [concepts, sortMode]);
 
   const displayedConcepts = useMemo(() => {

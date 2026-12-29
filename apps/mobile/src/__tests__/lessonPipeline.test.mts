@@ -19,6 +19,8 @@ import { buildProviderFallbackOrder } from "../services/aiProviderOrder.ts";
 import {
   buildClozeCards,
   buildInterleavedDrill,
+  countAvailableClozeItems,
+  countAvailableDrillItems,
 } from "../services/practiceEngine.ts";
 import {
   buildOfflineJourneyEdges,
@@ -518,6 +520,7 @@ test("practiceEngine builds interleaved drills across folders and offline cloze 
 
   const drillAll = buildInterleavedDrill(seedConcepts, "all");
   assert.ok(drillAll.length >= 10);
+  assert.equal(countAvailableDrillItems(seedConcepts), drillAll.length);
 
   const clozeLinux = buildClozeCards(seedConcepts, "Tier 1 · Linux", 4);
   assert.equal(clozeLinux.length, 4);
@@ -526,6 +529,11 @@ test("practiceEngine builds interleaved drills across folders and offline cloze 
 
   const clozeAll = buildClozeCards(seedConcepts, "ALL", "all");
   assert.ok(clozeAll.length >= 10);
+  assert.equal(countAvailableClozeItems(seedConcepts, "ALL"), clozeAll.length);
+  assert.equal(
+    countAvailableClozeItems(seedConcepts, "Tier 1 · Linux"),
+    buildClozeCards(seedConcepts, "Tier 1 · Linux", "all").length
+  );
 });
 
 test("journeyGraph builds acyclic offline DAGs and sanitizes AI edges against cycles and invalid IDs", () => {

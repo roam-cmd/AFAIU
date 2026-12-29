@@ -840,3 +840,30 @@
   - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit tests for `classifyAiNetworkError`, `isAttemptPendingAiReview`, `isAttemptAiSkipped`, and `FeynmanDraft` round-trip/validation.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`29/29` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+
+## 2026-12-29 — Project-Wide Performance, Algorithm & Database Optimizations
+- **What changed (100% behavior-preserving):**
+  - **SQLite (`apps/mobile/src/db/conceptRepository.ts`, `apps/mobile/App.tsx`):**
+    - Enabled `PRAGMA cache_size = -16000;` (16 MB page cache) and `PRAGMA temp_store = MEMORY;`.
+    - Added composite indexes `idx_concepts_deleted_sort` (`concepts(deleted_at, is_custom_override DESC, updated_at DESC)`) and `idx_feynman_attempts_pending` (`feynman_attempts(deleted_at, ai_clarity_score, created_at DESC)`).
+    - Added `parsedConceptCache` inside `rowToConcept()` keyed by row signature (invalidated on mutation/sync) to skip redundant `JSON.parse` + Zod validation across unchanged concepts during list refreshes.
+    - Added atomic `softDeleteConceptsBatch()` (single transaction with chunked parameterized `IN (...)`) and wired `handleBulkDeleteConcepts()` in `App.tsx` to use it plus a `Set` lookup and `conceptBySlug` `Map`.
+  - **FastAPI Backend (`apps/api/app/core/database.py`, `apps/api/app/repositories/sync_repo.py`):**
+    - Added composite indexes `idx_synced_progress_user_concept`, `idx_synced_journey_graphs_user_scope`, and `idx_synced_clock_sessions_user_deleted`.
+    - Added `_chunked()` (`500` items/query) + shared `_fetch_existing_by_keys()` helper across all 7 `merge_*` functions to stay safe against bind-parameter limits and deduplicate prefetch queries.
+    - Added `@lru_cache(maxsize=2048)` to `_parse_iso()` so repeated timestamp comparisons during sync dedupe/merge don't re-parse ISO strings.
+  - **Algorithms & Parsing (`apps/mobile/src/services/practiceEngine.ts`, `feynmanEngine.ts`, `clockEngine.ts`, `HomeScreen.tsx`, `SectionDetailScreen.tsx`, `DateDialModal.tsx`):**
+    - Eliminated $O(N^2)$ `list.some(...)` / `items.some(...)` and `bucket.shift()` inside `buildInterleavedDrill()` and `buildClozeCards()`.
+    - Added $O(N)$ zero-shuffle, zero-allocation `countAvailableDrillItems()` and `countAvailableClozeItems()` wired into `PracticeScreen.tsx` (with parity assertions in `lessonPipeline.test.mts`).
+    - Hoisted inline regex literals to module scope in `feynmanEngine.ts`.
+    - Replaced `recentLessons` full sort in `HomeScreen.tsx` with a single $O(N)$ top-3 selection pass.
+    - Applied Schwartzian transform (`Date.parse` once per record) in `SectionDetailScreen.tsx` and `clockEngine.ts`.
+    - Hoisted `tomorrowKey` out of `.map()` and reused `scheduleMap` (`O(1)`) for `focusedDueConcepts` in `DateDialModal.tsx`.
+  - **Rendering & Animations (`LessonRenderer.tsx`, `FeynmanHistoryFlow.tsx`, `BuildingBlocksFlowCanvas.tsx`, `StyleWireframePreview.tsx`):**
+    - Wrapped `FormattedText` in `React.memo`.
+    - Stopped unnecessary continuous `withRepeat` animations when idle (`attempts.length <= 1`, `pickedIds.length <= 1`, `!active`) and added `cancelAnimation()` cleanup on unmount across all three components.
+- **Verification:**
+  - Backend: `uv run python -m compileall -q app tests` (exit `0`), `uv run pytest -v` (`5/5` passed).
+  - Mobile: `npm run typecheck` (`0` errors), `npm test` (`29/29` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

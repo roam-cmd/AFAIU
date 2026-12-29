@@ -325,11 +325,11 @@ export function DateDialModal({
       arr.push(c);
       map.set(effectiveKey, arr);
     }
+    const tomorrowKey = toDateKey(addDays(today, 1));
     const sortedKeys = Array.from(map.keys()).sort();
     return sortedKeys.map((dateKey) => {
       const [y, m, day] = dateKey.split("-").map(Number);
       const dateObj = new Date(y, m - 1, day);
-      const tomorrowKey = toDateKey(addDays(today, 1));
       const heading =
         dateKey === todayKey
           ? "Due Today"
@@ -351,11 +351,6 @@ export function DateDialModal({
     [scheduleGroups]
   );
 
-  const focusedDueConcepts = useMemo(() => {
-    const match = scheduleGroups.find((g) => g.dateKey === focusedKey);
-    return match?.items ?? [];
-  }, [scheduleGroups, focusedKey]);
-
   const scheduleMap = useMemo(() => {
     const map = new Map<string, typeof scheduleGroups[number]>();
     for (const g of scheduleGroups) {
@@ -363,6 +358,11 @@ export function DateDialModal({
     }
     return map;
   }, [scheduleGroups]);
+
+  const focusedDueConcepts = useMemo(
+    () => scheduleMap.get(focusedKey)?.items ?? [],
+    [scheduleMap, focusedKey]
+  );
 
   // Default calendar selection to Today (if it has due items) or nearest due day
   useEffect(() => {
