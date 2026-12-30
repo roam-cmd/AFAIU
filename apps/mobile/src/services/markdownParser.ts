@@ -1,10 +1,14 @@
 import type {
+  Concept,
   FlashcardItem,
   FlowNode,
   LessonBlock,
   MicroCard,
+  SeriesPartCount,
   UserImportConcept,
+  UserImportSeries,
 } from "../schemas/lesson.ts";
+import { stripExistingPartPrefix } from "../schemas/lesson.ts";
 
 export function slugify(input: string): string {
   return (
@@ -461,5 +465,207 @@ export function parseQuickMarkdownToConcept(
     category: category.trim() || "General",
     tagline: trimToSentenceOrWords(safeCards[0]?.summary ?? "Offline concept note.", 120),
     blocks,
+  };
+}
+
+function resolveTargetChunkCount(
+  itemCount: number,
+  targetParts: SeriesPartCount
+): number {
+  if (itemCount <= 1) return 1;
+  if (targetParts !== "auto") {
+    return Math.min(itemCount, Math.max(2, targetParts));
+  }
+  if (itemCount <= 4) return 2;
+  if (itemCount <= 7) return 3;
+  if (itemCount <= 11) return 4;
+  return 5;
+}
+
+function partitionEvenly<T>(items: T[], bucketCount: number): T[][] {
+  const count = Math.max(1, Math.min(bucketCount, items.length));
+  const result: T[][] = [];
+  const baseSize = Math.floor(items.length / count);
+  let remainder = items.length % count;
+  let cursor = 0;
+  for (let i = 0; i < count; i++) {
+    const size = baseSize + (remainder > 0 ? 1 : 0);
+    if (remainder > 0) remainder -= 1;
+    result.push(items.slice(cursor, cursor + size));
+    cursor += size;
+  }
+  return result;
+}
+
+/**
+ * Splits long Markdown notes into a progressive offline series by heading sections
+ * (falling back to balanced block groups), preserving 100% of note content.
+ */
+export function splitMarkdownIntoConceptSeries(
+  rawTitle: string,
+  category: string,
+  rawText: string,
+  targetParts: SeriesPartCount = "auto"
+): UserImportSeries {
+  const safeCategory = category.trim() || "General";
+  const lines = rawText.replace(/\r\n/g, "\n").split("\n");
+
+  let seriesTitle = rawTitle.trim();
+  const sections: Array<{ heading: string; body: string }> = [];
+  let currentHeading = "";
+  let currentLines: string[] = [];
+
+  const flush = () => {
+    const body = currentLines.join("\n").trim();
+    if (!body) return;
+    sections.push({
+      heading: currentHeading || `Section ${sections.length + 1}`,
+      body: currentHeading ? `## ${currentHeading}\n${body}` : body,
+    });
+    currentLines = [];
+  };
+
+  for (const line of lines) {
+    const h1 = line.match(/^#\s+(.+)$/);
+    if (h1 && !seriesTitle && sections.length === 0 && currentLines.length === 0) {
+      seriesTitle = stripFormatting(h1[1]);
+      continue;
+    }
+    const h2 = line.match(/^#{1,3}\s+(.+)$/);
+    if (h2) {
+      flush();
+      currentHeading = stripFormatting(h2[1]);
+      continue;
+    }
+    currentLines.push(line);
+  }
+  flush();
+
+  if (sections.length >= 2) {
+    const partCount = resolveTargetChunkCount(sections.length, targetParts);
+    const grouped = partitionEvenly(sections, partCount);
+    const lessons: UserImportConcept[] = grouped.map((group, idx) => {
+      const firstHeading = group[0]?.heading ?? `Part ${idx + 1}`;
+      const combinedMd = group.map((g) => g.body).join("\n\n");
+      const parsed = parseQuickMarkdownToConcept(
+        firstHeading,
+        safeCategory,
+        combinedMd
+      );
+      return parsed;
+    });
+    return {
+      seriesTitle: seriesTitle || stripExistingPartPrefix(lessons[0].title),
+      category: safeCategory,
+      lessons,
+    };
+  }
+
+  // Fallback: split parsed single-lesson blocks/cards evenly
+  const single = parseQuickMarkdownToConcept(rawTitle, safeCategory, rawText);
+  return splitExistingConceptOffline(
+    {
+      title: single.title,
+      category: single.category,
+      tagline: single.tagline,
+      blocks: single.blocks,
+    },
+    targetParts
+  );
+}
+
+/**
+ * Splits an existing giant concept into smaller Feynman-sized parts offline
+ * by partitioning blocks (and oversized micro_cards blocks when needed).
+ */
+export function splitExistingConceptOffline(
+  concept: Pick<Concept, "title" | "category" | "tagline" | "blocks">,
+  targetParts: SeriesPartCount = "auto"
+): UserImportSeries {
+  // Expand large micro_cards blocks into individual single-card slices so even a 1-block giant lesson splits cleanly
+  const atomicBlocks: Array<{ label: string; block: LessonBlock }> = [];
+  for (let i = 0; i < concept.blocks.length; i++) {
+    const blk = concept.blocks[i];
+    if (blk.type === "micro_cards" && blk.cards.length >= 3) {
+      for (const card of blk.cards) {
+        atomicBlocks.push({
+          label: card.title,
+          block: {
+            type: "micro_cards",
+            heading: blk.heading,
+            cards: [card],
+          },
+        });
+      }
+    } else {
+      const label =
+        "heading" in blk && typeof blk.heading === "string" && blk.heading.trim()
+          ? blk.heading.trim()
+          : concept.title;
+      atomicBlocks.push({ label, block: blk });
+    }
+  }
+
+  if (atomicBlocks.length < 2) {
+    throw new Error(
+      "This lesson is already small (only 1 block). Try AI Split if you want to break it down further."
+    );
+  }
+
+  const partCount = resolveTargetChunkCount(atomicBlocks.length, targetParts);
+  const grouped = partitionEvenly(atomicBlocks, partCount);
+  const baseSeriesTitle = stripExistingPartPrefix(concept.title);
+
+  const lessons: UserImportConcept[] = grouped.map((group, idx) => {
+    // Merge adjacent single-card micro_cards blocks back together for clean rendering
+    const mergedBlocks: LessonBlock[] = [];
+    for (const item of group) {
+      const prev = mergedBlocks[mergedBlocks.length - 1];
+      if (
+        prev &&
+        prev.type === "micro_cards" &&
+        item.block.type === "micro_cards"
+      ) {
+        prev.cards.push(...item.block.cards);
+      } else if (item.block.type === "micro_cards") {
+        mergedBlocks.push({
+          ...item.block,
+          cards: [...item.block.cards],
+        });
+      } else {
+        mergedBlocks.push(item.block);
+      }
+    }
+
+    const firstLabel = group[0]?.label?.trim();
+    const partTitle =
+      firstLabel &&
+      firstLabel.toLowerCase() !== concept.title.toLowerCase() &&
+      firstLabel.toLowerCase() !== "key breakdown" &&
+      firstLabel.toLowerCase() !== "core breakdown"
+        ? firstLabel
+        : `${baseSeriesTitle} — Focus ${idx + 1}`;
+
+    const firstSummary = (() => {
+      const mc = mergedBlocks.find((b) => b.type === "micro_cards");
+      if (mc && mc.type === "micro_cards" && mc.cards[0]?.summary) {
+        return trimToSentenceOrWords(mc.cards[0].summary, 110);
+      }
+      return trimToSentenceOrWords(concept.tagline, 110);
+    })();
+
+    return {
+      slug: slugify(`${baseSeriesTitle}-part-${idx + 1}`),
+      title: partTitle,
+      category: concept.category,
+      tagline: firstSummary || `Part ${idx + 1} of ${baseSeriesTitle}.`,
+      blocks: mergedBlocks,
+    };
+  });
+
+  return {
+    seriesTitle: baseSeriesTitle,
+    category: concept.category,
+    lessons,
   };
 }

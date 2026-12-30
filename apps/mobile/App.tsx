@@ -1504,6 +1504,26 @@ function AfaiuApp() {
               activeSectionName: concept.category,
             });
           }}
+          onImportedSeries={async (savedParts) => {
+            const [refreshedConcepts, refreshedSections, refreshedLinks] =
+              await Promise.all([
+                listConcepts(),
+                listSections(),
+                listConceptLinks(),
+              ]);
+            setConcepts(refreshedConcepts);
+            setSections(refreshedSections);
+            setConceptLinks(refreshedLinks);
+            const first = savedParts[0];
+            if (first) {
+              setImportDraft(createEmptyDraft(first.category));
+              replaceTopNav({
+                mode: "detail",
+                selectedSlug: first.slug,
+                activeSectionName: first.category,
+              });
+            }
+          }}
         />
       ) : mode === "detail" && activeConcept ? (
         <LessonDetailScreen
@@ -1554,6 +1574,37 @@ function AfaiuApp() {
             setSections(refreshedSections);
             setConceptLinks(refreshedLinks);
             patchTopNav({ selectedSlug: updatedConcept.slug });
+          }}
+          onSeriesSaved={async (savedParts, replacedOriginal) => {
+            const [refreshedConcepts, refreshedSections, refreshedLinks] =
+              await Promise.all([
+                listConcepts(),
+                listSections(),
+                listConceptLinks(),
+              ]);
+            setConcepts(refreshedConcepts);
+            setSections(refreshedSections);
+            setConceptLinks(refreshedLinks);
+            const first = savedParts[0];
+            setFocusAttemptId(null);
+            if (replacedOriginal && activeConcept) {
+              setNavStack((prev) =>
+                stripDeletedLessonEntries(prev, [activeConcept.slug])
+              );
+              if (first) {
+                pushNav({
+                  mode: "detail",
+                  selectedSlug: first.slug,
+                  activeSectionName: first.category,
+                });
+              }
+            } else if (first) {
+              pushNav({
+                mode: "detail",
+                selectedSlug: first.slug,
+                activeSectionName: first.category,
+              });
+            }
           }}
           onOpenLesson={(slug) => {
             pushNav({

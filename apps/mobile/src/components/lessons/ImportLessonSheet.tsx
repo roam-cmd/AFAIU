@@ -11,23 +11,36 @@ import { Input } from "@/components/ui/input";
 import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import { StyleWireframePreview } from "@/components/visuals/StyleWireframePreview";
+import { SeriesChecklistPreview } from "@/components/lessons/SeriesChecklistPreview";
 import {
   importConceptJson,
   saveCustomConcept,
+  saveLessonSeries,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
 import {
   LESSON_STYLE_PRESETS,
   buildLessonPromptTemplate,
+  buildLessonSeriesPromptTemplate,
   extractJsonObject,
+  extractJsonPayload,
   looksLikeLessonJsonPayload,
+  looksLikeLessonSeriesJsonPayload,
+  normalizeFlexibleSeriesJson,
   type AiConversionMode,
+  type SeriesPartCount,
+  type UserImportConcept,
+  type UserImportSeries,
 } from "@/schemas/lesson";
 import {
+  generateLessonSeriesWithAi,
   generateLessonWithAi,
   type AiGeneratedLessonResult,
 } from "@/services/aiLessonService";
-import { parseQuickMarkdownToConcept } from "@/services/markdownParser";
+import {
+  parseQuickMarkdownToConcept,
+  splitMarkdownIntoConceptSeries,
+} from "@/services/markdownParser";
 
 export interface ImportDraftState {
   content: string;
@@ -46,6 +59,7 @@ interface ImportLessonSheetProps {
   onChangeDraft: (updater: (prev: ImportDraftState) => ImportDraftState) => void;
   onOpenSettings: () => void;
   onImported: (concept: ConceptWithProgress) => void;
+  onImportedSeries?: (savedParts: ConceptWithProgress[]) => void;
   onRequestClose: () => void;
 }
 
@@ -56,8 +70,16 @@ export function ImportLessonSheet({
   onChangeDraft,
   onOpenSettings,
   onImported,
+  onImportedSeries,
   onRequestClose,
 }: ImportLessonSheetProps) {
+  const [importKind, setImportKind] = useState<"single" | "series">("single");
+  const [seriesPartCount, setSeriesPartCount] = useState<SeriesPartCount>("auto");
+  const [stagedSeries, setStagedSeries] = useState<{
+    series: UserImportSeries;
+    sourceLabel: string;
+  } | null>(null);
+  const [savingSeries, setSavingSeries] = useState(false);
   const [copiedMode, setCopiedMode] = useState<AiConversionMode | null>(null);
   const [activeAction, setActiveAction] = useState<
     "ai" | "offline" | "json" | "saveDraft" | null
@@ -99,6 +121,9 @@ export function ImportLessonSheet({
   const [detectedJson, setDetectedJson] = useState<boolean>(() =>
     looksLikeLessonJsonPayload(draft.content)
   );
+  const [detectedSeriesJson, setDetectedSeriesJson] = useState<boolean>(() =>
+    looksLikeLessonSeriesJsonPayload(draft.content)
+  );
   const [jsonSuggestedFolder, setJsonSuggestedFolder] = useState<string | null>(
     null
   );
@@ -116,6 +141,7 @@ export function ImportLessonSheet({
     const trimmed = text.trim();
     if (!trimmed) {
       setDetectedJson(false);
+      setDetectedSeriesJson(false);
       setJsonSuggestedFolder(null);
       setPasteCheckState("idle");
       return;
@@ -123,19 +149,34 @@ export function ImportLessonSheet({
     // Paint spinner FIRST before running JSON parsing off the render path
     setPasteCheckState("checking");
     detectTimerRef.current = setTimeout(() => {
-      const matched = looksLikeLessonJsonPayload(trimmed);
+      const matchedSeries = looksLikeLessonSeriesJsonPayload(trimmed);
+      const matched = matchedSeries || looksLikeLessonJsonPayload(trimmed);
+      setDetectedSeriesJson(matchedSeries);
       setDetectedJson(matched);
       if (matched) {
         try {
-          const extracted = extractJsonObject(trimmed);
-          const decoded = JSON.parse(extracted) as Record<string, unknown>;
-          const raw =
-            typeof decoded.category === "string"
-              ? decoded.category
-              : typeof decoded.section === "string"
-                ? decoded.section
-                : null;
-          setJsonSuggestedFolder(raw?.trim() || null);
+          const extracted = matchedSeries
+            ? extractJsonPayload(trimmed)
+            : extractJsonObject(trimmed);
+          const decoded = JSON.parse(extracted) as Record<string, unknown> | unknown[];
+          if (Array.isArray(decoded)) {
+            const first = decoded[0] as Record<string, unknown> | undefined;
+            const raw =
+              first && typeof first.category === "string"
+                ? first.category
+                : first && typeof first.section === "string"
+                  ? first.section
+                  : null;
+            setJsonSuggestedFolder(raw?.trim() || null);
+          } else {
+            const raw =
+              typeof decoded.category === "string"
+                ? decoded.category
+                : typeof decoded.section === "string"
+                  ? decoded.section
+                  : null;
+            setJsonSuggestedFolder(raw?.trim() || null);
+          }
         } catch {
           setJsonSuggestedFolder(null);
         }
@@ -171,7 +212,11 @@ export function ImportLessonSheet({
   const checkClipboardForJson = useCallback(async () => {
     try {
       const clip = await Clipboard.getStringAsync();
-      if (clip && looksLikeLessonJsonPayload(clip)) {
+      if (
+        clip &&
+        (looksLikeLessonSeriesJsonPayload(clip) ||
+          looksLikeLessonJsonPayload(clip))
+      ) {
         setClipboardJsonHint(clip);
       } else {
         setClipboardJsonHint(null);
@@ -199,6 +244,7 @@ export function ImportLessonSheet({
 
   const hasBracePair =
     draft.content.includes("{") && draft.content.includes("}");
+  const isSeriesJson = detectedSeriesJson && !forceNotesMode;
   const isJson = (detectedJson || forceJsonMode) && !forceNotesMode;
 
   const effectiveSection = useMemo(() => {
@@ -236,7 +282,15 @@ export function ImportLessonSheet({
   const handleCopyPrompt = async (modeOverride?: AiConversionMode) => {
     const modeToCopy = modeOverride ?? draft.aiMode;
     const inlineNotes = !isJson && draft.content.trim() ? draft.content.trim() : undefined;
-    const template = buildLessonPromptTemplate(sections, modeToCopy, inlineNotes);
+    const template =
+      importKind === "series"
+        ? buildLessonSeriesPromptTemplate(
+            sections,
+            modeToCopy,
+            seriesPartCount,
+            inlineNotes
+          )
+        : buildLessonPromptTemplate(sections, modeToCopy, inlineNotes);
     await Clipboard.setStringAsync(template);
     onChangeDraft((prev) => ({
       ...prev,
@@ -247,6 +301,75 @@ export function ImportLessonSheet({
     setTimeout(() => {
       setCopiedMode((prev) => (prev === modeToCopy ? null : prev));
     }, 2000);
+  };
+
+  const handleStageSeriesJson = () => {
+    setError(null);
+    setActiveAction("json");
+    try {
+      const extracted = extractJsonPayload(draft.content.trim());
+      const decoded: unknown = JSON.parse(extracted);
+      const parsedSeries = normalizeFlexibleSeriesJson(decoded);
+      setStagedSeries({
+        series: parsedSeries,
+        sourceLabel: "SERIES JSON",
+      });
+    } catch (err) {
+      setError(formatFriendlyImportError(err));
+    } finally {
+      setActiveAction(null);
+    }
+  };
+
+  const handleSplitSeriesOffline = () => {
+    if (!draft.content.trim()) {
+      setError("Paste your notes first.");
+      return;
+    }
+    setError(null);
+    setActiveAction("offline");
+    try {
+      const parsedSeries = splitMarkdownIntoConceptSeries(
+        draft.title,
+        effectiveSection,
+        draft.content,
+        seriesPartCount
+      );
+      setStagedSeries({
+        series: parsedSeries,
+        sourceLabel: "OFFLINE SPLIT",
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not split notes offline.");
+    } finally {
+      setActiveAction(null);
+    }
+  };
+
+  const handleConfirmSaveSeries = async (payload: {
+    category: string;
+    lessons: UserImportConcept[];
+    replaceOriginal: boolean;
+  }) => {
+    setSavingSeries(true);
+    setError(null);
+    try {
+      const savedParts = await saveLessonSeries({
+        category: payload.category,
+        lessons: payload.lessons,
+        prefixPartNumbers: true,
+      });
+      setStagedSeries(null);
+      if (onImportedSeries) {
+        onImportedSeries(savedParts);
+      } else if (savedParts[0]) {
+        onImported(savedParts[0]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save lesson series.");
+    } finally {
+      setSavingSeries(false);
+    }
   };
 
   const handleSaveJson = async () => {
@@ -300,6 +423,21 @@ export function ImportLessonSheet({
     setError(null);
     setActiveAction("ai");
     try {
+      if (importKind === "series") {
+        const result = await generateLessonSeriesWithAi(
+          draft.content,
+          sections,
+          draft.aiMode,
+          seriesPartCount
+        );
+        setStagedSeries({
+          series: result.series,
+          sourceLabel: result.usedFallback
+            ? `${result.providerLabel} (fallback)`
+            : result.providerLabel,
+        });
+        return;
+      }
       const result = await generateLessonWithAi(
         draft.content,
         sections,
@@ -543,7 +681,11 @@ export function ImportLessonSheet({
                 </View>
               ) : (
                 <Badge variant={isJson ? "default" : "outline"}>
-                  {isJson ? "JSON DETECTED" : "NOTES / TEXT"}
+                  {isSeriesJson
+                    ? "SERIES JSON DETECTED"
+                    : isJson
+                      ? "JSON DETECTED"
+                      : "NOTES / TEXT"}
                 </Badge>
               )}
               {pasteCheckState !== "checking" && (detectedJson || hasBracePair) ? (
@@ -644,7 +786,35 @@ export function ImportLessonSheet({
             </View>
           ) : null}
 
-          {isJson ? (
+          {stagedSeries ? (
+            <Animated.View entering={FadeInDown.duration(180)}>
+              <SeriesChecklistPreview
+                series={stagedSeries.series}
+                sourceLabel={stagedSeries.sourceLabel}
+                existingSections={sections}
+                defaultSection={useAutoFolder ? stagedSeries.series.category : effectiveSection}
+                saving={savingSeries}
+                onCancel={() => setStagedSeries(null)}
+                onConfirmSave={handleConfirmSaveSeries}
+              />
+            </Animated.View>
+          ) : isSeriesJson ? (
+            <View className="gap-3">
+              <View className="rounded-lg border border-foreground bg-background px-3 py-2.5">
+                <Text className="text-xs font-semibold text-foreground leading-5">
+                  Multi-part Lesson Series JSON detected. Preview &amp; pick which parts to save as chained lessons.
+                </Text>
+              </View>
+              <Button
+                variant="default"
+                loading={activeAction === "json"}
+                disabled={isBusy}
+                onPress={handleStageSeriesJson}
+              >
+                Preview &amp; Choose Series Parts
+              </Button>
+            </View>
+          ) : isJson ? (
             <View className="gap-3">
               {renderSectionPicker(
                 "Save To Folder",
@@ -673,6 +843,72 @@ export function ImportLessonSheet({
             </View>
           ) : (
             <>
+              {/* Single Lesson vs Split into Series Toggle */}
+              <View className="gap-2">
+                <View className="flex-row gap-2">
+                  {(
+                    [
+                      ["single", "Single Lesson"],
+                      ["series", "Split into Series"],
+                    ] as const
+                  ).map(([val, label]) => {
+                    const active = importKind === val;
+                    return (
+                      <Pressable
+                        key={`ik-${val}`}
+                        onPress={() => {
+                          setImportKind(val);
+                          setStagedSeries(null);
+                        }}
+                        className={`flex-1 rounded-lg border py-2.5 px-3 items-center ${
+                          active
+                            ? "border-foreground bg-foreground"
+                            : "border-border bg-background"
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-semibold ${
+                            active ? "text-background" : "text-foreground"
+                          }`}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {importKind === "series" ? (
+                  <View className="flex-row flex-wrap items-center gap-1.5">
+                    <Text className="text-[11px] text-muted-foreground mr-1">
+                      Parts:
+                    </Text>
+                    {(["auto", 3, 4, 5] as const).map((cnt) => {
+                      const active = seriesPartCount === cnt;
+                      return (
+                        <Pressable
+                          key={`spc-${String(cnt)}`}
+                          onPress={() => setSeriesPartCount(cnt)}
+                          className={`rounded-full border px-3 py-1 ${
+                            active
+                              ? "border-foreground bg-foreground"
+                              : "border-border bg-background"
+                          }`}
+                        >
+                          <Text
+                            className={`text-[11px] font-semibold ${
+                              active ? "text-background" : "text-foreground"
+                            }`}
+                          >
+                            {cnt === "auto" ? "Auto (2–6)" : `${cnt} Parts`}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </View>
+
               {/* Unified 6-Style Blueprint Carousel (drives In-App AI & 1-tap Copy Prompt) */}
               <View className="gap-2.5">
                 <View className="flex-row items-center justify-between">
@@ -885,18 +1121,26 @@ export function ImportLessonSheet({
                       disabled={isBusy || !draft.content.trim()}
                       onPress={() => void handleCreateWithAi()}
                     >
-                      {draft.aiDraft
-                        ? "Regenerate with AI"
-                        : "Create Visual Lesson"}
+                      {importKind === "series"
+                        ? "Split into Series with AI"
+                        : draft.aiDraft
+                          ? "Regenerate with AI"
+                          : "Create Visual Lesson"}
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
                       loading={activeAction === "offline"}
                       disabled={isBusy || !draft.content.trim()}
-                      onPress={() => void handleSaveOffline()}
+                      onPress={() =>
+                        importKind === "series"
+                          ? handleSplitSeriesOffline()
+                          : void handleSaveOffline()
+                      }
                     >
-                      {`Save Offline to "${effectiveSection}"`}
+                      {importKind === "series"
+                        ? "Split Offline & Preview Parts"
+                        : `Save Offline to "${effectiveSection}"`}
                     </Button>
                   </View>
                 </View>
@@ -907,16 +1151,26 @@ export function ImportLessonSheet({
                     onChangeText={(val) =>
                       onChangeDraft((prev) => ({ ...prev, title: val }))
                     }
-                    placeholder="Title (optional)"
+                    placeholder={
+                      importKind === "series"
+                        ? "Series Title (optional)"
+                        : "Title (optional)"
+                    }
                   />
                   {renderSectionPicker("Save To Folder")}
                   <Button
                     variant="default"
                     loading={activeAction === "offline"}
                     disabled={isBusy || !draft.content.trim()}
-                    onPress={() => void handleSaveOffline()}
+                    onPress={() =>
+                      importKind === "series"
+                        ? handleSplitSeriesOffline()
+                        : void handleSaveOffline()
+                    }
                   >
-                    {`Save to "${effectiveSection}"`}
+                    {importKind === "series"
+                      ? "Split Offline & Preview Parts"
+                      : `Save to "${effectiveSection}"`}
                   </Button>
                 </View>
               )}

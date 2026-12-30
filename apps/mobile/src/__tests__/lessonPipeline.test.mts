@@ -10,10 +10,16 @@ import {
   FeynmanAttemptSchema,
   UserImportConceptSchema,
   buildLessonPromptTemplate,
+  buildLessonSeriesPromptTemplate,
   extractJsonObject,
+  extractJsonPayload,
+  formatSeriesPartTitle,
   looksLikeLessonJsonPayload,
+  looksLikeLessonSeriesJsonPayload,
   normalizeFlexibleLessonJson,
+  normalizeFlexibleSeriesJson,
   parseStoredLessonBlocks,
+  stripExistingPartPrefix,
 } from "../schemas/lesson.ts";
 import { buildProviderFallbackOrder } from "../services/aiProviderOrder.ts";
 import {
@@ -34,6 +40,8 @@ import { buildWelcomeConcept } from "../db/welcomeLesson.ts";
 import {
   parseQuickMarkdownToConcept,
   slugify,
+  splitExistingConceptOffline,
+  splitMarkdownIntoConceptSeries,
 } from "../services/markdownParser.ts";
 import {
   buildSmartLayers,
@@ -1298,4 +1306,104 @@ test("feynmanEngine computes missed rollover labels, backlog-first order, and no
     now
   );
   assert.equal(notifSingleFresh.title, "1 Lesson Due for Feynman Review");
+});
+
+test("lesson series splitting handles prompts, JSON detection/normalization, titles, and offline splitters", () => {
+  assert.equal(stripExistingPartPrefix("Part 1/4 · Connection Pooling"), "Connection Pooling");
+  assert.equal(
+    formatSeriesPartTitle("Part 2/5 · Indexes", 1, 4),
+    "Part 2/4 · Indexes"
+  );
+
+  const seriesPrompt = buildLessonSeriesPromptTemplate(["Databases"], "visuals", 3, "Explain ACID.");
+  assert.ok(seriesPrompt.includes("EXACTLY 3 progressive parts"));
+  assert.ok(seriesPrompt.includes("VISUALS-ONLY MODE"));
+  assert.ok(seriesPrompt.includes("Explain ACID."));
+
+  const seriesJson = JSON.stringify({
+    seriesTitle: "Database Internals",
+    category: "Databases",
+    lessons: [
+      {
+        title: "Write-Ahead Log",
+        category: "Databases",
+        tagline: "Durability before table updates.",
+        blocks: [{ type: "micro_cards", heading: "WAL", cards: [{ title: "Append", summary: "Sequential write." }] }],
+      },
+      {
+        title: "MVCC Snapshots",
+        category: "Databases",
+        tagline: "Readers never block writers.",
+        blocks: [{ type: "micro_cards", heading: "MVCC", cards: [{ title: "XID", summary: "Row versioning." }] }],
+      },
+    ],
+  });
+  assert.equal(looksLikeLessonSeriesJsonPayload(seriesJson), true);
+  assert.equal(looksLikeLessonSeriesJsonPayload(`\`\`\`json\n${seriesJson}\n\`\`\``), true);
+  assert.equal(
+    looksLikeLessonSeriesJsonPayload(
+      JSON.stringify({ title: "Single", blocks: [{ type: "micro_cards", heading: "One", cards: [] }] })
+    ),
+    false
+  );
+
+  const normalized = normalizeFlexibleSeriesJson(JSON.parse(extractJsonPayload(seriesJson)));
+  assert.equal(normalized.lessons.length, 2);
+  assert.equal(normalized.seriesTitle, "Database Internals");
+
+  const arrayRaw = JSON.stringify([
+    {
+      title: "Part 1/2 · Auth",
+      category: "Security",
+      tagline: "Verify identity.",
+      blocks: [{ type: "micro_cards", heading: "AuthN", cards: [{ title: "JWT", summary: "Signed token." }] }],
+    },
+    {
+      title: "Part 2/2 · AuthZ",
+      category: "Security",
+      tagline: "Check permissions.",
+      blocks: [{ type: "micro_cards", heading: "AuthZ", cards: [{ title: "RBAC", summary: "Role checks." }] }],
+    },
+  ]);
+  assert.equal(looksLikeLessonSeriesJsonPayload(arrayRaw), true);
+  const normalizedArr = normalizeFlexibleSeriesJson(JSON.parse(extractJsonPayload(arrayRaw)));
+  assert.equal(normalizedArr.lessons.length, 2);
+  assert.equal(normalizedArr.seriesTitle, "Auth");
+
+  const longMd = `# Distributed Systems
+## Replication
+Primary streams changes to replicas.
+
+## Sharding
+Splits rows across nodes by key.
+
+## Consensus
+Raft elects one leader safely.
+
+## Backpressure
+Slows producers when queues fill.`;
+  const mdSeries = splitMarkdownIntoConceptSeries("", "Systems", longMd, 3);
+  assert.equal(mdSeries.seriesTitle, "Distributed Systems");
+  assert.equal(mdSeries.lessons.length, 3);
+
+  const giantLesson = {
+    title: "SQL Tuning Deep Dive",
+    category: "Databases",
+    tagline: "Core indexing, plans, and pooling.",
+    blocks: [
+      {
+        type: "micro_cards" as const,
+        heading: "Core Breakdown",
+        cards: [
+          { title: "B-Tree Index", summary: "Sorted lookup tree." },
+          { title: "Seq Scan", summary: "Full table read." },
+          { title: "Covering Index", summary: "Avoids heap fetch." },
+          { title: "Connection Pool", summary: "Reuses TCP sockets." },
+        ],
+      },
+    ],
+  };
+  const offlineParts = splitExistingConceptOffline(giantLesson, "auto");
+  assert.equal(offlineParts.lessons.length, 2);
+  assert.equal(offlineParts.seriesTitle, "SQL Tuning Deep Dive");
 });

@@ -1,11 +1,16 @@
 import * as SecureStore from "expo-secure-store";
 import {
   buildLessonPromptTemplate,
+  buildLessonSeriesPromptTemplate,
   extractJsonObject,
+  extractJsonPayload,
   normalizeFlexibleLessonJson,
+  normalizeFlexibleSeriesJson,
   type AiConversionMode,
   type Concept,
+  type SeriesPartCount,
   type UserImportConcept,
+  type UserImportSeries,
 } from "@/schemas/lesson";
 import {
   buildFolderQuizPrompt,
@@ -1166,5 +1171,89 @@ export async function generateFolderQuizWithAi(params: {
     questions: parsed.questions,
     providerLabel,
     usedFallback,
+  };
+}
+
+export interface AiGeneratedSeriesResult {
+  series: UserImportSeries;
+  providerLabel: string;
+  usedFallback: boolean;
+  isNewSection: boolean;
+}
+
+export async function generateLessonSeriesWithAi(
+  rawNotes: string,
+  existingSections: string[],
+  mode: AiConversionMode = "enhance",
+  partCount: SeriesPartCount = "auto"
+): Promise<AiGeneratedSeriesResult> {
+  const prompt = buildLessonSeriesPromptTemplate(
+    existingSections,
+    mode,
+    partCount,
+    rawNotes
+  );
+  const { rawText, providerLabel, usedFallback } =
+    await runJsonPromptWithFallback(prompt, mode === "exact" ? 0.1 : 0.25, 42000);
+
+  const decoded: unknown = JSON.parse(extractJsonPayload(rawText));
+  const series = normalizeFlexibleSeriesJson(decoded);
+  const matchedSection = existingSections.find(
+    (s) => s.toLowerCase() === series.category.toLowerCase()
+  );
+
+  return {
+    series: matchedSection ? { ...series, category: matchedSection } : series,
+    providerLabel,
+    usedFallback,
+    isNewSection: !matchedSection,
+  };
+}
+
+export async function splitExistingLessonWithAi(params: {
+  currentLesson: {
+    title: string;
+    category: string;
+    tagline: string;
+    blocks: unknown[];
+  };
+  existingSections: string[];
+  mode?: AiConversionMode;
+  partCount?: SeriesPartCount;
+  instruction?: string;
+}): Promise<AiGeneratedSeriesResult> {
+  const mode = params.mode ?? "enhance";
+  const partCount = params.partCount ?? "auto";
+  const basePrompt = buildLessonSeriesPromptTemplate(
+    params.existingSections,
+    mode,
+    partCount
+  );
+  const prompt = `${basePrompt}
+
+You are SPLITTING an EXISTING giant lesson into smaller progressive Feynman-sized parts.
+Preserve 100% of the accurate concepts, commands, examples, and pitfalls across the combined series.
+Keep category as "${params.currentLesson.category}" unless the user explicitly asks to move it.
+
+USER INSTRUCTIONS:
+${params.instruction?.trim() || "Break this into crisp, logical parts where each part teaches one recallable idea."}
+
+CURRENT LESSON JSON:
+${JSON.stringify(params.currentLesson)}`;
+
+  const { rawText, providerLabel, usedFallback } =
+    await runJsonPromptWithFallback(prompt, mode === "exact" ? 0.1 : 0.25, 42000);
+
+  const decoded: unknown = JSON.parse(extractJsonPayload(rawText));
+  const series = normalizeFlexibleSeriesJson(decoded);
+  const matchedSection = params.existingSections.find(
+    (s) => s.toLowerCase() === series.category.toLowerCase()
+  );
+
+  return {
+    series: matchedSection ? { ...series, category: matchedSection } : series,
+    providerLabel,
+    usedFallback,
+    isNewSection: !matchedSection,
   };
 }

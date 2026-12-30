@@ -45,12 +45,12 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.51",
+      "releaseLabel": "v1.1.52",
       "releaseNotes": [
-        "Overdue Feynman lessons now clearly say when they were missed (e.g., Missed yesterday · Moved to today or Missed 5d ago (Dec 25) · Moved to today) across Folders, Practice, Date Dial, Journey, and Feynman mode.",
-        "Review All Due Today now orders your queue oldest missed first, followed by lessons freshly due today.",
-        "Tapping a past date on the All Schedules calendar now lists missed lessons moved to Today with a Jump to Today button.",
-        "Android review notifications now call out missed lessons moved to today and pre-schedule next-day follow-up reminders even if you don't open the app."
+        "Added Split into Series on Add Lesson (paired with all 7 Lesson Style Blueprints) with Auto (2–6), 3, 4, or 5 part options and automatic multi-lesson JSON detection.",
+        "Added Split into Smaller Lessons on existing lessons using AI Split, Copy Split Prompt + Paste Series JSON, or instant Offline Split.",
+        "New series checklist preview lets you pick which parts to save, choose an existing folder or create a new dedicated folder, and Replace Original (default) or Keep Original.",
+        "Split lessons are automatically titled Part 1/N · Title, saved Unread, chained in order on the Journey map, and gain Previous Part / Next Part navigation buttons inside Lesson Detail."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

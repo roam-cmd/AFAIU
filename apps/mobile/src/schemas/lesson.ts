@@ -1121,6 +1121,291 @@ ${sourceBlock}
  * Prevents normal notes containing an example ```json snippet from falsely
  * switching into JSON Import Mode.
  */
+export const UserImportSeriesSchema = z.object({
+  seriesTitle: z.string().min(1),
+  category: z.string().min(1),
+  sectionReason: z.string().optional(),
+  lessons: z.array(UserImportConceptSchema).min(2).max(10),
+});
+
+export type SeriesPartCount = "auto" | 3 | 4 | 5;
+export type UserImportSeries = z.infer<typeof UserImportSeriesSchema>;
+
+const EXISTING_PART_PREFIX_RE =
+  /^\s*(?:part|pt\.?)\s*\d+(?:\s*(?:\/|of)\s*\d+)?\s*(?:[·:\-–—]|$)\s*/i;
+
+export function stripExistingPartPrefix(title: string): string {
+  const cleaned = title.replace(EXISTING_PART_PREFIX_RE, "").trim();
+  return cleaned || title.trim();
+}
+
+export function formatSeriesPartTitle(
+  title: string,
+  partIndexZeroBased: number,
+  totalParts: number
+): string {
+  const base = stripExistingPartPrefix(title);
+  if (totalParts <= 1) return base;
+  return `Part ${partIndexZeroBased + 1}/${totalParts} · ${base}`;
+}
+
+export function extractJsonPayload(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    try {
+      JSON.parse(trimmed);
+      return trimmed;
+    } catch {}
+  }
+
+  let candidate = trimmed;
+  const fenceJsonStart = trimmed.search(/```json\b/i);
+  const fenceStart = fenceJsonStart !== -1 ? fenceJsonStart : trimmed.indexOf("```");
+  const lastFence = trimmed.lastIndexOf("```");
+  if (fenceStart !== -1 && lastFence > fenceStart) {
+    const afterFenceLine = trimmed.indexOf("\n", fenceStart);
+    const innerStart =
+      afterFenceLine !== -1 && afterFenceLine < lastFence
+        ? afterFenceLine + 1
+        : fenceStart + 3;
+    const inner = trimmed.slice(innerStart, lastFence).trim();
+    if (
+      (inner.includes("{") && inner.includes("}")) ||
+      (inner.includes("[") && inner.includes("]"))
+    ) {
+      candidate = inner;
+    }
+  }
+
+  const firstObj = candidate.indexOf("{");
+  const lastObj = candidate.lastIndexOf("}");
+  const firstArr = candidate.indexOf("[");
+  const lastArr = candidate.lastIndexOf("]");
+
+  const hasArr = firstArr !== -1 && lastArr > firstArr;
+  const hasObj = firstObj !== -1 && lastObj > firstObj;
+  const pickArr = hasArr && (!hasObj || firstArr < firstObj);
+
+  if (!hasArr && !hasObj) {
+    throw new Error(
+      "No JSON object or array found. Copy the ```json code block reply and try again."
+    );
+  }
+
+  const sliced = pickArr
+    ? candidate.slice(firstArr, lastArr + 1)
+    : candidate.slice(firstObj, lastObj + 1);
+
+  try {
+    JSON.parse(sliced);
+    return sliced;
+  } catch {
+    const cleaned = sliced
+      .replace(/\\\\"/g, '\\"')
+      .replace(/\\([^"\\/bfnrtu])/g, "$1")
+      .replace(/[“”]/g, '"')
+      .replace(/[‘’]/g, "'");
+    JSON.parse(cleaned);
+    return cleaned;
+  }
+}
+
+export function normalizeFlexibleSeriesJson(decoded: unknown): UserImportSeries {
+  if (Array.isArray(decoded)) {
+    const lessons = decoded.map((item) => normalizeFlexibleLessonJson(item));
+    if (lessons.length < 2) {
+      throw new Error("A lesson series needs at least 2 lesson parts.");
+    }
+    const baseTitle = stripExistingPartPrefix(lessons[0].title);
+    const category = lessons[0].category || "General";
+    return UserImportSeriesSchema.parse({
+      seriesTitle: baseTitle,
+      category,
+      lessons: lessons.slice(0, 10).map((l) => ({
+        ...l,
+        category: l.category || category,
+      })),
+    });
+  }
+
+  const root = asRecord(decoded);
+  if (!root) {
+    throw new Error("Expected a JSON object or array describing a lesson series.");
+  }
+
+  const rawList = Array.isArray(root.lessons)
+    ? root.lessons
+    : Array.isArray(root.parts)
+      ? root.parts
+      : null;
+
+  if (!rawList || rawList.length < 2) {
+    throw new Error('Series JSON must include a "lessons" array with at least 2 parts.');
+  }
+
+  const seriesCategory =
+    asString(root.category) ??
+    asString(root.section) ??
+    asString(root.tier) ??
+    "General";
+
+  const lessons = rawList.slice(0, 10).map((item) => {
+    const normalized = normalizeFlexibleLessonJson(item);
+    return {
+      ...normalized,
+      category:
+        normalized.category && normalized.category !== "General"
+          ? normalized.category
+          : seriesCategory,
+    };
+  });
+
+  const seriesTitle =
+    asString(root.seriesTitle) ??
+    asString(root.title) ??
+    asString(root.topic) ??
+    stripExistingPartPrefix(lessons[0].title);
+
+  return UserImportSeriesSchema.parse({
+    seriesTitle,
+    category: seriesCategory,
+    sectionReason: asString(root.sectionReason),
+    lessons,
+  });
+}
+
+export function buildLessonSeriesPromptTemplate(
+  existingSections: string[],
+  mode: AiConversionMode = "enhance",
+  partCount: SeriesPartCount = "auto",
+  rawNotes?: string
+): string {
+  const sectionLine =
+    existingSections.length > 0
+      ? `Existing sections: ${JSON.stringify(existingSections)}. Pick the best matching existing section for "category", OR suggest a concise new section name (e.g. the series topic name) if none fit.`
+      : `Choose a concise section name for "category" (e.g. the series topic name).`;
+
+  const countInstruction =
+    partCount === "auto"
+      ? `Choose the ideal number of parts (between 2 and 6) so EACH lesson teaches ONE crisp, Feynman-sized mental model a student can explain back in 2–3 sentences.`
+      : `Break the material into EXACTLY ${partCount} progressive parts so EACH lesson teaches ONE crisp, Feynman-sized mental model a student can explain back in 2–3 sentences.`;
+
+  const { modeInstruction, completenessRule, allowedBlocksLine, blocksSnippet } =
+    getModePromptConfig(mode);
+
+  const trimmedNotes = rawNotes?.trim() ?? "";
+  const sourceBlock = trimmedNotes
+    ? `SOURCE NOTES TO SPLIT INTO A SERIES:\n${trimmedNotes}`
+    : `SOURCE TO SPLIT INTO A SERIES:\n- If notes or text are provided below this instruction, split that text.\n- If nothing is provided below this instruction, split YOUR PREVIOUS EXPLANATION / RESPONSE above in this conversation (do NOT ask me to paste notes).`;
+
+  return `Split the giant concept/notes below into a progressive multi-part lesson SERIES and return ONLY a SINGLE valid JSON object wrapped inside a \`\`\`json code block (no prose outside the code block; avoid nested double quotes inside "code" strings).
+
+SERIES SPLITTING RULES:
+- ${countInstruction}
+- Order parts logically from foundation → mechanism → practical application / edge cases (Part 1 → Part 2 → Part 3...).
+- Preserve 100% of the important details across the combined series — split across parts instead of summarizing away content.
+- Keep each lesson's "title" concise (do NOT worry about adding "Part 1/N" prefixes — the app adds them automatically).
+
+STYLE MODE FOR EVERY PART:
+${modeInstruction}
+
+${completenessRule}
+
+${sectionLine}
+
+${allowedBlocksLine}
+- Inline formatting inside summaries, bullets, details, and callouts: **bold**, *italic*, ~~strikethrough~~, \`inline code\`, and <kbd>Key</kbd> keycaps.
+
+Required SERIES JSON shape:
+{
+  "seriesTitle": "Overall Big Topic Name",
+  "category": "Section Name",
+  "sectionReason": "Why these parts belong together in this section.",
+  "lessons": [
+    {
+      "title": "Focused Sub-Concept Title",
+      "category": "Section Name",
+      "tagline": "One crisp sentence (max 14 words).",
+      "keyTerms": ["term 1", "term 2"],
+      "blocks": [
+${blocksSnippet}
+      ]
+    }
+  ]
+}
+
+${sourceBlock}
+`;
+}
+
+export function looksLikeLessonSeriesJsonPayload(text: string): boolean {
+  const trimmed = text.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+  if (!trimmed) return false;
+
+  let candidate: string | null = null;
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    candidate = trimmed;
+  } else {
+    const fenceJsonIdx = trimmed.search(/```json\b/i);
+    const openIdx =
+      fenceJsonIdx !== -1
+        ? fenceJsonIdx
+        : trimmed.startsWith("```")
+          ? 0
+          : -1;
+    const closeIdx = trimmed.lastIndexOf("```");
+    if (openIdx !== -1 && closeIdx > openIdx) {
+      const nl = trimmed.indexOf("\n", openIdx);
+      const innerStart = nl !== -1 && nl < closeIdx ? nl + 1 : openIdx + 3;
+      const inner = trimmed.slice(innerStart, closeIdx).trim();
+      if (
+        (inner.startsWith("{") && inner.endsWith("}")) ||
+        (inner.startsWith("[") && inner.endsWith("]"))
+      ) {
+        candidate = inner;
+      }
+    }
+    if (!candidate) {
+      const firstBrace = trimmed.indexOf("{");
+      const lastBrace = trimmed.lastIndexOf("}");
+      const firstArr = trimmed.indexOf("[");
+      const lastArr = trimmed.lastIndexOf("]");
+      if (
+        firstBrace !== -1 &&
+        lastBrace > firstBrace &&
+        /\\?"(?:lessons|parts)\\?"\s*:\s*\[/i.test(trimmed)
+      ) {
+        candidate = trimmed.slice(firstBrace, lastBrace + 1);
+      } else if (
+        firstArr !== -1 &&
+        lastArr > firstArr &&
+        (lastArr - firstArr >= trimmed.length * 0.5 || firstArr <= 240)
+      ) {
+        candidate = trimmed.slice(firstArr, lastArr + 1);
+      }
+    }
+  }
+
+  if (!candidate) return false;
+
+  const hasSeriesKey =
+    /\\?"(?:lessons|parts)\\?"\s*:\s*\[/i.test(candidate) &&
+    /\\?"blocks\\?"\s*:\s*\[/i.test(candidate);
+  const blockMatches = candidate.match(/\\?"blocks\\?"\s*:\s*\[/gi);
+  const isArrayOfLessons =
+    candidate.startsWith("[") &&
+    blockMatches !== null &&
+    blockMatches.length >= 2;
+
+  return hasSeriesKey || isArrayOfLessons;
+}
+
 export function looksLikeLessonJsonPayload(text: string): boolean {
   // Strip invisible BOM / zero-width chars often added by mobile Copy buttons
   const trimmed = text.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();

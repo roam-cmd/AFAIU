@@ -3,6 +3,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
 import {
+  ArrowLeft,
   ArrowRight,
   Brain,
   Check,
@@ -13,6 +14,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Scissors,
   Sparkles,
   Unlink,
 } from "lucide-react-native";
@@ -24,26 +26,35 @@ import { Input } from "@/components/ui/input";
 import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import { LessonRenderer } from "@/components/lessons/LessonRenderer";
+import { SeriesChecklistPreview } from "@/components/lessons/SeriesChecklistPreview";
 import { FeynmanHistoryFlow } from "@/components/visuals/FeynmanHistoryFlow";
 import { StyleWireframePreview } from "@/components/visuals/StyleWireframePreview";
 import {
   listFeynmanAttempts,
   saveCustomConcept,
+  saveLessonSeries,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
 import {
   LESSON_STYLE_PRESETS,
+  buildLessonSeriesPromptTemplate,
   extractJsonObject,
+  extractJsonPayload,
   normalizeFlexibleLessonJson,
+  normalizeFlexibleSeriesJson,
   type AiConversionMode,
   type ConceptLink,
   type FeynmanAttempt,
+  type SeriesPartCount,
   type UserImportConcept,
+  type UserImportSeries,
 } from "@/schemas/lesson";
 import {
   buildRedoLessonPrompt,
   refineLessonWithAi,
+  splitExistingLessonWithAi,
 } from "@/services/aiLessonService";
+import { splitExistingConceptOffline } from "@/services/markdownParser";
 import { formatStudyDuration } from "@/services/clockEngine";
 
 export type ConnectMode = "prereq" | "next" | "related";
@@ -61,6 +72,10 @@ interface LessonDetailScreenProps {
   onEdit: (concept: ConceptWithProgress) => void;
   onStartFocusTimer?: () => void;
   onLessonUpdated: (updated: ConceptWithProgress) => Promise<void>;
+  onSeriesSaved?: (
+    savedParts: ConceptWithProgress[],
+    replacedOriginal: boolean
+  ) => Promise<void>;
   onOpenLesson: (slug: string) => void;
   onStartFeynman: (concept: ConceptWithProgress) => void;
   onConnectLesson: (targetConceptId: string, mode: ConnectMode) => Promise<void>;
@@ -82,6 +97,7 @@ export function LessonDetailScreen({
   onEdit,
   onStartFocusTimer,
   onLessonUpdated,
+  onSeriesSaved,
   onOpenLesson,
   onStartFeynman,
   onConnectLesson,
@@ -107,6 +123,20 @@ export function LessonDetailScreen({
     sourceLabel: string;
   } | null>(null);
 
+  // Split into Smaller Lessons state
+  const [showSplitCard, setShowSplitCard] = useState(false);
+  const [splitMode, setSplitMode] = useState<AiConversionMode>("enhance");
+  const [splitPartCount, setSplitPartCount] = useState<SeriesPartCount>("auto");
+  const [splitNote, setSplitNote] = useState("");
+  const [splitJsonDraft, setSplitJsonDraft] = useState("");
+  const [splitBusy, setSplitBusy] = useState(false);
+  const [splitCopied, setSplitCopied] = useState(false);
+  const [splitError, setSplitError] = useState<string | null>(null);
+  const [splitPreview, setSplitPreview] = useState<{
+    series: UserImportSeries;
+    sourceLabel: string;
+  } | null>(null);
+
   // Connected Lessons UI state
   const [showConnector, setShowConnector] = useState(false);
   const [connectMode, setConnectMode] = useState<ConnectMode>("next");
@@ -123,6 +153,10 @@ export function LessonDetailScreen({
     setPendingRedoConcept(null);
     setRedoError(null);
     setRedoNotice(null);
+    setShowSplitCard(false);
+    setSplitPreview(null);
+    setSplitError(null);
+    setSplitJsonDraft("");
     void listFeynmanAttempts(concept.id).then((rows) => {
       if (!cancelled) setAttempts(rows);
     });
@@ -170,6 +204,146 @@ export function LessonDetailScreen({
     () => new Set(connectedItems.map((item) => item.other.id)),
     [connectedItems]
   );
+
+  // Identify chained Previous / Next Part neighbors (prefers "Part X/N" series siblings)
+  const { prevPartLesson, nextPartLesson } = useMemo(() => {
+    const partRe = /^part\s+\d+\s*\/\s*\d+/i;
+    const prereqs = connectedItems.filter((i) => i.roleLabel === "PREREQUISITE");
+    const nexts = connectedItems.filter((i) => i.roleLabel === "NEXT LESSON");
+    const prev =
+      prereqs.find((i) => partRe.test(i.other.title))?.other ??
+      prereqs[0]?.other ??
+      null;
+    const next =
+      nexts.find((i) => partRe.test(i.other.title))?.other ??
+      nexts[0]?.other ??
+      null;
+    return { prevPartLesson: prev, nextPartLesson: next };
+  }, [connectedItems]);
+
+  const handleSplitWithAi = async () => {
+    setSplitBusy(true);
+    setSplitError(null);
+    try {
+      const result = await splitExistingLessonWithAi({
+        currentLesson: {
+          title: concept.title,
+          category: concept.category,
+          tagline: concept.tagline,
+          blocks: concept.blocks,
+        },
+        existingSections,
+        mode: splitMode,
+        partCount: splitPartCount,
+        instruction: splitNote,
+      });
+      setSplitPreview({
+        series: result.series,
+        sourceLabel: result.usedFallback
+          ? `${result.providerLabel} (fallback)`
+          : result.providerLabel,
+      });
+    } catch (err) {
+      setSplitError(
+        err instanceof Error ? err.message : "Could not split lesson with AI."
+      );
+    } finally {
+      setSplitBusy(false);
+    }
+  };
+
+  const handleCopySplitPrompt = async () => {
+    const base = buildLessonSeriesPromptTemplate(
+      existingSections,
+      splitMode,
+      splitPartCount
+    );
+    const full = `${base}
+
+SPLITTING AN EXISTING LESSON:
+Preserve 100% of the concepts, commands, and examples below across the parts.
+USER INSTRUCTIONS: ${splitNote.trim() || "Break into logical Feynman-sized parts."}
+
+CURRENT LESSON JSON:
+${JSON.stringify({
+  title: concept.title,
+  category: concept.category,
+  tagline: concept.tagline,
+  blocks: concept.blocks,
+})}`;
+    await Clipboard.setStringAsync(full);
+    setSplitCopied(true);
+    setTimeout(() => setSplitCopied(false), 2000);
+  };
+
+  const handleStagePastedSplitJson = async (rawOverride?: string) => {
+    setSplitError(null);
+    try {
+      const raw = rawOverride ?? (await Clipboard.getStringAsync());
+      if (!raw.trim()) {
+        setSplitError("Clipboard is empty. Copy the Series JSON block first.");
+        return;
+      }
+      const extracted = extractJsonPayload(raw);
+      const decoded: unknown = JSON.parse(extracted);
+      const parsed = normalizeFlexibleSeriesJson(decoded);
+      setSplitPreview({
+        series: parsed,
+        sourceLabel: "SERIES JSON",
+      });
+    } catch (err) {
+      setSplitError(
+        err instanceof Error
+          ? err.message
+          : "Could not parse pasted Series JSON."
+      );
+    }
+  };
+
+  const handleSplitOffline = () => {
+    setSplitError(null);
+    try {
+      const series = splitExistingConceptOffline(concept, splitPartCount);
+      setSplitPreview({
+        series,
+        sourceLabel: "OFFLINE SPLIT",
+      });
+    } catch (err) {
+      setSplitError(
+        err instanceof Error ? err.message : "Could not split lesson offline."
+      );
+    }
+  };
+
+  const handleConfirmSaveSplit = async (payload: {
+    category: string;
+    lessons: UserImportConcept[];
+    replaceOriginal: boolean;
+  }) => {
+    setSplitBusy(true);
+    setSplitError(null);
+    try {
+      const savedParts = await saveLessonSeries({
+        category: payload.category,
+        lessons: payload.lessons,
+        prefixPartNumbers: true,
+        replaceConceptId: payload.replaceOriginal ? concept.id : null,
+      });
+      setSplitPreview(null);
+      setShowSplitCard(false);
+      if (onSeriesSaved) {
+        await onSeriesSaved(savedParts, payload.replaceOriginal);
+      } else if (savedParts[0]) {
+        onOpenLesson(savedParts[0].slug);
+      }
+    } catch (err) {
+      setSplitError(
+        err instanceof Error ? err.message : "Could not save split lesson parts."
+      );
+    } finally {
+      setSplitBusy(false);
+    }
+  };
 
   const candidateLessons = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -352,6 +526,60 @@ export function LessonDetailScreen({
 
         <View className="px-5 pt-5 gap-5">
           <LessonRenderer blocks={concept.blocks} />
+
+          {/* Chained Series Stepper (Previous / Next Part) */}
+          {prevPartLesson || nextPartLesson ? (
+            <View className="flex-row gap-2.5">
+              {prevPartLesson ? (
+                <Pressable
+                  onPress={() => onOpenLesson(prevPartLesson.slug)}
+                  className="flex-1 rounded-xl border border-border bg-card p-3 flex-row items-center gap-2 active:opacity-80"
+                >
+                  <ArrowLeft size={14} color="#A1A1AA" />
+                  <View className="flex-1 min-w-0">
+                    <Text
+                      style={{ fontFamily: "monospace" }}
+                      className="text-[10px] uppercase tracking-wider text-muted-foreground"
+                    >
+                      Previous Part
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      className="text-xs font-semibold text-foreground"
+                    >
+                      {prevPartLesson.title}
+                    </Text>
+                  </View>
+                </Pressable>
+              ) : (
+                <View className="flex-1" />
+              )}
+              {nextPartLesson ? (
+                <Pressable
+                  onPress={() => onOpenLesson(nextPartLesson.slug)}
+                  className="flex-1 rounded-xl border border-foreground bg-card p-3 flex-row items-center justify-end gap-2 active:opacity-80"
+                >
+                  <View className="flex-1 min-w-0 items-end">
+                    <Text
+                      style={{ fontFamily: "monospace" }}
+                      className="text-[10px] uppercase tracking-wider text-muted-foreground"
+                    >
+                      Next Part
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      className="text-xs font-semibold text-foreground"
+                    >
+                      {nextPartLesson.title}
+                    </Text>
+                  </View>
+                  <ArrowRight size={14} color="#FFFFFF" />
+                </Pressable>
+              ) : (
+                <View className="flex-1" />
+              )}
+            </View>
+          ) : null}
 
           {/* CONNECTED LESSONS SECTION (syncs with Journey React Flow DAG) */}
           <Card className="p-4 border-border bg-card gap-3">
@@ -799,6 +1027,189 @@ export function LessonDetailScreen({
                     <View className="rounded-lg border border-foreground bg-foreground px-3 py-2">
                       <Text className="text-xs font-medium text-background leading-5">
                         {redoError}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Card>
+              </Animated.View>
+            ) : null}
+
+            <Button
+              variant="outline"
+              icon={<Scissors size={14} color="#FFFFFF" />}
+              onPress={() => {
+                setSplitError(null);
+                setSplitPreview(null);
+                setShowSplitCard((prev) => !prev);
+              }}
+            >
+              {showSplitCard
+                ? "Close Split into Series"
+                : "Split into Smaller Lessons"}
+            </Button>
+
+            {showSplitCard ? (
+              <Animated.View entering={FadeInDown.duration(160)}>
+                <Card className="p-4 border-border bg-card gap-3">
+                  <View className="gap-1">
+                    <Text className="text-xs font-semibold uppercase tracking-widest text-foreground">
+                      Split into Smaller Lessons
+                    </Text>
+                    <Text className="text-xs text-muted-foreground leading-5">
+                      Break this giant lesson into Feynman-sized parts linked in order (Part 1 → Part 2 → ...).
+                    </Text>
+                  </View>
+
+                  {splitPreview ? (
+                    <SeriesChecklistPreview
+                      series={splitPreview.series}
+                      sourceLabel={splitPreview.sourceLabel}
+                      existingSections={existingSections}
+                      defaultSection={concept.category}
+                      allowReplaceToggle
+                      saving={splitBusy}
+                      onCancel={() => setSplitPreview(null)}
+                      onConfirmSave={handleConfirmSaveSplit}
+                    />
+                  ) : (
+                    <>
+                      <View className="flex-row flex-wrap items-center gap-1.5">
+                        <Text className="text-[11px] text-muted-foreground mr-1">
+                          Parts:
+                        </Text>
+                        {(["auto", 3, 4, 5] as const).map((cnt) => {
+                          const active = splitPartCount === cnt;
+                          return (
+                            <Pressable
+                              key={`dpc-${String(cnt)}`}
+                              onPress={() => setSplitPartCount(cnt)}
+                              className={`rounded-full border px-3 py-1 ${
+                                active
+                                  ? "border-foreground bg-foreground"
+                                  : "border-border bg-background"
+                              }`}
+                            >
+                              <Text
+                                className={`text-[11px] font-semibold ${
+                                  active ? "text-background" : "text-foreground"
+                                }`}
+                              >
+                                {cnt === "auto" ? "Auto (2–6)" : `${cnt} Parts`}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 8, paddingRight: 4 }}
+                      >
+                        {LESSON_STYLE_PRESETS.map((preset) => {
+                          const active = splitMode === preset.id;
+                          return (
+                            <Pressable
+                              key={`sm-${preset.id}`}
+                              onPress={() => setSplitMode(preset.id)}
+                              className={`rounded-full border px-3 py-1.5 ${
+                                active
+                                  ? "border-foreground bg-foreground"
+                                  : "border-border bg-background"
+                              }`}
+                            >
+                              <Text
+                                className={`text-xs font-semibold ${
+                                  active ? "text-background" : "text-foreground"
+                                }`}
+                              >
+                                {preset.title}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+
+                      <Input
+                        value={splitNote}
+                        onChangeText={setSplitNote}
+                        placeholder="Optional: how should this be divided?"
+                        multiline
+                      />
+
+                      <View className="gap-2">
+                        {hasAiKey ? (
+                          <Button
+                            variant="default"
+                            icon={<Sparkles size={14} color="#000000" />}
+                            loading={splitBusy}
+                            onPress={() => void handleSplitWithAi()}
+                          >
+                            Split with AI
+                          </Button>
+                        ) : null}
+
+                        <View className="flex-row gap-2">
+                          <Button
+                            variant={hasAiKey ? "outline" : "default"}
+                            size="sm"
+                            className="flex-1"
+                            icon={
+                              <Copy
+                                size={13}
+                                color={hasAiKey ? "#FFFFFF" : "#000000"}
+                              />
+                            }
+                            onPress={() => void handleCopySplitPrompt()}
+                          >
+                            {splitCopied ? "Copied!" : "Copy Split Prompt"}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="flex-1"
+                            disabled={splitBusy}
+                            onPress={handleSplitOffline}
+                          >
+                            Split Offline
+                          </Button>
+                        </View>
+
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={splitBusy}
+                          onPress={() => void handleStagePastedSplitJson()}
+                        >
+                          Paste Series JSON from Clipboard
+                        </Button>
+
+                        <Input
+                          value={splitJsonDraft}
+                          onChangeText={setSplitJsonDraft}
+                          placeholder="Or paste Series JSON here..."
+                          multiline
+                        />
+
+                        {splitJsonDraft.trim() ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onPress={() =>
+                              void handleStagePastedSplitJson(splitJsonDraft)
+                            }
+                          >
+                            Preview Series from Box
+                          </Button>
+                        ) : null}
+                      </View>
+                    </>
+                  )}
+
+                  {splitError ? (
+                    <View className="rounded-lg border border-foreground bg-foreground px-3 py-2">
+                      <Text className="text-xs font-medium text-background leading-5">
+                        {splitError}
                       </Text>
                     </View>
                   ) : null}

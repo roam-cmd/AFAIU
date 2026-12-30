@@ -883,3 +883,21 @@
   - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit test covering `getOverdueDays`, `formatMissedRolloverLabel`, `sortDueConceptsOldestFirst`, `summarizeMissedRollover`, and `buildReviewNotificationCopy`.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`30/30` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+
+## 2026-12-30 — Split Giant Lessons into Chained Multi-Part Series (AI, Prompt/JSON, & Offline)
+- **What changed:**
+  - **Series schema, prompts & detection (`apps/mobile/src/schemas/lesson.ts`):**
+    - Added `SeriesPartCount` (`"auto" | 3 | 4 | 5`), `UserImportSeriesSchema`, `stripExistingPartPrefix()`, `formatSeriesPartTitle()` (`Part X/N · <Title>`), `extractJsonPayload()` (objects & arrays), `normalizeFlexibleSeriesJson()`, `looksLikeLessonSeriesJsonPayload()`, and `buildLessonSeriesPromptTemplate()` (composes with any of the 7 Lesson Style Blueprints).
+  - **AI & offline splitters (`apps/mobile/src/services/aiLessonService.ts`, `apps/mobile/src/services/markdownParser.ts`):**
+    - Added `generateLessonSeriesWithAi()` and `splitExistingLessonWithAi()` (`42s` budget for multi-part JSON).
+    - Added `splitMarkdownIntoConceptSeries()` (splits long Markdown along heading sections) and `splitExistingConceptOffline()` (partitions blocks and oversized `micro_cards` blocks into balanced Feynman-sized parts).
+  - **Atomic batch save & Journey link rewiring (`apps/mobile/src/db/conceptRepository.ts`):**
+    - Added `saveLessonSeries()` inside a single SQLite transaction: creates/ensures target folder, assigns unique slugs and sequential `sort_order`, prefixes `Part X/N · `, saves all parts as **Unread**, auto-chains `prerequisite` `concept_links` (`Part 1 → Part 2 → ... → Part N`), and optionally rewires existing incoming/outgoing Journey links onto `Part 1` / `Part N` when replacing a giant lesson.
+  - **Shared checklist preview & UI flows (`SeriesChecklistPreview.tsx`, `ImportLessonSheet.tsx`, `LessonDetailScreen.tsx`, `App.tsx`):**
+    - Created reusable `SeriesChecklistPreview` with checkable parts, existing folder chips + 1-tap **`+ New: <Series Title>`** folder option, and **`Replace Original` (default) vs `Keep Original`** toggle.
+    - Added **`Single Lesson` | `Split into Series`** toggle + **`Auto (2–6) / 3 / 4 / 5 Parts`** pills above the 7-Style Blueprints carousel and `SERIES JSON DETECTED` auto-detection in `ImportLessonSheet`.
+    - Added **`← Previous Part` / `Next Part →`** series navigation stepper and **`Split into Smaller Lessons`** panel (AI Split, Copy Split Prompt + Paste Series JSON, Offline Split) in `LessonDetailScreen`.
+  - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit test covering `stripExistingPartPrefix`, `formatSeriesPartTitle`, `buildLessonSeriesPromptTemplate`, `looksLikeLessonSeriesJsonPayload`, `normalizeFlexibleSeriesJson` (object + array), `splitMarkdownIntoConceptSeries`, and `splitExistingConceptOffline`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`31/31` passed), `npx expo export --platform android` (`3761` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

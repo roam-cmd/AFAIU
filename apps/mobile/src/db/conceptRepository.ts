@@ -21,6 +21,7 @@ import {
   buildWelcomeConcept,
 } from "@/db/welcomeLesson";
 import { slugify } from "@/services/markdownParser";
+import { formatSeriesPartTitle } from "@/schemas/lesson";
 import {
   AI_REVIEW_SKIPPED_MARKER,
   parseFeynmanDraft,
@@ -558,6 +559,201 @@ export async function importConceptJson(
     category: overrideSection?.trim() || input.category,
     allowOverwrite: false,
   });
+}
+
+/**
+ * Atomically saves a multi-part lesson series inside one SQLite transaction:
+ * - Creates sequential Unread parts ("Part 1/N · Title")
+ * - Auto-chains prerequisite concept_links: Part 1 -> Part 2 -> ... -> Part N
+ * - Optionally replaces a giant lesson (rewiring incoming links to Part 1,
+ *   outgoing links from Part N, and soft-deleting the replaced concept)
+ */
+export async function saveLessonSeries(params: {
+  category: string;
+  lessons: Array<{ title: string; tagline: string; blocks: LessonBlock[] }>;
+  prefixPartNumbers?: boolean;
+  replaceConceptId?: string | null;
+}): Promise<ConceptWithProgress[]> {
+  if (params.lessons.length === 0) {
+    throw new Error("Select at least 1 lesson part to save.");
+  }
+
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const section = await ensureSection(params.category);
+  const total = params.lessons.length;
+  const shouldPrefix = params.prefixPartNumbers !== false && total > 1;
+  const saved: ConceptWithProgress[] = [];
+
+  await db.withTransactionAsync(async () => {
+    let baseSortOrder = 0;
+    if (params.replaceConceptId) {
+      const orig = await db.getFirstAsync<{
+        category: string;
+        sort_order: number | null;
+      }>("SELECT category, sort_order FROM concepts WHERE id = ?", [
+        params.replaceConceptId,
+      ]);
+      if (orig && orig.category === section.name && orig.sort_order !== null) {
+        baseSortOrder = orig.sort_order;
+      } else {
+        const countRow = await db.getFirstAsync<{ count: number }>(
+          "SELECT COUNT(*) as count FROM concepts WHERE category = ? AND deleted_at IS NULL",
+          [section.name]
+        );
+        baseSortOrder = countRow?.count ?? 0;
+      }
+    } else {
+      const countRow = await db.getFirstAsync<{ count: number }>(
+        "SELECT COUNT(*) as count FROM concepts WHERE category = ? AND deleted_at IS NULL",
+        [section.name]
+      );
+      baseSortOrder = countRow?.count ?? 0;
+    }
+
+    // Reserve unique slugs across existing DB rows and this batch
+    const takenSlugs = new Set<string>();
+    const existingSlugRows = await db.getAllAsync<{ slug: string }>(
+      "SELECT slug FROM concepts"
+    );
+    for (const r of existingSlugRows) {
+      takenSlugs.add(r.slug);
+    }
+
+    for (let i = 0; i < total; i++) {
+      const rawLesson = params.lessons[i];
+      const finalTitle = shouldPrefix
+        ? formatSeriesPartTitle(rawLesson.title, i, total)
+        : rawLesson.title.trim();
+
+      const baseSlug = slugify(finalTitle);
+      let slug = baseSlug;
+      if (takenSlugs.has(slug)) {
+        let suffix = 2;
+        while (takenSlugs.has(`${baseSlug}-${suffix}`)) {
+          suffix += 1;
+        }
+        slug = `${baseSlug}-${suffix}`;
+      }
+      takenSlugs.add(slug);
+
+      const id = generateId();
+      const sortOrder = baseSortOrder + i;
+      const concept = ConceptSchema.parse({
+        id,
+        slug,
+        title: finalTitle,
+        category: section.name,
+        tagline: rawLesson.tagline.trim() || `Part ${i + 1} of ${section.name}.`,
+        sourceHash: `custom-series-${now}-${i}`,
+        sortOrder,
+        isCustomOverride: true,
+        updatedAt: now,
+        deletedAt: null,
+        blocks: rawLesson.blocks,
+      });
+
+      await db.runAsync(
+        `INSERT INTO concepts (id, slug, title, category, tagline, source_hash, sort_order, is_custom_override, updated_at, deleted_at, blocks_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, ?)`,
+        [
+          concept.id,
+          concept.slug,
+          concept.title,
+          concept.category,
+          concept.tagline,
+          concept.sourceHash,
+          concept.sortOrder,
+          concept.updatedAt,
+          JSON.stringify(concept.blocks),
+        ]
+      );
+
+      saved.push({
+        ...concept,
+        completedAt: null,
+        nextReviewAt: null,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        repetitions: 0,
+        feynmanNote: null,
+      });
+    }
+
+    // Auto-chain prerequisite links: Part 1 -> Part 2 -> ... -> Part N
+    for (let i = 0; i < saved.length - 1; i++) {
+      const fromId = saved[i].id;
+      const toId = saved[i + 1].id;
+      await db.runAsync(
+        `INSERT INTO concept_links (id, source_id, target_id, relation, is_custom_override, updated_at, deleted_at)
+         VALUES (?, ?, ?, 'prerequisite', 1, ?, NULL)
+         ON CONFLICT(source_id, target_id) DO UPDATE SET
+           relation = 'prerequisite',
+           is_custom_override = 1,
+           updated_at = excluded.updated_at,
+           deleted_at = NULL`,
+        [generateId(), fromId, toId, now]
+      );
+    }
+
+    // If replacing an existing giant lesson, rewire its Journey links onto Part 1 / Part N and soft-delete it
+    if (params.replaceConceptId && saved.length > 0) {
+      const firstId = saved[0].id;
+      const lastId = saved[saved.length - 1].id;
+      const newIds = new Set(saved.map((c) => c.id));
+
+      const oldLinks = await db.getAllAsync<ConceptLinkRow>(
+        `SELECT * FROM concept_links
+         WHERE deleted_at IS NULL AND (source_id = ? OR target_id = ?)`,
+        [params.replaceConceptId, params.replaceConceptId]
+      );
+
+      for (const lnk of oldLinks) {
+        if (lnk.target_id === params.replaceConceptId && !newIds.has(lnk.source_id)) {
+          await db.runAsync(
+            `INSERT INTO concept_links (id, source_id, target_id, relation, is_custom_override, updated_at, deleted_at)
+             VALUES (?, ?, ?, ?, 1, ?, NULL)
+             ON CONFLICT(source_id, target_id) DO UPDATE SET
+               relation = excluded.relation,
+               is_custom_override = 1,
+               updated_at = excluded.updated_at,
+               deleted_at = NULL`,
+            [generateId(), lnk.source_id, firstId, lnk.relation, now]
+          );
+        } else if (
+          lnk.source_id === params.replaceConceptId &&
+          !newIds.has(lnk.target_id)
+        ) {
+          await db.runAsync(
+            `INSERT INTO concept_links (id, source_id, target_id, relation, is_custom_override, updated_at, deleted_at)
+             VALUES (?, ?, ?, ?, 1, ?, NULL)
+             ON CONFLICT(source_id, target_id) DO UPDATE SET
+               relation = excluded.relation,
+               is_custom_override = 1,
+               updated_at = excluded.updated_at,
+               deleted_at = NULL`,
+            [generateId(), lastId, lnk.target_id, lnk.relation, now]
+          );
+        }
+      }
+
+      await db.runAsync(
+        `UPDATE concept_links SET deleted_at = ?, updated_at = ?, is_custom_override = 1
+         WHERE deleted_at IS NULL AND (source_id = ? OR target_id = ?)`,
+        [now, now, params.replaceConceptId, params.replaceConceptId]
+      );
+      await db.runAsync(
+        `UPDATE concepts SET deleted_at = ?, updated_at = ?, is_custom_override = 1 WHERE id = ?`,
+        [now, now, params.replaceConceptId]
+      );
+      await db.runAsync("DELETE FROM lesson_progress WHERE concept_id = ?", [
+        params.replaceConceptId,
+      ]);
+      parsedConceptCache.delete(params.replaceConceptId);
+    }
+  });
+
+  return saved;
 }
 
 export async function softDeleteConcept(conceptId: string): Promise<void> {
