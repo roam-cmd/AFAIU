@@ -15,7 +15,10 @@ import {
   setAppMeta,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
-import { isReviewDue } from "@/services/feynmanEngine";
+import {
+  formatMissedRolloverLabel,
+  isReviewDue,
+} from "@/services/feynmanEngine";
 
 export type FolderSortMode =
   | "custom"
@@ -483,6 +486,9 @@ export function SectionDetailScreen({
               {displayedConcepts.map((concept, idx) => {
                 const isDone = concept.completedAt !== null;
                 const dueNow = isReviewDue(concept.nextReviewAt);
+                const missedLabel = dueNow
+                  ? formatMissedRolloverLabel(concept.nextReviewAt)
+                  : null;
                 const isSelected = selectedIds.includes(concept.id);
                 const nextDueLabel = concept.nextReviewAt
                   ? new Date(concept.nextReviewAt).toLocaleDateString("en-US", {
@@ -538,11 +544,13 @@ export function SectionDetailScreen({
                               </Text>
                             ) : null}
                             <Text className="text-xs uppercase tracking-wider text-muted-foreground">
-                              {dueNow
-                                ? "Due for review"
-                                : isDone
-                                  ? "Completed"
-                                  : "Ready to study"}
+                              {missedLabel
+                                ? missedLabel
+                                : dueNow
+                                  ? "Due for review"
+                                  : isDone
+                                    ? "Completed"
+                                    : "Ready to study"}
                             </Text>
                             {dueNow ? (
                               <Badge variant="default">DUE</Badge>

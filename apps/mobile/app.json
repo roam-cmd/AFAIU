@@ -45,12 +45,12 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.50",
+      "releaseLabel": "v1.1.51",
       "releaseNotes": [
-        "Faster library loading and smoother navigation with improved on-device storage caching and indexing.",
-        "Instant Practice quiz and Cloze card counts, plus faster sorting across Folders, Recently Added, and the Date Dial.",
-        "Faster bulk deletion when removing multiple lessons inside a folder.",
-        "Lower battery and GPU usage by pausing background animations when diagrams or previews are idle."
+        "Overdue Feynman lessons now clearly say when they were missed (e.g., Missed yesterday · Moved to today or Missed 5d ago (Dec 25) · Moved to today) across Folders, Practice, Date Dial, Journey, and Feynman mode.",
+        "Review All Due Today now orders your queue oldest missed first, followed by lessons freshly due today.",
+        "Tapping a past date on the All Schedules calendar now lists missed lessons moved to Today with a Jump to Today button.",
+        "Android review notifications now call out missed lessons moved to today and pre-schedule next-day follow-up reminders even if you don't open the app."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

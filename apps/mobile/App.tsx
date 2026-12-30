@@ -45,7 +45,11 @@ import { PracticeScreen } from "@/screens/PracticeScreen";
 import { SectionDetailScreen } from "@/screens/SectionDetailScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
 import { UpdateAvailableScreen } from "@/screens/UpdateAvailableScreen";
-import { calculateNextReview, isReviewDue } from "@/services/feynmanEngine";
+import {
+  calculateNextReview,
+  isReviewDue,
+  sortDueConceptsOldestFirst,
+} from "@/services/feynmanEngine";
 import {
   createHomeEntry,
   createTabEntry,
@@ -1071,14 +1075,13 @@ function AfaiuApp() {
     sourceView: "dial" | "list" = "dial"
   ) => {
     const todayStr = toDateKey(new Date());
-    const dueSlugs = concepts
-      .filter((c) => {
-        if (!c.nextReviewAt) return false;
-        const k = toDateKey(new Date(c.nextReviewAt));
-        const effective = k < todayStr ? todayStr : k;
-        return effective === dateKey;
-      })
-      .map((c) => c.slug);
+    const matching = concepts.filter((c) => {
+      if (!c.nextReviewAt) return false;
+      const k = toDateKey(new Date(c.nextReviewAt));
+      const effective = k < todayStr ? todayStr : k;
+      return effective === dateKey;
+    });
+    const dueSlugs = sortDueConceptsOldestFirst(matching).map((c) => c.slug);
 
     if (dueSlugs.length === 0) return;
     patchTopNav({ dateDialView: sourceView });
@@ -1113,9 +1116,9 @@ function AfaiuApp() {
   };
 
   const handleStartDueTodayQueue = useCallback(() => {
-    const dueSlugs = concepts
-      .filter((c) => isReviewDue(c.nextReviewAt))
-      .map((c) => c.slug);
+    const dueSlugs = sortDueConceptsOldestFirst(
+      concepts.filter((c) => isReviewDue(c.nextReviewAt))
+    ).map((c) => c.slug);
     if (dueSlugs.length === 0) return;
     setPendingConfirm(null);
     setFeynmanDirty(false);

@@ -153,6 +153,190 @@ function toLocalDayKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+const MONTHS_SHORT_FMT = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
+
+const MS_PER_DAY = 86_400_000;
+
+function toLocalDayEpochMs(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/**
+ * Returns how many local calendar days past due a lesson is (DST-safe).
+ * Returns 0 if not scheduled, invalid, due today, or due in the future.
+ */
+export function getOverdueDays(
+  nextReviewAt: string | null | undefined,
+  now: Date = new Date()
+): number {
+  if (!nextReviewAt) return 0;
+  const dueDate = new Date(nextReviewAt);
+  if (Number.isNaN(dueDate.getTime())) return 0;
+  const diffDays = Math.round(
+    (toLocalDayEpochMs(now) - toLocalDayEpochMs(dueDate)) / MS_PER_DAY
+  );
+  return diffDays > 0 ? diffDays : 0;
+}
+
+export function formatShortDueDate(date: Date): string {
+  return `${MONTHS_SHORT_FMT[date.getMonth()]} ${date.getDate()}`;
+}
+
+/**
+ * Human-readable rollover description for missed Feynman reviews moved to Today.
+ * Returns null if the lesson is freshly due today or not overdue.
+ */
+export function formatMissedRolloverLabel(
+  nextReviewAt: string | null | undefined,
+  now: Date = new Date()
+): string | null {
+  const days = getOverdueDays(nextReviewAt, now);
+  if (days <= 0 || !nextReviewAt) return null;
+  if (days === 1) return "Missed yesterday · Moved to today";
+  if (days === 2) return "Missed 2 days ago · Moved to today";
+  const dueDate = new Date(nextReviewAt);
+  return `Missed ${days}d ago (${formatShortDueDate(dueDate)}) · Moved to today`;
+}
+
+export function sortDueConceptsOldestFirst<
+  T extends { nextReviewAt: string | null; title?: string },
+>(items: T[]): T[] {
+  const decorated = items.map((item) => {
+    const ms = item.nextReviewAt ? Date.parse(item.nextReviewAt) : Number.POSITIVE_INFINITY;
+    return {
+      item,
+      ms: Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms,
+    };
+  });
+  decorated.sort((a, b) => {
+    if (a.ms !== b.ms) return a.ms - b.ms;
+    return (a.item.title ?? "").localeCompare(b.item.title ?? "");
+  });
+  return decorated.map((d) => d.item);
+}
+
+export interface MissedRolloverSummary {
+  missedCount: number;
+  scheduledTodayCount: number;
+  totalDueCount: number;
+  maxOverdueDays: number;
+  oldestDateLabel: string | null;
+  summaryText: string | null;
+}
+
+export function summarizeMissedRollover(
+  concepts: Array<{ nextReviewAt: string | null }>,
+  now: Date = new Date()
+): MissedRolloverSummary {
+  let missedCount = 0;
+  let scheduledTodayCount = 0;
+  let maxOverdueDays = 0;
+  let oldestMs = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < concepts.length; i++) {
+    const next = concepts[i].nextReviewAt;
+    if (!isReviewDue(next, now) || !next) continue;
+    const days = getOverdueDays(next, now);
+    if (days > 0) {
+      missedCount += 1;
+      if (days > maxOverdueDays) maxOverdueDays = days;
+      const ms = Date.parse(next);
+      if (!Number.isNaN(ms) && ms < oldestMs) oldestMs = ms;
+    } else {
+      scheduledTodayCount += 1;
+    }
+  }
+
+  const totalDueCount = missedCount + scheduledTodayCount;
+  const oldestDateLabel = Number.isFinite(oldestMs)
+    ? formatShortDueDate(new Date(oldestMs))
+    : null;
+
+  let summaryText: string | null = null;
+  if (missedCount > 0) {
+    const missedPhrase =
+      missedCount === 1
+        ? maxOverdueDays === 1
+          ? "1 missed yesterday"
+          : maxOverdueDays === 2
+            ? "1 missed 2 days ago"
+            : `1 missed ${maxOverdueDays}d ago${oldestDateLabel ? ` (${oldestDateLabel})` : ""}`
+        : maxOverdueDays === 1
+          ? `${missedCount} missed yesterday`
+          : maxOverdueDays === 2
+            ? `${missedCount} missed (oldest 2 days ago)`
+            : `${missedCount} missed (oldest ${oldestDateLabel ?? `${maxOverdueDays}d ago`})`;
+    summaryText =
+      scheduledTodayCount > 0
+        ? `${missedPhrase} moved to Today · ${scheduledTodayCount} scheduled today`
+        : `${missedPhrase} moved to Today`;
+  }
+
+  return {
+    missedCount,
+    scheduledTodayCount,
+    totalDueCount,
+    maxOverdueDays,
+    oldestDateLabel,
+    summaryText,
+  };
+}
+
+/**
+ * Formats Android notification title & body for a scheduled or rolled-over review day,
+ * clearly distinguishing missed earlier lessons from freshly due lessons.
+ */
+export function buildReviewNotificationCopy(
+  items: Array<{ title: string; nextReviewAt: string | null }>,
+  fireDate: Date
+): { title: string; body: string } {
+  const ordered = sortDueConceptsOldestFirst(items);
+  const count = ordered.length;
+  const summary = summarizeMissedRollover(ordered, fireDate);
+  const titles = ordered.map((i) => i.title);
+  const preview =
+    count === 1
+      ? `"${titles[0]}"`
+      : `${titles.slice(0, 2).join(", ")}${count > 2 ? ` +${count - 2} more` : ""}`;
+
+  if (summary.missedCount === 0) {
+    return {
+      title:
+        count === 1
+          ? "1 Lesson Due for Feynman Review"
+          : `${count} Lessons Due for Feynman Review`,
+      body:
+        count === 1
+          ? `${preview} is ready for a quick Feynman review.`
+          : `${preview} are ready for Feynman review.`,
+    };
+  }
+
+  const title =
+    count === 1
+      ? summary.maxOverdueDays === 1
+        ? "1 Missed Lesson Moved to Today"
+        : `1 Missed Lesson (${summary.maxOverdueDays}d ago) Moved to Today`
+      : summary.scheduledTodayCount === 0
+        ? `${count} Missed Lessons Moved to Today`
+        : `${count} Lessons Due (${summary.missedCount} Missed Earlier)`;
+
+  const oldestNote =
+    summary.maxOverdueDays === 1
+      ? "Missed yesterday · moved to today"
+      : summary.maxOverdueDays === 2
+        ? "Missed 2 days ago · moved to today"
+        : `Missed ${summary.maxOverdueDays}d ago${summary.oldestDateLabel ? ` (${summary.oldestDateLabel})` : ""} · moved to today`;
+
+  return {
+    title,
+    body: `${oldestNote}: ${preview}.`,
+  };
+}
+
 export function isReviewDue(
   nextReviewAt: string | null | undefined,
   now: Date = new Date()

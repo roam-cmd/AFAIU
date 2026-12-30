@@ -867,3 +867,19 @@
   - Backend: `uv run python -m compileall -q app tests` (exit `0`), `uv run pytest -v` (`5/5` passed).
   - Mobile: `npm run typecheck` (`0` errors), `npm test` (`29/29` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+
+## 2026-12-30 — Informative Missed Feynman Rollover Notices, Backlog-First Queue & Overdue Notifications
+- **What changed:**
+  - **Overdue helpers & backlog-first queue (`apps/mobile/src/services/feynmanEngine.ts`, `apps/mobile/App.tsx`):**
+    - Added DST-safe `getOverdueDays()`, `formatShortDueDate()`, `formatMissedRolloverLabel()` (`"Missed yesterday · Moved to today"`, `"Missed 2 days ago · Moved to today"`, `"Missed 5d ago (Dec 25) · Moved to today"`), `sortDueConceptsOldestFirst()`, `summarizeMissedRollover()`, and `buildReviewNotificationCopy()`.
+    - Updated `handleStartDueTodayQueue()` and `handleStartReviewForDate()` in `App.tsx` to order due queues oldest missed first, then freshly due today (SM-2 scheduling unchanged).
+  - **In-app rollover visibility (`DateDialModal.tsx`, `SectionDetailScreen.tsx`, `PracticeScreen.tsx`, `JourneyScreen.tsx`, `FeynmanScreen.tsx`):**
+    - **Date Dial & All Schedules:** Shows missed count on Today's dial, adds a **`ROLLED OVER TO TODAY`** summary banner + per-card missed labels + oldest-first ordering on Today, and shows a *"missed lessons moved to Today"* list + **`Jump to Today`** button when tapping past dates that had uncompleted reviews.
+    - **Folders, Practice, Journey & Feynman:** Replaced generic `"Due for review"` with the exact missed-rollover label on overdue cards, added rollover summary + subtitles in Practice's **Spaced Repetition Schedule**, showed the label on Journey's bottom preview dock, and displayed it in the Feynman session header.
+  - **Android notifications (`apps/mobile/src/services/reviewNotificationService.ts`):**
+    - Updated notification copy to distinguish missed-earlier lessons moved to today from freshly due lessons using `buildReviewNotificationCopy()`.
+    - Pre-scheduled `+1d` and `+2d` overdue follow-up nudges merged with any real reviews on those days so missed lessons keep reminding even if the app isn't opened that day.
+  - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit test covering `getOverdueDays`, `formatMissedRolloverLabel`, `sortDueConceptsOldestFirst`, `summarizeMissedRollover`, and `buildReviewNotificationCopy`.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`30/30` passed), `npx expo export --platform android` (`3760` modules bundled cleanly).
+- **Next steps:** Run `--update` whenever ready to publish via OTA.

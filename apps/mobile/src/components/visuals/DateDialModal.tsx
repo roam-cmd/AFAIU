@@ -27,6 +27,11 @@ import { Card } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
 import type { ConceptWithProgress } from "@/db/conceptRepository";
 import { formatStudyDuration } from "@/services/clockEngine";
+import {
+  formatMissedRolloverLabel,
+  sortDueConceptsOldestFirst,
+  summarizeMissedRollover,
+} from "@/services/feynmanEngine";
 
 interface DateDialModalProps {
   concepts: ConceptWithProgress[];
@@ -313,13 +318,19 @@ export function DateDialModal({
   const focusedCompletions = completionsByDate.get(focusedKey) ?? 0;
   const focusedDue = dueByDate.get(focusedKey) ?? 0;
 
-  const scheduleGroups = useMemo(() => {
+  const { scheduleGroups, missedByOriginalDate } = useMemo(() => {
     const map = new Map<string, ConceptWithProgress[]>();
+    const missedOrigMap = new Map<string, ConceptWithProgress[]>();
     for (const c of concepts) {
       if (!c.nextReviewAt) continue;
       const d = new Date(c.nextReviewAt);
       if (Number.isNaN(d.getTime())) continue;
       const rawKey = toDateKey(d);
+      if (rawKey < todayKey) {
+        const origArr = missedOrigMap.get(rawKey) ?? [];
+        origArr.push(c);
+        missedOrigMap.set(rawKey, origArr);
+      }
       const effectiveKey = rawKey < todayKey ? todayKey : rawKey;
       const arr = map.get(effectiveKey) ?? [];
       arr.push(c);
@@ -327,7 +338,7 @@ export function DateDialModal({
     }
     const tomorrowKey = toDateKey(addDays(today, 1));
     const sortedKeys = Array.from(map.keys()).sort();
-    return sortedKeys.map((dateKey) => {
+    const groups = sortedKeys.map((dateKey) => {
       const [y, m, day] = dateKey.split("-").map(Number);
       const dateObj = new Date(y, m - 1, day);
       const heading =
@@ -336,15 +347,25 @@ export function DateDialModal({
           : dateKey === tomorrowKey
             ? `Tomorrow · ${MONTHS_SHORT[dateObj.getMonth()]} ${dateObj.getDate()}`
             : `${WEEKDAYS_LONG[dateObj.getDay()]} · ${MONTHS_SHORT[dateObj.getMonth()]} ${dateObj.getDate()}, ${dateObj.getFullYear()}`;
+      const rawItems = map.get(dateKey) ?? [];
       return {
         dateKey,
         dateObj,
         isToday: dateKey === todayKey,
         heading,
-        items: map.get(dateKey) ?? [],
+        items:
+          dateKey === todayKey
+            ? sortDueConceptsOldestFirst(rawItems)
+            : rawItems,
       };
     });
+    return { scheduleGroups: groups, missedByOriginalDate: missedOrigMap };
   }, [concepts, today, todayKey]);
+
+  const todayRolloverSummary = useMemo(
+    () => summarizeMissedRollover(concepts, today),
+    [concepts, today]
+  );
 
   const totalScheduledCount = useMemo(
     () => scheduleGroups.reduce((acc, g) => acc + g.items.length, 0),
@@ -711,6 +732,20 @@ export function DateDialModal({
               </Badge>
             </View>
 
+            {selectedDayGroup.isToday && todayRolloverSummary.summaryText ? (
+              <Card className="p-3 border-foreground bg-card gap-1">
+                <Text
+                  style={{ fontFamily: "monospace" }}
+                  className="text-[10px] font-bold uppercase tracking-wider text-foreground"
+                >
+                  ROLLED OVER TO TODAY
+                </Text>
+                <Text className="text-xs text-muted-foreground leading-5">
+                  {todayRolloverSummary.summaryText}
+                </Text>
+              </Card>
+            ) : null}
+
             {selectedDayGroup.isToday &&
             onStartReviewForDate &&
             selectedDayGroup.items.length > 1 ? (
@@ -719,67 +754,127 @@ export function DateDialModal({
                 size="sm"
                 onPress={() => onStartReviewForDate(selectedDayGroup.dateKey, "list")}
               >
-                {`Review All ${selectedDayGroup.items.length} Due Today`}
+                {`Review All ${selectedDayGroup.items.length} Due Today (Oldest First)`}
               </Button>
             ) : null}
 
-            {selectedDayGroup.items.length === 0 ? (
-              <Card className="p-4 border-border bg-card items-center gap-1.5">
-                <Text className="text-sm font-semibold text-foreground">
-                  No lessons scheduled for this day
-                </Text>
-                <Text className="text-xs text-muted-foreground text-center">
-                  Tap any shaded day above to inspect its scheduled reviews.
-                </Text>
-              </Card>
-            ) : (
-              selectedDayGroup.items.map((item) => (
-                <Card
-                  key={`sched-${item.id}`}
-                  className="p-3.5 border-border bg-card gap-2.5"
-                >
-                  <View className="flex-row flex-wrap items-center justify-between gap-1.5">
-                    <Badge variant="outline">{item.category}</Badge>
-                    <Text
-                      style={{ fontFamily: "monospace" }}
-                      className="text-[11px] text-muted-foreground"
+            {selectedDayGroup.items.length === 0 ? (() => {
+              const movedFromThisDay =
+                selectedDayGroup.dateKey < todayKey
+                  ? (missedByOriginalDate.get(selectedDayGroup.dateKey) ?? [])
+                  : [];
+              if (movedFromThisDay.length > 0) {
+                return (
+                  <Card className="p-4 border-foreground bg-card gap-2.5">
+                    <View className="gap-0.5">
+                      <Text className="text-sm font-semibold text-foreground">
+                        {`${movedFromThisDay.length} missed lesson${movedFromThisDay.length === 1 ? "" : "s"} moved to Today`}
+                      </Text>
+                      <Text className="text-xs text-muted-foreground leading-5">
+                        {`Originally scheduled on ${MONTHS_SHORT[selectedDayGroup.dateObj.getMonth()]} ${selectedDayGroup.dateObj.getDate()} — automatically carried over to Today so nothing is lost.`}
+                      </Text>
+                    </View>
+                    <View className="gap-1">
+                      {movedFromThisDay.slice(0, 4).map((m) => (
+                        <Text
+                          key={`mv-${m.id}`}
+                          numberOfLines={1}
+                          className="text-xs text-foreground"
+                        >
+                          {`• ${m.title}`}
+                        </Text>
+                      ))}
+                      {movedFromThisDay.length > 4 ? (
+                        <Text className="text-[11px] text-muted-foreground">
+                          {`+${movedFromThisDay.length - 4} more`}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Button
+                      variant="default"
+                      size="sm"
+                      onPress={() => {
+                        setCalMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+                        setSelectedCalKey(todayKey);
+                      }}
                     >
-                      {`Interval ${item.intervalDays || 1}d · Rep #${item.repetitions}`}
-                    </Text>
-                  </View>
+                      Jump to Today
+                    </Button>
+                  </Card>
+                );
+              }
+              return (
+                <Card className="p-4 border-border bg-card items-center gap-1.5">
                   <Text className="text-sm font-semibold text-foreground">
-                    {item.title}
+                    No lessons scheduled for this day
                   </Text>
-                  <View className="flex-row gap-2">
-                    {onStartFeynmanConcept ? (
-                      <Button
-                        variant={selectedDayGroup.isToday ? "default" : "secondary"}
-                        size="sm"
-                        className="flex-1"
-                        icon={
-                          <Brain
-                            size={13}
-                            color={selectedDayGroup.isToday ? "#000000" : "#FFFFFF"}
-                          />
-                        }
-                        onPress={() => onStartFeynmanConcept(item.slug, "list")}
-                      >
-                        Review
-                      </Button>
-                    ) : null}
-                    {onOpenConcept ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1"
-                        onPress={() => onOpenConcept(item.slug)}
-                      >
-                        Open Lesson
-                      </Button>
-                    ) : null}
-                  </View>
+                  <Text className="text-xs text-muted-foreground text-center">
+                    Tap any shaded day above to inspect its scheduled reviews.
+                  </Text>
                 </Card>
-              ))
+              );
+            })() : (
+              selectedDayGroup.items.map((item) => {
+                const missedLabel = selectedDayGroup.isToday
+                  ? formatMissedRolloverLabel(item.nextReviewAt, today)
+                  : null;
+                return (
+                  <Card
+                    key={`sched-${item.id}`}
+                    className={`p-3.5 bg-card gap-2.5 ${
+                      missedLabel ? "border-foreground" : "border-border"
+                    }`}
+                  >
+                    <View className="flex-row flex-wrap items-center justify-between gap-1.5">
+                      <Badge variant="outline">{item.category}</Badge>
+                      <Text
+                        style={{ fontFamily: "monospace" }}
+                        className="text-[11px] text-muted-foreground"
+                      >
+                        {`Interval ${item.intervalDays || 1}d · Rep #${item.repetitions}`}
+                      </Text>
+                    </View>
+                    <View className="gap-0.5">
+                      <Text className="text-sm font-semibold text-foreground">
+                        {item.title}
+                      </Text>
+                      {missedLabel ? (
+                        <Text className="text-xs font-medium text-muted-foreground">
+                          {missedLabel}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View className="flex-row gap-2">
+                      {onStartFeynmanConcept ? (
+                        <Button
+                          variant={selectedDayGroup.isToday ? "default" : "secondary"}
+                          size="sm"
+                          className="flex-1"
+                          icon={
+                            <Brain
+                              size={13}
+                              color={selectedDayGroup.isToday ? "#000000" : "#FFFFFF"}
+                            />
+                          }
+                          onPress={() => onStartFeynmanConcept(item.slug, "list")}
+                        >
+                          Review
+                        </Button>
+                      ) : null}
+                      {onOpenConcept ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="flex-1"
+                          onPress={() => onOpenConcept(item.slug)}
+                        >
+                          Open Lesson
+                        </Button>
+                      ) : null}
+                    </View>
+                  </Card>
+                );
+              })
             )}
           </View>
         </ScrollView>
@@ -863,7 +958,9 @@ export function DateDialModal({
               </Text>
               <Text className="text-xs text-foreground mt-1">
                 {focusedDue > 0
-                  ? `${focusedDue} due for review`
+                  ? focusedKey === todayKey && todayRolloverSummary.missedCount > 0
+                    ? `${focusedDue} due (${todayRolloverSummary.missedCount} missed earlier)`
+                    : `${focusedDue} due for review`
                   : `${focusedCompletions} completed`}
               </Text>
               {focusedDueConcepts.length > 0 ? (

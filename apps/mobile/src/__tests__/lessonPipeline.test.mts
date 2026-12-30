@@ -74,17 +74,22 @@ import {
   AI_REVIEW_SKIPPED_MARKER,
   buildAdaptiveWarmUp,
   buildLessonDigest,
+  buildReviewNotificationCopy,
   calculateNextReview,
   classifyAiNetworkError,
   evaluateOfflineFeynman,
   extractBuildingBlocks,
   extractKeyConcepts,
+  formatMissedRolloverLabel,
+  getOverdueDays,
   isAttemptAiSkipped,
   isAttemptPendingAiReview,
   isReviewDue,
   parseFeynmanDraft,
   serializeFeynmanDraft,
   shuffleBuildingBlocks,
+  sortDueConceptsOldestFirst,
+  summarizeMissedRollover,
 } from "../services/feynmanEngine.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1236,4 +1241,61 @@ test("feynmanEngine classifies offline vs slow-internet errors, skipped AI attem
   assert.equal(parsed?.followUpHistory.length, 1);
   assert.equal(parseFeynmanDraft("not-json"), null);
   assert.equal(parseFeynmanDraft(JSON.stringify({ explanation: "   ", implementation: "" })), null);
+});
+
+test("feynmanEngine computes missed rollover labels, backlog-first order, and notification copy", () => {
+  const now = new Date(2026, 11, 30, 10, 0, 0); // Dec 30, 2026 local
+  const todayDue = new Date(2026, 11, 30, 9, 0, 0).toISOString();
+  const yesterdayDue = new Date(2026, 11, 29, 9, 0, 0).toISOString();
+  const twoDaysDue = new Date(2026, 11, 28, 9, 0, 0).toISOString();
+  const fiveDaysDue = new Date(2026, 11, 25, 9, 0, 0).toISOString();
+
+  assert.equal(getOverdueDays(null, now), 0);
+  assert.equal(getOverdueDays(todayDue, now), 0);
+  assert.equal(getOverdueDays(yesterdayDue, now), 1);
+  assert.equal(getOverdueDays(twoDaysDue, now), 2);
+  assert.equal(getOverdueDays(fiveDaysDue, now), 5);
+
+  assert.equal(formatMissedRolloverLabel(todayDue, now), null);
+  assert.equal(
+    formatMissedRolloverLabel(yesterdayDue, now),
+    "Missed yesterday · Moved to today"
+  );
+  assert.equal(
+    formatMissedRolloverLabel(twoDaysDue, now),
+    "Missed 2 days ago · Moved to today"
+  );
+  assert.equal(
+    formatMissedRolloverLabel(fiveDaysDue, now),
+    "Missed 5d ago (Dec 25) · Moved to today"
+  );
+
+  const unsorted = [
+    { title: "Today Lesson", nextReviewAt: todayDue },
+    { title: "Yesterday Lesson", nextReviewAt: yesterdayDue },
+    { title: "Oldest Lesson", nextReviewAt: fiveDaysDue },
+  ];
+  const ordered = sortDueConceptsOldestFirst(unsorted);
+  assert.deepEqual(
+    ordered.map((x) => x.title),
+    ["Oldest Lesson", "Yesterday Lesson", "Today Lesson"]
+  );
+
+  const summary = summarizeMissedRollover(unsorted, now);
+  assert.equal(summary.missedCount, 2);
+  assert.equal(summary.scheduledTodayCount, 1);
+  assert.equal(summary.maxOverdueDays, 5);
+  assert.equal(summary.oldestDateLabel, "Dec 25");
+  assert.ok(summary.summaryText?.includes("2 missed (oldest Dec 25) moved to Today"));
+
+  const notifMixed = buildReviewNotificationCopy(unsorted, now);
+  assert.equal(notifMixed.title, "3 Lessons Due (2 Missed Earlier)");
+  assert.ok(notifMixed.body.includes("Missed 5d ago (Dec 25) · moved to today"));
+  assert.ok(notifMixed.body.includes("Oldest Lesson"));
+
+  const notifSingleFresh = buildReviewNotificationCopy(
+    [{ title: "Fresh Lesson", nextReviewAt: todayDue }],
+    now
+  );
+  assert.equal(notifSingleFresh.title, "1 Lesson Due for Feynman Review");
 });

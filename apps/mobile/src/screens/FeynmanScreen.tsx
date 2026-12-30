@@ -36,6 +36,7 @@ import {
   buildLessonDigest,
   calculateNextReview,
   evaluateOfflineFeynman,
+  formatMissedRolloverLabel,
   isReviewDue,
   type MasteryRating,
   type OfflineFeynmanReport,
@@ -86,6 +87,10 @@ export function FeynmanScreen({
   const warmUp = useMemo(() => buildAdaptiveWarmUp(concept), [concept]);
   const isDueReview = useMemo(
     () => isReviewDue(concept.nextReviewAt),
+    [concept.nextReviewAt]
+  );
+  const missedRolloverLabel = useMemo(
+    () => formatMissedRolloverLabel(concept.nextReviewAt),
     [concept.nextReviewAt]
   );
 
@@ -481,6 +486,16 @@ export function FeynmanScreen({
                     ? "Gap Check · Spot any gaps & schedule your next review."
                     : "Step 3 · Spot any gaps & schedule your next review."}
             </Text>
+            {missedRolloverLabel ? (
+              <View className="self-start rounded-md border border-foreground bg-card px-2.5 py-1 mt-2">
+                <Text
+                  style={{ fontFamily: "monospace" }}
+                  className="text-[10px] font-semibold uppercase tracking-wide text-foreground"
+                >
+                  {missedRolloverLabel}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <View className="px-5 pt-5 gap-4">

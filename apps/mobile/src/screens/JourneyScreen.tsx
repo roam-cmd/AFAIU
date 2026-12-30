@@ -63,7 +63,10 @@ import {
 } from "@/db/conceptRepository";
 import type { ConceptLink } from "@/schemas/lesson";
 import { generateJourneyGraphWithAi } from "@/services/aiLessonService";
-import { isReviewDue } from "@/services/feynmanEngine";
+import {
+  formatMissedRolloverLabel,
+  isReviewDue,
+} from "@/services/feynmanEngine";
 import {
   buildOfflineJourneyEdges,
   computeJourneyGraphSignature,
@@ -1178,6 +1181,14 @@ export function JourneyScreen({
             >
               {activeConcept.tagline}
             </Text>
+            {formatMissedRolloverLabel(activeConcept.nextReviewAt) ? (
+              <Text
+                style={{ fontFamily: "monospace" }}
+                className="text-[10px] font-semibold uppercase tracking-wide text-background/85 mt-0.5"
+              >
+                {formatMissedRolloverLabel(activeConcept.nextReviewAt)}
+              </Text>
+            ) : null}
           </View>
           <View className="flex-row gap-2">
             <Pressable

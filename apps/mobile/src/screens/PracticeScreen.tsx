@@ -21,7 +21,12 @@ import {
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
 import type { FeynmanAttempt } from "@/schemas/lesson";
-import { isReviewDue } from "@/services/feynmanEngine";
+import {
+  formatMissedRolloverLabel,
+  isReviewDue,
+  sortDueConceptsOldestFirst,
+  summarizeMissedRollover,
+} from "@/services/feynmanEngine";
 import type { SavedFolderQuiz } from "@/services/folderQuizService";
 import {
   buildClozeCards,
@@ -166,7 +171,12 @@ export function PracticeScreen({
   );
 
   const dueConcepts = useMemo(
-    () => concepts.filter((c) => isReviewDue(c.nextReviewAt)),
+    () => sortDueConceptsOldestFirst(concepts.filter((c) => isReviewDue(c.nextReviewAt))),
+    [concepts]
+  );
+
+  const missedRolloverSummary = useMemo(
+    () => summarizeMissedRollover(concepts),
     [concepts]
   );
 
@@ -1027,9 +1037,17 @@ export function PracticeScreen({
               Rebuild the flow, teach it in plain words, spot blind spots, and schedule spaced reviews.
             </Text>
 
+            {missedRolloverSummary.summaryText ? (
+              <View className="rounded-lg border border-foreground bg-background px-3 py-2">
+                <Text className="text-xs text-foreground leading-5">
+                  {missedRolloverSummary.summaryText}
+                </Text>
+              </View>
+            ) : null}
+
             {dueConcepts.length > 0 ? (
               <Button variant="default" onPress={onStartDueReviewQueue}>
-                {`Review ${dueConcepts.length} Due Today`}
+                {`Review ${dueConcepts.length} Due Today${missedRolloverSummary.missedCount > 0 ? " (Oldest First)" : ""}`}
               </Button>
             ) : null}
 
@@ -1041,6 +1059,9 @@ export function PracticeScreen({
                 <View className="gap-1.5">
                   {scheduledConcepts.slice(0, 6).map((c) => {
                     const dueNow = isReviewDue(c.nextReviewAt);
+                    const missedLabel = dueNow
+                      ? formatMissedRolloverLabel(c.nextReviewAt)
+                      : null;
                     const dateLabel = c.nextReviewAt
                       ? new Date(c.nextReviewAt).toLocaleDateString("en-US", {
                           month: "short",
@@ -1051,7 +1072,9 @@ export function PracticeScreen({
                       <Pressable
                         key={`sr-${c.id}`}
                         onPress={() => onStartFeynmanConcept(c.slug)}
-                        className="rounded-lg border border-border bg-background px-3 py-2 flex-row items-center justify-between gap-2 active:opacity-80"
+                        className={`rounded-lg border bg-background px-3 py-2 flex-row items-center justify-between gap-2 active:opacity-80 ${
+                          missedLabel ? "border-foreground" : "border-border"
+                        }`}
                       >
                         <View className="flex-1 min-w-0">
                           <Text
@@ -1064,7 +1087,7 @@ export function PracticeScreen({
                             numberOfLines={1}
                             className="text-[11px] text-muted-foreground"
                           >
-                            {c.category}
+                            {missedLabel ? `${c.category} · ${missedLabel}` : c.category}
                           </Text>
                         </View>
                         <Badge variant={dueNow ? "default" : "outline"}>

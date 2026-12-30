@@ -5,6 +5,7 @@ import {
   setAppMeta,
   type ConceptWithProgress,
 } from "@/db/conceptRepository";
+import { buildReviewNotificationCopy } from "@/services/feynmanEngine";
 
 const META_ENABLED = "spaced_notif_enabled";
 const META_HOUR = "spaced_notif_hour";
@@ -161,7 +162,7 @@ export async function syncSpacedReviewNotifications(
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowKey = toLocalDateKey(tomorrow);
 
-    const byDate = new Map<string, string[]>();
+    const byDate = new Map<string, Array<{ title: string; nextReviewAt: string }>>();
 
     for (const c of concepts) {
       // Only lessons that have entered spaced repetition (via a Feynman/Cloze review) are scheduled
@@ -172,17 +173,38 @@ export async function syncSpacedReviewNotifications(
       if (key <= todayKey) {
         key = todaySlotStillAhead ? todayKey : tomorrowKey;
       }
-      const titles = byDate.get(key) ?? [];
-      titles.push(c.title);
-      byDate.set(key, titles);
+      const list = byDate.get(key) ?? [];
+      list.push({ title: c.title, nextReviewAt: c.nextReviewAt });
+      byDate.set(key, list);
+    }
+
+    // Pre-schedule +1d and +2d overdue follow-up nudges merged with any reviews due those days,
+    // so users still get a missed-lesson reminder even if they don't open the app on the due day.
+    const baseSortedKeys = Array.from(byDate.keys()).sort();
+    if (baseSortedKeys.length > 0) {
+      const earliestKey = baseSortedKeys[0];
+      const [ey, em, ed] = earliestKey.split("-").map(Number);
+      const earliestItems = byDate.get(earliestKey) ?? [];
+      for (const offset of [1, 2]) {
+        const followDate = new Date(ey, em - 1, ed + offset, 12, 0, 0, 0);
+        const followKey = toLocalDateKey(followDate);
+        const merged = new Map<string, { title: string; nextReviewAt: string }>();
+        for (const item of earliestItems) {
+          merged.set(`${item.title}|${item.nextReviewAt}`, item);
+        }
+        for (const item of byDate.get(followKey) ?? []) {
+          merged.set(`${item.title}|${item.nextReviewAt}`, item);
+        }
+        byDate.set(followKey, Array.from(merged.values()));
+      }
     }
 
     const sortedDateKeys = Array.from(byDate.keys()).sort().slice(0, 20);
     let scheduledCount = 0;
 
     for (const dateKey of sortedDateKeys) {
-      const titles = byDate.get(dateKey) ?? [];
-      if (titles.length === 0) continue;
+      const items = byDate.get(dateKey) ?? [];
+      if (items.length === 0) continue;
       const [yStr, mStr, dStr] = dateKey.split("-");
       const fireDate = new Date(
         Number(yStr),
@@ -195,20 +217,13 @@ export async function syncSpacedReviewNotifications(
       );
       if (fireDate.getTime() <= Date.now() + 5_000) continue;
 
-      const count = titles.length;
-      const preview =
-        count === 1
-          ? `"${titles[0]}" is ready for a quick Feynman review.`
-          : `${titles.slice(0, 2).join(", ")}${count > 2 ? ` +${count - 2} more` : ""} are ready for Feynman review.`;
+      const copy = buildReviewNotificationCopy(items, fireDate);
 
       await Notifications.scheduleNotificationAsync({
         identifier: `${SPACED_NOTIF_PREFIX}${dateKey}`,
         content: {
-          title:
-            count === 1
-              ? "1 Lesson Due for Feynman Review"
-              : `${count} Lessons Due for Feynman Review`,
-          body: preview,
+          title: copy.title,
+          body: copy.body,
           sound: true,
           data: { action: "start_due_review" },
         },
