@@ -795,11 +795,6 @@ export function FeynmanScreen({
                     numberOfLines={6}
                     value={explanation}
                     onChangeText={handleExplanationChange}
-                    onFocus={() => {
-                      setTimeout(() => {
-                        scrollRef.current?.scrollToEnd({ animated: true });
-                      }, 180);
-                    }}
                     placeholder="In simple words, this works by..."
                     textAlignVertical="top"
                     className="min-h-36 py-3"
@@ -822,11 +817,6 @@ export function FeynmanScreen({
                         numberOfLines={4}
                         value={implementation}
                         onChangeText={handleImplementationChange}
-                        onFocus={() => {
-                          setTimeout(() => {
-                            scrollRef.current?.scrollToEnd({ animated: true });
-                          }, 180);
-                        }}
                         placeholder="Steps, code, query, command, or real-world action..."
                         textAlignVertical="top"
                         className="min-h-24 py-3"
@@ -1074,11 +1064,6 @@ export function FeynmanScreen({
                                 value={followUpReply}
                                 editable={!loadingAi}
                                 onChangeText={setFollowUpReply}
-                                onFocus={() => {
-                                  setTimeout(() => {
-                                    scrollRef.current?.scrollToEnd({ animated: true });
-                                  }, 180);
-                                }}
                                 placeholder="Type your quick 1–2 sentence answer..."
                                 textAlignVertical="top"
                                 className={`min-h-20 py-2.5 ${loadingAi ? "opacity-60" : ""}`}

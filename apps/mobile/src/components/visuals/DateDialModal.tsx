@@ -21,6 +21,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { Brain, ChevronLeft, ChevronRight, X } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -212,8 +213,14 @@ export function DateDialModal({
   const [selectedCalKey, setSelectedCalKey] = useState<string>(() =>
     toDateKey(selectedDate)
   );
+  const insets = useSafeAreaInsets();
   const { height: screenHeight } = Dimensions.get("window");
-  const dialHeight = Math.min(540, Math.max(430, screenHeight * 0.62));
+  const navClearance = Math.max(8, insets.bottom) + 84;
+  const [measuredDialHeight, setMeasuredDialHeight] = useState<number | null>(null);
+  const dialHeight =
+    measuredDialHeight !== null
+      ? Math.max(260, Math.min(500, measuredDialHeight))
+      : Math.min(440, Math.max(300, Math.round(screenHeight * 0.48)));
   const centerY = dialHeight / 2;
 
   const today = useMemo(() => new Date(), []);
@@ -473,7 +480,7 @@ export function DateDialModal({
       }
       entering={FadeIn.duration(180)}
       style={{ flex: 1, backgroundColor: "transparent" }}
-      className="flex-1 bg-transparent justify-between pt-4 pb-28"
+      className="flex-1 bg-transparent pt-4"
     >
       <View className="px-6 gap-3">
         <View className="flex-row items-center justify-between">
@@ -538,7 +545,11 @@ export function DateDialModal({
       {viewMode === "list" ? (
         <ScrollView
           className="flex-1 mt-3"
-          contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 24, gap: 14 }}
+          contentContainerStyle={{
+            paddingHorizontal: 24,
+            paddingBottom: navClearance + 24,
+            gap: 14,
+          }}
         >
           {/* Full Month Monochrome Calendar Grid */}
           <Card className="p-3.5 border-border bg-card gap-3">
@@ -882,8 +893,13 @@ export function DateDialModal({
         <>
           {/* True Polar Roulette Wheel (Zero FlatList Recycling Glitches) */}
           <View
-            style={{ height: dialHeight }}
-            className="relative justify-center overflow-hidden"
+            onLayout={(e) => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (h > 100 && (measuredDialHeight === null || Math.abs(h - measuredDialHeight) > 4)) {
+                setMeasuredDialHeight(h);
+              }
+            }}
+            className="flex-1 min-h-0 relative justify-center overflow-hidden"
           >
             <Svg
               width="100%"
@@ -986,7 +1002,10 @@ export function DateDialModal({
             </View>
           </View>
 
-          <View className="px-6 gap-3">
+          <View
+            className="px-6 gap-2.5 pt-2"
+            style={{ paddingBottom: navClearance }}
+          >
             {focusedDue > 0 && onStartReviewForDate ? (
               <Button
                 variant="default"

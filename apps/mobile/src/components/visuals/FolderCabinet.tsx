@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View, type LayoutChangeEvent } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import Animated, {
@@ -7,8 +7,10 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { ArrowRight, MoreVertical } from "lucide-react-native";
+import { ArrowRight, Layers, List, MoreVertical } from "lucide-react-native";
 import { Text } from "@/components/ui/text";
+
+export type FolderViewMode = "cabinet" | "list";
 
 export interface FolderItem {
   id: string | null;
@@ -23,6 +25,9 @@ export interface FolderItem {
 interface FolderCabinetProps {
   folders: FolderItem[];
   selectedFolderName: string | null;
+  displayName?: (folder: FolderItem) => string;
+  labelSingular?: string;
+  labelPlural?: string;
   onSelectFolder: (name: string) => void;
   onOpenFolder: (name: string) => void;
   onOpenFolderMenu: (folder: FolderItem) => void;
@@ -94,12 +99,14 @@ function buildCabinetFolderPath(w: number, h: number, align: TabAlign): string {
 
 function FolderTabStrip({
   folder,
+  label,
   index,
   isSelected,
   containerWidth,
   onPress,
 }: {
   folder: FolderItem;
+  label: string;
   index: number;
   isSelected: boolean;
   containerWidth: number;
@@ -163,7 +170,7 @@ function FolderTabStrip({
               isSelected ? "text-background" : "text-foreground"
             }`}
           >
-            {folder.name}
+            {label}
           </Text>
           <Text
             style={{ fontFamily: "monospace" }}
@@ -182,11 +189,27 @@ function FolderTabStrip({
 export function FolderCabinet({
   folders,
   selectedFolderName,
+  displayName,
+  labelSingular = "FOLDER",
+  labelPlural = "FOLDERS",
   onSelectFolder,
   onOpenFolder,
   onOpenFolderMenu,
 }: FolderCabinetProps) {
   const [cabinetWidth, setCabinetWidth] = useState(340);
+  const lastTapRef = useRef<{ name: string; ts: number } | null>(null);
+
+  const handleTabPress = (name: string) => {
+    const now = Date.now();
+    const prev = lastTapRef.current;
+    if (prev && prev.name === name && now - prev.ts <= 340) {
+      lastTapRef.current = null;
+      onOpenFolder(name);
+      return;
+    }
+    lastTapRef.current = { name, ts: now };
+    onSelectFolder(name);
+  };
 
   const selectedIndex = Math.max(
     0,
@@ -224,7 +247,10 @@ export function FolderCabinet({
 
   if (!activeFolder) return null;
 
-  const indexLabel = `FOLDER ${String(selectedIndex + 1).padStart(2, "0")} / ${String(
+  const resolveLabel = (folder: FolderItem) =>
+    displayName ? displayName(folder) : folder.name;
+
+  const indexLabel = `${labelSingular} ${String(selectedIndex + 1).padStart(2, "0")} / ${String(
     folders.length
   ).padStart(2, "0")}`;
 
@@ -259,12 +285,12 @@ export function FolderCabinet({
 
           <View className="pt-3.5 pb-4">
             <Text className="text-xl font-extrabold text-background tracking-tight">
-              {activeFolder.name}
+              {resolveLabel(activeFolder)}
             </Text>
             <Text className="text-sm text-background/75 mt-1.5 leading-5">
               {activeFolder.description.trim()
                 ? activeFolder.description
-                : "No description yet — tap ⋮ to add a short note about what's inside this folder."}
+                : "No description yet — tap ⋮ to add a short note or rename."}
             </Text>
           </View>
 
@@ -281,7 +307,7 @@ export function FolderCabinet({
             className="rounded-lg bg-background px-4 py-3 flex-row items-center justify-between active:opacity-85"
           >
             <Text className="text-sm font-semibold text-foreground">
-              Open Folder
+              {`Open ${labelSingular === "SUBFOLDER" ? "Subfolder" : "Folder"}`}
             </Text>
             <ArrowRight size={16} color="#FFFFFF" />
           </Pressable>
@@ -294,10 +320,11 @@ export function FolderCabinet({
           <FolderTabStrip
             key={folder.name}
             folder={folder}
+            label={resolveLabel(folder)}
             index={idx}
             isSelected={folder.name === activeFolder.name}
             containerWidth={cabinetWidth}
-            onPress={() => onSelectFolder(folder.name)}
+            onPress={() => handleTabPress(folder.name)}
           />
         ))}
       </View>
@@ -312,8 +339,123 @@ export function FolderCabinet({
           style={{ fontFamily: "monospace" }}
           className="text-xs tracking-[3px] text-muted-foreground uppercase"
         >
-          {`LIBRARY / ${String(folders.length).padStart(2, "0")} FOLDER${folders.length === 1 ? "" : "S"}`}
+          {`LIBRARY / ${String(folders.length).padStart(2, "0")} ${
+            folders.length === 1 ? labelSingular : labelPlural
+          }`}
         </Text>
+      </View>
+    </View>
+  );
+}
+
+/** Shared monochrome toggle between Stacked Cabinet look and Normal List look. */
+export function FolderViewToggle({
+  mode,
+  onChange,
+}: {
+  mode: FolderViewMode;
+  onChange: (next: FolderViewMode) => void;
+}) {
+  return (
+    <View className="flex-row rounded-full border border-border bg-card p-0.5 gap-0.5">
+      <Pressable
+        onPress={() => onChange("cabinet")}
+        accessibilityLabel="Cabinet folder view"
+        className={`flex-row items-center gap-1 rounded-full px-2.5 py-1 ${
+          mode === "cabinet" ? "bg-foreground" : "bg-transparent"
+        }`}
+      >
+        <Layers size={11} color={mode === "cabinet" ? "#000000" : "#A1A1AA"} />
+        <Text
+          className={`text-[10px] font-bold uppercase tracking-wider ${
+            mode === "cabinet" ? "text-background" : "text-muted-foreground"
+          }`}
+        >
+          Cabinet
+        </Text>
+      </Pressable>
+      <Pressable
+        onPress={() => onChange("list")}
+        accessibilityLabel="List folder view"
+        className={`flex-row items-center gap-1 rounded-full px-2.5 py-1 ${
+          mode === "list" ? "bg-foreground" : "bg-transparent"
+        }`}
+      >
+        <List size={11} color={mode === "list" ? "#000000" : "#A1A1AA"} />
+        <Text
+          className={`text-[10px] font-bold uppercase tracking-wider ${
+            mode === "list" ? "text-background" : "text-muted-foreground"
+          }`}
+        >
+          List
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** Floating quick-open popup bar pinned near the thumb when browsing Cabinet stacks. */
+export function FolderQuickOpenBar({
+  label,
+  subtitle,
+  bottomOffset,
+  onOpen,
+  onOpenMenu,
+}: {
+  label: string;
+  subtitle: string;
+  bottomOffset: number;
+  onOpen: () => void;
+  onOpenMenu?: () => void;
+}) {
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: "absolute",
+        left: 16,
+        right: 16,
+        bottom: bottomOffset,
+        zIndex: 30,
+      }}
+    >
+      <View className="rounded-xl border border-foreground bg-foreground px-3.5 py-2.5 flex-row items-center justify-between gap-2">
+        <Pressable
+          onPress={onOpen}
+          className="flex-1 min-w-0 active:opacity-80"
+        >
+          <Text
+            numberOfLines={1}
+            className="text-sm font-extrabold text-background"
+          >
+            {label}
+          </Text>
+          <Text
+            style={{ fontFamily: "monospace" }}
+            numberOfLines={1}
+            className="text-[10px] text-background/70 uppercase tracking-wider"
+          >
+            {subtitle}
+          </Text>
+        </Pressable>
+        <View className="flex-row items-center gap-1.5 shrink-0">
+          {onOpenMenu ? (
+            <Pressable
+              onPress={onOpenMenu}
+              hitSlop={8}
+              className="w-8 h-8 rounded-lg border border-background/20 items-center justify-center active:opacity-75"
+            >
+              <MoreVertical size={15} color="#000000" />
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={onOpen}
+            className="rounded-lg bg-background px-3 py-2 flex-row items-center gap-1.5 active:opacity-85"
+          >
+            <Text className="text-xs font-bold text-foreground">Open</Text>
+            <ArrowRight size={13} color="#FFFFFF" />
+          </Pressable>
+        </View>
       </View>
     </View>
   );

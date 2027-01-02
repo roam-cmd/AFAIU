@@ -45,13 +45,13 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.54",
+      "releaseLabel": "v1.1.55",
       "releaseNotes": [
-        "Added 1-level subfolders using Parent / Subfolder naming (for example AWS / EC2 and AWS / CI/CD), grouped cleanly under one parent folder card with combined progress and due counts.",
-        "Open any parent folder to browse its subfolders, create a new subfolder, and step back cleanly through subfolder, parent, and main Folders views.",
-        "Added a Move button inside Lesson Detail and a batch Move button in folder multi-select so you can move one or many lessons to any folder, subfolder, or newly created folder.",
-        "Practice quizzes, Cloze cards, and Journey Map now include Parent (All) chips so you can study either a single subfolder or all subfolders together.",
-        "Raised the multi-part lesson series limit up to 15 parts with scrollable Auto (2–10) and 3–8 Part selector pills."
+        "Added a synced Cabinet / List view toggle on both the main Folders page and inside parent folders so subfolders match the stacked cabinet look.",
+        "Added a menu button on every subfolder to rename, edit descriptions, or delete subfolders without losing their parent folder path, and fixed parent folder progress totals.",
+        "Added double-tap to open folders and subfolders in Cabinet mode, plus a bottom quick-open bar with Open and menu buttons so you don't need to scroll back up.",
+        "Fixed Date Dial button sizing so Start Feynman Review stays clearly above the bottom navigation bar, and removed the empty bottom cutoff gap on All Schedules.",
+        "Removed automatic scroll-to-bottom when tapping text boxes during Feynman review so the active input stays right above the keyboard."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

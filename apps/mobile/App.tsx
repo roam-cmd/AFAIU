@@ -15,6 +15,7 @@ import {
   FloatingNavBar,
   type NavTabId,
 } from "@/components/ui/FloatingNavBar";
+import type { FolderViewMode } from "@/components/visuals/FolderCabinet";
 import { MiniTimerBar } from "@/components/ui/MiniTimerBar";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { ThemeProvider } from "@/components/ui/theme-provider";
@@ -279,6 +280,12 @@ function AfaiuApp() {
   const [otaUpdate, setOtaUpdate] = useState<OtaUpdateStatus | null>(null);
   const [dismissedUpdate, setDismissedUpdate] = useState(false);
   const [createFolderRequestId, setCreateFolderRequestId] = useState(0);
+  const [folderViewMode, setFolderViewMode] = useState<FolderViewMode>("cabinet");
+
+  const handleChangeFolderViewMode = useCallback((next: FolderViewMode) => {
+    setFolderViewMode(next);
+    void setAppMeta("folder_view_mode", next);
+  }, []);
 
   const loadLibrary = useCallback(async () => {
     try {
@@ -293,6 +300,7 @@ function AfaiuApp() {
         clockRows,
         savedActiveClock,
         savedPomoCfg,
+        savedFolderViewMode,
       ] = await Promise.all([
         listConcepts(),
         listSections(),
@@ -302,7 +310,11 @@ function AfaiuApp() {
         listClockSessions(),
         getActiveClockState(),
         getPomodoroConfig(),
+        getAppMeta("folder_view_mode"),
       ]);
+      if (savedFolderViewMode === "list" || savedFolderViewMode === "cabinet") {
+        setFolderViewMode(savedFolderViewMode);
+      }
       setConcepts(conceptRows);
       setSections(sectionRows);
       setConceptLinks(linkRows);
@@ -1673,7 +1685,11 @@ function AfaiuApp() {
           onCreateSubfolder={async (fullFolderName, description) => {
             await handleCreateSection(fullFolderName, description);
           }}
+          onRenameSubfolder={handleRenameSection}
+          onDeleteSubfolder={handleDeleteSection}
           onMoveConcepts={handleMoveConcepts}
+          folderViewMode={folderViewMode}
+          onChangeFolderViewMode={handleChangeFolderViewMode}
           onStartFocusTimer={() => {
             setClockPrefillTarget({
               sectionName: activeSectionName,
@@ -1744,6 +1760,8 @@ function AfaiuApp() {
           }}
           onGridTap={handleGridTap}
           createFolderRequestId={createFolderRequestId}
+          folderViewMode={folderViewMode}
+          onChangeFolderViewMode={handleChangeFolderViewMode}
         />
       )}
       </SafeAreaView>

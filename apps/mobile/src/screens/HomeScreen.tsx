@@ -7,10 +7,12 @@ import {
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import {
+  ChevronRight,
   BookOpen,
   Calendar,
   ChevronDown,
   Clock,
+  Folder,
   FolderPlus,
   KeyRound,
   MoreVertical,
@@ -20,6 +22,7 @@ import {
   Trash2,
   X,
 } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
@@ -28,7 +31,10 @@ import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import {
   FolderCabinet,
+  FolderQuickOpenBar,
+  FolderViewToggle,
   type FolderItem,
+  type FolderViewMode,
 } from "@/components/visuals/FolderCabinet";
 import type { ConceptWithProgress } from "@/db/conceptRepository";
 import type { Section } from "@/schemas/lesson";
@@ -60,6 +66,8 @@ interface HomeScreenProps {
   onOpenTutorial?: () => void;
   onGridTap?: (x: number, y: number) => void;
   createFolderRequestId?: number;
+  folderViewMode?: FolderViewMode;
+  onChangeFolderViewMode?: (mode: FolderViewMode) => void;
 }
 
 const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -99,7 +107,10 @@ export function HomeScreen({
   onOpenTutorial,
   onGridTap,
   createFolderRequestId,
+  folderViewMode = "cabinet",
+  onChangeFolderViewMode,
 }: HomeScreenProps) {
+  const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedFolderName, setSelectedFolderName] = useState<string | null>(null);
@@ -261,6 +272,23 @@ export function HomeScreen({
     resetSectionForm();
   };
 
+  const activeCabinetFolder = useMemo(() => {
+    if (matchingFolders.length === 0) return null;
+    return (
+      matchingFolders.find((f) => f.name === selectedFolderName) ??
+      matchingFolders[0]
+    );
+  }, [matchingFolders, selectedFolderName]);
+
+  const showQuickOpenBar =
+    !loading &&
+    !error &&
+    folderViewMode === "cabinet" &&
+    !sectionFormMode &&
+    !sectionMenuTarget &&
+    !confirmDeleteTarget &&
+    activeCabinetFolder !== null;
+
   return (
     <View
       className="flex-1 bg-transparent"
@@ -270,7 +298,7 @@ export function HomeScreen({
     >
       <KeyboardScrollView
         className="flex-1"
-        basePaddingBottom={124}
+        basePaddingBottom={showQuickOpenBar ? 196 : 124}
       >
         {/* Minimal Monochrome Header with Date Pill + Toggleable Search */}
         <View className="relative px-5 pt-4 pb-5 border-b border-border overflow-hidden">
@@ -757,6 +785,20 @@ export function HomeScreen({
                 </View>
               ) : null}
 
+              {matchingFolders.length > 0 ? (
+                <View className="flex-row items-center justify-between gap-2 pt-1">
+                  <Text className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
+                    {`Folders (${matchingFolders.length})`}
+                  </Text>
+                  {onChangeFolderViewMode ? (
+                    <FolderViewToggle
+                      mode={folderViewMode}
+                      onChange={onChangeFolderViewMode}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+
               {matchingFolders.length === 0 ? (
                 <Card className="p-6 border-border bg-card items-center gap-2">
                   <Text className="text-base font-semibold text-foreground">
@@ -768,6 +810,65 @@ export function HomeScreen({
                       : "Tap ⋮ above to create your first folder, or + to add a lesson."}
                   </Text>
                 </Card>
+              ) : folderViewMode === "list" ? (
+                <View className="gap-2.5">
+                  {matchingFolders.map((folder) => (
+                    <Pressable
+                      key={`fl-${folder.name}`}
+                      onPress={() => onOpenSection(folder.name)}
+                    >
+                      <Card className="p-3.5 border-border bg-card active:opacity-80 gap-2">
+                        <View className="flex-row items-center justify-between gap-2">
+                          <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+                            <Folder size={16} color="#FFFFFF" />
+                            <View className="flex-1 min-w-0">
+                              <Text
+                                numberOfLines={1}
+                                className="text-sm font-bold text-foreground"
+                              >
+                                {folder.name}
+                              </Text>
+                              {folder.description ? (
+                                <Text
+                                  numberOfLines={1}
+                                  className="text-[11px] text-muted-foreground"
+                                >
+                                  {folder.description}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </View>
+                          <View className="flex-row items-center gap-1.5 shrink-0">
+                            <Text
+                              style={{ fontFamily: "monospace" }}
+                              className="text-[11px] text-muted-foreground"
+                            >
+                              {`${folder.completed}/${folder.total}`}
+                            </Text>
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                setTopMenuOpen(false);
+                                setSectionMenuTarget(folder);
+                              }}
+                              hitSlop={10}
+                              className="w-8 h-8 rounded-full items-center justify-center active:opacity-70"
+                            >
+                              <MoreVertical size={15} color="#A1A1AA" />
+                            </Pressable>
+                            <ChevronRight size={15} color="#A1A1AA" />
+                          </View>
+                        </View>
+                        <View className="h-1 rounded-full bg-secondary overflow-hidden">
+                          <View
+                            className="h-full bg-foreground rounded-full"
+                            style={{ width: `${folder.percent}%` }}
+                          />
+                        </View>
+                      </Card>
+                    </Pressable>
+                  ))}
+                </View>
               ) : (
                 <FolderCabinet
                   folders={matchingFolders}
@@ -784,6 +885,19 @@ export function HomeScreen({
           )}
         </View>
       </KeyboardScrollView>
+
+      {showQuickOpenBar && activeCabinetFolder ? (
+        <FolderQuickOpenBar
+          label={activeCabinetFolder.name}
+          subtitle={`${activeCabinetFolder.completed}/${activeCabinetFolder.total} done · Double-tap tab or tap Open`}
+          bottomOffset={Math.max(8, insets.bottom) + 84}
+          onOpen={() => onOpenSection(activeCabinetFolder.name)}
+          onOpenMenu={() => {
+            setTopMenuOpen(false);
+            setSectionMenuTarget(activeCabinetFolder);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

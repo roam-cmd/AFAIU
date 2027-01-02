@@ -951,3 +951,18 @@
   - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit tests for `folderPaths` (`CI/CD` safety, rollup, scope matching, option ordering) and raised series limits.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`34/34` passed), `npx expo export --platform android` (`3763` modules bundled cleanly).
 - **Next steps:** Run `--update` to publish via OTA (no `.apk` rebuild needed), then start **AWS Series 1 (`AWS / EC2`, 7 parts)**.
+
+
+## 2027-01-02 — Cabinet/List Folder Toggle, Subfolder Rename/Edit, Double-Tap + Quick-Open Bar, Date Dial & Feynman Scroll Fixes
+- **What changed:**
+  - **Shared `Cabinet` | `List` view toggle & quick-open UX (`FolderCabinet.tsx`, `HomeScreen.tsx`, `SectionDetailScreen.tsx`, `App.tsx`):**
+    - Exported `FolderViewMode`, `FolderViewToggle`, and floating `FolderQuickOpenBar` from `FolderCabinet.tsx`; persisted `folder_view_mode` in SQLite `app_meta` via `App.tsx` so toggling on main Folders or inside a parent folder stays in sync.
+    - Added **double-tap-to-open** (`340ms` window) on `FolderTabStrip` tabs plus a floating bottom `FolderQuickOpenBar` (`Open` + `⋮` menu) in Cabinet mode so users scrolled down through many folders don't have to scroll back up.
+    - Rendered subfolders inside `SectionDetailScreen` with the same `FolderCabinet` look when `Cabinet` is active, and list cards with `⋮` menu when `List` is active.
+    - Added inline subfolder action menu (`Open Subfolder`, `Rename / Edit Subfolder`, `Delete Subfolder & Lessons`), rename form (preserves `"Parent / "` prefix), delete confirmation, and combined parent-folder progress bar totals.
+  - **Date Dial & All Schedules layout (`DateDialModal.tsx`):**
+    - Replaced fixed `pb-28` outer clipping and oversized `dialHeight` with flex-measured `dialHeight` (`onLayout`) and safe-area-aware bottom clearance inside the `All Schedules` `ScrollView` and `Date Dial` action footer — fixing both the squished `Start Feynman Review` button and the bottom cutoff gap above `FloatingNavBar`.
+  - **Feynman keyboard scroll fix (`FeynmanScreen.tsx`):**
+    - Removed the 3 `scrollRef.current?.scrollToEnd({ animated: true })` `onFocus` handlers so `KeyboardScrollView` keeps the focused textbox directly above the keyboard instead of auto-scrolling into empty bottom padding.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`34/34` passed), `npx expo export --platform android` (`3763` modules bundled cleanly).
+- **Next steps:** Send `--update` to publish via OTA (no `.apk` rebuild needed).
