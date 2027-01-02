@@ -11,6 +11,7 @@ import {
   UserImportConceptSchema,
   buildLessonPromptTemplate,
   buildLessonSeriesPromptTemplate,
+  diagnoseNonLessonJson,
   extractJsonObject,
   extractJsonPayload,
   formatSeriesPartTitle,
@@ -1406,4 +1407,27 @@ Slows producers when queues fill.`;
   const offlineParts = splitExistingConceptOffline(giantLesson, "auto");
   assert.equal(offlineParts.lessons.length, 2);
   assert.equal(offlineParts.seriesTitle, "SQL Tuning Deep Dive");
+});
+
+test("diagnoseNonLessonJson explains truncated, syntax error, missing schema, and plain notes", () => {
+  assert.equal(
+    diagnoseNonLessonJson('{"seriesTitle": "Docker", "lessons": [{"title": "Part 1"').kind,
+    "truncated"
+  );
+  assert.equal(
+    diagnoseNonLessonJson('{"title": "Docker", "blocks": [,}]}').kind,
+    "syntax"
+  );
+  assert.equal(
+    diagnoseNonLessonJson('{"title": "Just an object"}').kind,
+    "missing_schema"
+  );
+  assert.equal(
+    diagnoseNonLessonJson('[{"title": "Only one"}]').kind,
+    "missing_schema"
+  );
+  assert.equal(
+    diagnoseNonLessonJson("docker ps lists running containers").kind,
+    "plain_notes"
+  );
 });

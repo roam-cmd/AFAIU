@@ -22,6 +22,7 @@ import {
   LESSON_STYLE_PRESETS,
   buildLessonPromptTemplate,
   buildLessonSeriesPromptTemplate,
+  diagnoseNonLessonJson,
   extractJsonObject,
   extractJsonPayload,
   looksLikeLessonJsonPayload,
@@ -115,6 +116,7 @@ export function ImportLessonSheet({
   const [forceJsonMode, setForceJsonMode] = useState(false);
   const [useAutoFolder, setUseAutoFolder] = useState(true);
   const [clipboardJsonHint, setClipboardJsonHint] = useState<string | null>(null);
+  const [clipboardIsSeries, setClipboardIsSeries] = useState(false);
   const [pasteCheckState, setPasteCheckState] = useState<
     "idle" | "checking" | "json" | "notes"
   >("idle");
@@ -199,6 +201,8 @@ export function ImportLessonSheet({
     if (nextLen === 0) {
       if (detectTimerRef.current) clearTimeout(detectTimerRef.current);
       setDetectedJson(false);
+      setDetectedSeriesJson(false);
+      setStagedSeries(null);
       setJsonSuggestedFolder(null);
       setPasteCheckState("idle");
       return;
@@ -212,16 +216,19 @@ export function ImportLessonSheet({
   const checkClipboardForJson = useCallback(async () => {
     try {
       const clip = await Clipboard.getStringAsync();
-      if (
-        clip &&
-        (looksLikeLessonSeriesJsonPayload(clip) ||
-          looksLikeLessonJsonPayload(clip))
-      ) {
-        setClipboardJsonHint(clip);
-      } else {
-        setClipboardJsonHint(null);
+      if (clip) {
+        const isClipSeries = looksLikeLessonSeriesJsonPayload(clip);
+        const isClipLesson = isClipSeries || looksLikeLessonJsonPayload(clip);
+        if (isClipLesson) {
+          setClipboardIsSeries(isClipSeries);
+          setClipboardJsonHint(clip);
+          return;
+        }
       }
+      setClipboardIsSeries(false);
+      setClipboardJsonHint(null);
     } catch {
+      setClipboardIsSeries(false);
       setClipboardJsonHint(null);
     }
   }, []);
@@ -242,10 +249,18 @@ export function ImportLessonSheet({
 
   const isBusy = activeAction !== null;
 
+  const hasContent = draft.content.trim().length > 0;
   const hasBracePair =
     draft.content.includes("{") && draft.content.includes("}");
-  const isSeriesJson = detectedSeriesJson && !forceNotesMode;
-  const isJson = (detectedJson || forceJsonMode) && !forceNotesMode;
+  const isSeriesJson = hasContent && detectedSeriesJson && !forceNotesMode;
+  const isJson = hasContent && (detectedJson || forceJsonMode) && !forceNotesMode;
+
+  const nonJsonDiagnosis = useMemo(() => {
+    if (pasteCheckState !== "notes" || isJson || !draft.content.trim()) {
+      return null;
+    }
+    return diagnoseNonLessonJson(draft.content);
+  }, [pasteCheckState, isJson, draft.content]);
 
   const effectiveSection = useMemo(() => {
     if (draft.creatingNewSection && draft.newSectionName.trim()) {
@@ -271,7 +286,9 @@ export function ImportLessonSheet({
     setForceNotesMode(false);
     setForceJsonMode(false);
     setConfirmClear(false);
+    setStagedSeries(null);
     onChangeDraft((prev) => ({ ...prev, content: text, aiDraft: null }));
+    triggerPasteCheck(text);
   };
 
   const handleClearContent = () => {
@@ -628,6 +645,10 @@ export function ImportLessonSheet({
                 setError(null);
                 setForceNotesMode(false);
                 setForceJsonMode(false);
+                setDetectedJson(false);
+                setDetectedSeriesJson(false);
+                setStagedSeries(null);
+                setJsonSuggestedFolder(null);
                 setPasteCheckState("idle");
                 onChangeDraft((prev) => ({ ...prev, content: "", aiDraft: null }));
               }}
@@ -642,28 +663,33 @@ export function ImportLessonSheet({
               onPress={() => {
                 const payload = clipboardJsonHint;
                 setClipboardJsonHint(null);
+                setClipboardIsSeries(false);
                 setForceNotesMode(false);
                 setForceJsonMode(false);
+                setStagedSeries(null);
                 setError(null);
                 onChangeDraft((prev) => ({
                   ...prev,
                   content: payload,
                   aiDraft: null,
                 }));
+                triggerPasteCheck(payload);
               }}
               className="rounded-lg bg-foreground px-3.5 py-3 flex-row items-center justify-between gap-2 active:opacity-85"
             >
-              <View className="flex-1">
+              <View className="flex-1 min-w-0">
                 <Text className="text-xs font-bold text-background">
-                  Lesson JSON found in clipboard
+                  {clipboardIsSeries
+                    ? "Series JSON found in clipboard"
+                    : "Lesson JSON found in clipboard"}
                 </Text>
                 <Text className="text-[11px] text-background/70">
                   Tap here to paste &amp; detect instantly
                 </Text>
               </View>
-              <View className="rounded-md bg-background px-2.5 py-1.5">
+              <View className="shrink-0 rounded-md bg-background px-2.5 py-1.5">
                 <Text className="text-[11px] font-bold text-foreground">
-                  Paste JSON
+                  {clipboardIsSeries ? "Paste Series" : "Paste JSON"}
                 </Text>
               </View>
             </Pressable>
@@ -739,6 +765,11 @@ export function ImportLessonSheet({
             autoCorrect={false}
             spellCheck={false}
             autoCapitalize="none"
+            onFocus={() => {
+              if (draft.content.trim().length === 0) {
+                void checkClipboardForJson();
+              }
+            }}
             onChangeText={(text) => {
               if (text !== draft.content) {
                 setError(null);
@@ -778,10 +809,34 @@ export function ImportLessonSheet({
                 Checking if pasted text is a lesson JSON...
               </Text>
             </View>
-          ) : pasteCheckState === "notes" && !isJson ? (
-            <View className="rounded-lg border border-border bg-background px-3 py-2">
-              <Text className="text-xs text-muted-foreground leading-4">
-                Not a lesson JSON — treated as plain notes. Pick a style below to copy an AI prompt, or tap Save Offline.
+          ) : nonJsonDiagnosis ? (
+            <View
+              className={`rounded-lg border px-3 py-2.5 gap-1 ${
+                nonJsonDiagnosis.kind === "plain_notes"
+                  ? "border-border bg-background"
+                  : "border-foreground bg-background"
+              }`}
+            >
+              <Text
+                className={`text-xs font-semibold leading-4 ${
+                  nonJsonDiagnosis.kind === "plain_notes"
+                    ? "text-muted-foreground"
+                    : "text-foreground"
+                }`}
+              >
+                {nonJsonDiagnosis.kind === "truncated"
+                  ? "Why it wasn't detected: Cut-off JSON"
+                  : nonJsonDiagnosis.kind === "syntax"
+                    ? "Why it wasn't detected: JSON syntax error"
+                    : nonJsonDiagnosis.kind === "missing_schema"
+                      ? "Why it wasn't detected: Missing lesson structure"
+                      : "Plain notes detected"}
+              </Text>
+              <Text className="text-[11px] text-muted-foreground leading-4">
+                {nonJsonDiagnosis.reason}
+              </Text>
+              <Text className="text-[11px] text-foreground/85 leading-4 mt-0.5">
+                {`What to do: ${nonJsonDiagnosis.action}`}
               </Text>
             </View>
           ) : null}

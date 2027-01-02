@@ -1,5 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { PanResponder, Pressable, ScrollView, Text as RNText, View } from "react-native";
+import {
+  PanResponder,
+  Pressable,
+  ScrollView,
+  Text as RNText,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -133,11 +140,21 @@ export const LessonRenderer = React.memo(function LessonRenderer({
                 >
                   {block.heading}
                 </Text>
-                {block.cards.map((card, cardIdx) => (
+                {block.cards.map((card, cardIdx) => {
+                  const stackCardHeader =
+                    Boolean(card.badge) &&
+                    card.title.length + (card.badge?.length ?? 0) > 32;
+                  return (
                   <Card key={`${key}-card-${cardIdx}`} className="p-4 bg-card border-border">
-                    <View className="flex-row items-start justify-between gap-2">
-                      <View className="flex-row items-start gap-2.5 flex-1">
-                        <View className="mt-0.5">
+                    <View
+                      className={
+                        stackCardHeader
+                          ? "gap-1.5 items-start"
+                          : "flex-row items-start justify-between gap-2"
+                      }
+                    >
+                      <View className="flex-row items-start gap-2.5 flex-1 min-w-0">
+                        <View className="mt-0.5 shrink-0">
                           <TopicIcon
                             icon={card.icon}
                             text={`${card.title} ${card.summary}`}
@@ -145,12 +162,14 @@ export const LessonRenderer = React.memo(function LessonRenderer({
                             color="#FFFFFF"
                           />
                         </View>
-                        <Text className="flex-1 text-base font-semibold text-foreground">
+                        <Text className="flex-1 min-w-0 text-base font-semibold text-foreground">
                           {card.title}
                         </Text>
                       </View>
                       {card.badge ? (
-                        <Badge variant="outline">{card.badge}</Badge>
+                        <View className="shrink-0 max-w-full">
+                          <Badge variant="outline">{card.badge}</Badge>
+                        </View>
                       ) : null}
                     </View>
                     <FormattedText
@@ -184,31 +203,37 @@ export const LessonRenderer = React.memo(function LessonRenderer({
                           return (
                             <View
                               key={`${key}-card-${cardIdx}-chk-${rIdx}`}
-                              className="flex-row items-center justify-between gap-2"
+                              className="flex-row items-start justify-between gap-2"
                               style={{ opacity: excluded ? 0.45 : 1 }}
                             >
-                              <View className="flex-row items-center gap-2 flex-1">
-                                <TopicIcon
-                                  icon={row.icon}
-                                  text={row.label}
-                                  size={13}
-                                  color={excluded ? "#71717A" : "#FFFFFF"}
-                                />
+                              <View className="flex-row items-start gap-2 flex-1 min-w-0">
+                                <View className="shrink-0 pt-0.5">
+                                  <TopicIcon
+                                    icon={row.icon}
+                                    text={row.label}
+                                    size={13}
+                                    color={excluded ? "#71717A" : "#FFFFFF"}
+                                  />
+                                </View>
                                 <Text
                                   style={
                                     excluded
                                       ? { textDecorationLine: "line-through" }
                                       : undefined
                                   }
-                                  className="text-xs font-medium text-foreground flex-1"
+                                  className="text-xs font-medium text-foreground flex-1 min-w-0 leading-4"
                                 >
                                   {row.label}
                                 </Text>
                               </View>
                               {row.status === "included" ? (
-                                <Check size={13} color="#FFFFFF" />
+                                <View className="shrink-0 pt-0.5">
+                                  <Check size={13} color="#FFFFFF" />
+                                </View>
                               ) : row.status === "excluded" ? (
-                                <X size={13} color="#71717A" />
+                                <View className="shrink-0 pt-0.5">
+                                  <X size={13} color="#71717A" />
+                                </View>
                               ) : null}
                             </View>
                           );
@@ -216,8 +241,14 @@ export const LessonRenderer = React.memo(function LessonRenderer({
                       </View>
                     ) : null}
                     {card.diff && card.diff.length > 0 ? (
-                      <View className="mt-3 rounded-md border border-border bg-background p-3 gap-1">
-                        {card.diff.map((line, dIdx) => {
+                      <View className="mt-3 rounded-md border border-border bg-background overflow-hidden">
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={{ padding: 12, gap: 4 }}
+                        >
+                          <View className="gap-1">
+                            {card.diff.map((line, dIdx) => {
                           const isRemoved = line.trimStart().startsWith("-");
                           const isAdded = line.trimStart().startsWith("+");
                           return (
@@ -236,25 +267,37 @@ export const LessonRenderer = React.memo(function LessonRenderer({
                             </Text>
                           );
                         })}
+                          </View>
+                        </ScrollView>
                       </View>
                     ) : null}
                     {card.command ? (
-                      <View className="mt-3 rounded-md border border-border bg-background p-3">
-                        <Text
-                          style={{ fontFamily: "monospace" }}
-                          className="text-xs text-foreground"
+                      <View className="mt-3 rounded-md border border-border bg-background overflow-hidden">
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 10,
+                          }}
                         >
-                          $ {card.command}
-                        </Text>
+                          <Text
+                            style={{ fontFamily: "monospace" }}
+                            className="text-xs text-foreground"
+                          >
+                            $ {card.command}
+                          </Text>
+                        </ScrollView>
                         {card.effect ? (
-                          <Text className="text-xs text-muted-foreground mt-1.5">
+                          <Text className="text-xs text-muted-foreground px-3 pb-2.5">
                             → {card.effect}
                           </Text>
                         ) : null}
                       </View>
                     ) : null}
                   </Card>
-                ))}
+                  );
+                })}
               </View>
             );
 
@@ -434,16 +477,18 @@ function FlashcardsView({
 
   return (
     <Card className="p-4 bg-card border-border">
-      <View className="flex-row items-center justify-between mb-3">
+      <View className="flex-row items-start justify-between gap-2 mb-3">
         <Text
           variant="small"
-          className="uppercase tracking-widest text-muted-foreground"
+          className="uppercase tracking-widest text-muted-foreground flex-1 min-w-0"
         >
           {block.heading}
         </Text>
-        <Badge variant="outline">
-          {`${index + 1} / ${block.cards.length}`}
-        </Badge>
+        <View className="shrink-0">
+          <Badge variant="outline">
+            {`${index + 1} / ${block.cards.length}`}
+          </Badge>
+        </View>
       </View>
 
       <Animated.View {...panResponder.panHandlers} style={cardAnimatedStyle}>
@@ -508,16 +553,18 @@ function TerminalSimView({
 
   return (
     <Card className="p-4 bg-card border-border">
-      <View className="flex-row items-center justify-between mb-3">
+      <View className="flex-row items-start justify-between gap-2 mb-3">
         <Text
           variant="small"
-          className="uppercase tracking-widest text-muted-foreground"
+          className="uppercase tracking-widest text-muted-foreground flex-1 min-w-0"
         >
           {block.heading}
         </Text>
-        <Badge variant="outline">
-          {`${stepIdx + 1} / ${block.steps.length}`}
-        </Badge>
+        <View className="shrink-0">
+          <Badge variant="outline">
+            {`${stepIdx + 1} / ${block.steps.length}`}
+          </Badge>
+        </View>
       </View>
 
       <CardContent className="py-0">
@@ -795,14 +842,16 @@ function StepTimelineView({
               </View>
 
               <View className={`flex-1 ${isLast ? "pb-1" : "pb-5"}`}>
-                <View className="flex-row items-center gap-2">
-                  <TopicIcon
-                    icon={step.icon}
-                    text={`${step.title} ${step.detail}`}
-                    size={14}
-                    color="#A1A1AA"
-                  />
-                  <Text className="flex-1 text-sm font-semibold text-foreground">
+                <View className="flex-row items-start gap-2">
+                  <View className="shrink-0 pt-0.5">
+                    <TopicIcon
+                      icon={step.icon}
+                      text={`${step.title} ${step.detail}`}
+                      size={14}
+                      color="#A1A1AA"
+                    />
+                  </View>
+                  <Text className="flex-1 min-w-0 text-sm font-semibold text-foreground">
                     {step.title}
                   </Text>
                 </View>
@@ -811,18 +860,27 @@ function StepTimelineView({
                   className="text-sm text-muted-foreground mt-1 leading-5"
                 />
                 {step.code ? (
-                  <View className="mt-2.5 rounded-md border border-border bg-background p-3">
+                  <View className="mt-2.5 rounded-md border border-border bg-background overflow-hidden">
                     {step.codeLabel ? (
-                      <Text className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1">
+                      <Text className="text-[10px] uppercase tracking-widest text-muted-foreground px-3 pt-2.5">
                         {step.codeLabel}
                       </Text>
                     ) : null}
-                    <Text
-                      style={{ fontFamily: "monospace" }}
-                      className="text-xs text-foreground leading-5"
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{
+                        paddingHorizontal: 12,
+                        paddingVertical: step.codeLabel ? 8 : 12,
+                      }}
                     >
-                      {step.code}
-                    </Text>
+                      <Text
+                        style={{ fontFamily: "monospace" }}
+                        className="text-xs text-foreground leading-5"
+                      >
+                        {step.code}
+                      </Text>
+                    </ScrollView>
                   </View>
                 ) : null}
               </View>
@@ -898,18 +956,20 @@ function QuizCardView({
 
   return (
     <Card className="p-4 bg-card border-border">
-      <View className="flex-row items-center justify-between mb-4">
+      <View className="flex-row items-start justify-between gap-2 mb-4">
         <Text
           variant="small"
-          className="uppercase tracking-widest text-muted-foreground flex-1 pr-2"
+          className="uppercase tracking-widest text-muted-foreground flex-1 min-w-0 pr-1"
         >
           {block.heading}
         </Text>
-        <Badge variant="outline">
-          {checked
-            ? `${correctCount}/${totalCount} correct`
-            : `${answeredCount}/${totalCount} answered`}
-        </Badge>
+        <View className="shrink-0">
+          <Badge variant="outline">
+            {checked
+              ? `${correctCount}/${totalCount} correct`
+              : `${answeredCount}/${totalCount} answered`}
+          </Badge>
+        </View>
       </View>
 
       <View className="gap-5">
@@ -1030,16 +1090,24 @@ function CalloutCardView({
         isHighContrast ? "border-foreground" : "border-border"
       }`}
     >
-      <View className="flex-row items-center justify-between gap-2">
-        <View className="flex-row items-center gap-2 flex-1">
-          {renderIcon()}
-          <Text className="text-sm font-semibold text-foreground flex-1">
+      <View
+        className={
+          block.heading.length + variantLabel.length > 30
+            ? "gap-1.5 items-start"
+            : "flex-row items-start justify-between gap-2"
+        }
+      >
+        <View className="flex-row items-start gap-2 flex-1 min-w-0">
+          <View className="shrink-0 pt-0.5">{renderIcon()}</View>
+          <Text className="text-sm font-semibold text-foreground flex-1 min-w-0">
             {block.heading}
           </Text>
         </View>
-        <Badge variant={isHighContrast ? "default" : "outline"}>
-          {variantLabel}
-        </Badge>
+        <View className="shrink-0 max-w-full">
+          <Badge variant={isHighContrast ? "default" : "outline"}>
+            {variantLabel}
+          </Badge>
+        </View>
       </View>
 
       <FormattedText
@@ -1074,13 +1142,36 @@ function CalloutCardView({
   );
 }
 
+function hasDenseComparePanel(
+  panels: Extract<LessonBlock, { type: "visual_compare" }>["panels"]
+): boolean {
+  return panels.some((panel) => {
+    if (panel.title.length > 18) return true;
+    if (panel.badge && panel.badge.length > 12) return true;
+    if (panel.code) {
+      const longestLine = panel.code
+        .split("\n")
+        .reduce((max, line) => Math.max(max, line.length), 0);
+      if (longestLine > 18) return true;
+    }
+    return panel.rows.some(
+      (row) => row.label.length > 22 || Boolean(row.detail)
+    );
+  });
+}
+
 function VisualCompareView({
   block,
 }: {
   block: Extract<LessonBlock, { type: "visual_compare" }>;
 }) {
-  const isSideBySide =
+  const { width: windowWidth } = useWindowDimensions();
+  const wantsSideBySide =
     block.layout === "side_by_side" && block.panels.length === 2;
+  const isSideBySide =
+    wantsSideBySide &&
+    windowWidth >= 360 &&
+    (windowWidth >= 520 || !hasDenseComparePanel(block.panels));
 
   return (
     <Card className="p-4 bg-card border-border gap-3">
@@ -1098,80 +1189,122 @@ function VisualCompareView({
       ) : null}
 
       <View className={isSideBySide ? "flex-row gap-2.5" : "gap-3"}>
-        {block.panels.map((panel, pIdx) => (
-          <View
-            key={`vc-panel-${pIdx}`}
-            className={`rounded-xl border bg-background p-3.5 gap-2.5 ${
-              isSideBySide ? "flex-1" : ""
-            } ${panel.verdict === "good" ? "border-foreground" : "border-border"}`}
-          >
-            <View className="flex-row flex-wrap items-center justify-between gap-2">
-              <Text className="text-sm font-bold text-foreground flex-1">
-                {panel.title}
-              </Text>
-              {panel.badge ? (
-                <Badge variant={panel.verdict === "good" ? "default" : "outline"}>
-                  {panel.badge}
-                </Badge>
-              ) : null}
-            </View>
+        {block.panels.map((panel, pIdx) => {
+          const stackHeader =
+            isSideBySide ||
+            (Boolean(panel.badge) &&
+              panel.title.length + (panel.badge?.length ?? 0) > 30);
 
-            {panel.code ? (
-              <View className="rounded-md border border-border bg-card px-3 py-2">
+          return (
+            <View
+              key={`vc-panel-${pIdx}`}
+              className={`rounded-xl border bg-background gap-2.5 ${
+                isSideBySide ? "flex-1 min-w-0 p-3" : "p-3.5"
+              } ${
+                panel.verdict === "good"
+                  ? "border-foreground"
+                  : "border-border"
+              }`}
+            >
+              <View
+                className={
+                  stackHeader
+                    ? "gap-1.5 items-start"
+                    : "flex-row items-start justify-between gap-2"
+                }
+              >
                 <Text
-                  style={{ fontFamily: "monospace" }}
-                  className="text-xs text-foreground"
+                  className={
+                    stackHeader
+                      ? "text-sm font-bold text-foreground"
+                      : "text-sm font-bold text-foreground flex-1 min-w-0"
+                  }
                 >
-                  {panel.code}
+                  {panel.title}
                 </Text>
-              </View>
-            ) : null}
-
-            <View className="gap-2 pt-0.5">
-              {panel.rows.map((row, rIdx) => {
-                const excluded = row.status === "excluded";
-                return (
-                  <View
-                    key={`vc-row-${pIdx}-${rIdx}`}
-                    className="flex-row items-center justify-between gap-2"
-                    style={{ opacity: excluded ? 0.45 : 1 }}
-                  >
-                    <View className="flex-row items-center gap-2 flex-1">
-                      <TopicIcon
-                        icon={row.icon}
-                        text={row.label}
-                        size={14}
-                        color={excluded ? "#71717A" : "#FFFFFF"}
-                      />
-                      <View className="flex-1">
-                        <Text
-                          style={
-                            excluded
-                              ? { textDecorationLine: "line-through" }
-                              : undefined
-                          }
-                          className="text-xs font-medium text-foreground"
-                        >
-                          {row.label}
-                        </Text>
-                        {row.detail ? (
-                          <Text className="text-[11px] text-muted-foreground">
-                            {row.detail}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-                    {row.status === "included" ? (
-                      <Check size={14} color="#FFFFFF" />
-                    ) : row.status === "excluded" ? (
-                      <X size={14} color="#71717A" />
-                    ) : null}
+                {panel.badge ? (
+                  <View className="shrink-0 max-w-full">
+                    <Badge
+                      variant={panel.verdict === "good" ? "default" : "outline"}
+                    >
+                      {panel.badge}
+                    </Badge>
                   </View>
-                );
-              })}
+                ) : null}
+              </View>
+
+              {panel.code ? (
+                <View className="rounded-md border border-border bg-card overflow-hidden">
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <Text
+                      style={{ fontFamily: "monospace" }}
+                      className="text-xs text-foreground leading-5"
+                    >
+                      {panel.code}
+                    </Text>
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              <View className="gap-2 pt-0.5">
+                {panel.rows.map((row, rIdx) => {
+                  const excluded = row.status === "excluded";
+                  return (
+                    <View
+                      key={`vc-row-${pIdx}-${rIdx}`}
+                      className="flex-row items-start justify-between gap-2"
+                      style={{ opacity: excluded ? 0.45 : 1 }}
+                    >
+                      <View className="flex-row items-start gap-2 flex-1 min-w-0">
+                        <View className="shrink-0 pt-0.5">
+                          <TopicIcon
+                            icon={row.icon}
+                            text={row.label}
+                            size={14}
+                            color={excluded ? "#71717A" : "#FFFFFF"}
+                          />
+                        </View>
+                        <View className="flex-1 min-w-0">
+                          <Text
+                            style={
+                              excluded
+                                ? { textDecorationLine: "line-through" }
+                                : undefined
+                            }
+                            className="text-xs font-medium text-foreground leading-4"
+                          >
+                            {row.label}
+                          </Text>
+                          {row.detail ? (
+                            <Text className="text-[11px] text-muted-foreground leading-4 mt-0.5">
+                              {row.detail}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      {row.status === "included" ? (
+                        <View className="shrink-0 pt-0.5">
+                          <Check size={14} color="#FFFFFF" />
+                        </View>
+                      ) : row.status === "excluded" ? (
+                        <View className="shrink-0 pt-0.5">
+                          <X size={14} color="#71717A" />
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
     </Card>
   );
@@ -1195,20 +1328,33 @@ function SlotLanesView({
         {block.lanes.map((lane, lIdx) => {
           const isActive = lane.highlight === "active";
           const isDim = lane.highlight === "dim";
+          const stackLaneHeader =
+            Boolean(lane.badge) &&
+            lane.label.length + (lane.badge?.length ?? 0) > 30;
           return (
             <View key={`sl-lane-${lIdx}`} className="gap-2">
-              <View className="flex-row items-center justify-between gap-2">
+              <View
+                className={
+                  stackLaneHeader
+                    ? "gap-1.5 items-start"
+                    : "flex-row items-start justify-between gap-2"
+                }
+              >
                 <Text
-                  className={`text-sm font-semibold flex-1 ${
+                  className={`text-sm font-semibold ${
+                    stackLaneHeader ? "" : "flex-1 min-w-0"
+                  } ${
                     isDim ? "text-muted-foreground" : "text-foreground"
                   }`}
                 >
                   {lane.label}
                 </Text>
                 {lane.badge ? (
-                  <Badge variant={isActive ? "default" : "outline"}>
-                    {lane.badge}
-                  </Badge>
+                  <View className="shrink-0 max-w-full">
+                    <Badge variant={isActive ? "default" : "outline"}>
+                      {lane.badge}
+                    </Badge>
+                  </View>
                 ) : null}
               </View>
 
@@ -1255,7 +1401,27 @@ function CardGridView({
 }: {
   block: Extract<LessonBlock, { type: "card_grid" }>;
 }) {
-  const cols = block.columns ?? 2;
+  const { width: windowWidth } = useWindowDimensions();
+  const requestedCols = block.columns ?? 2;
+  const hasDenseThreeColItem =
+    requestedCols === 3 &&
+    block.items.some(
+      (item) => item.title.length > 10 || (item.badge?.length ?? 0) > 8
+    );
+  const hasDenseTwoColItem =
+    block.items.some(
+      (item) => item.title.length > 18 || (item.badge?.length ?? 0) > 12
+    );
+  const cols =
+    windowWidth < 360 && requestedCols > 1
+      ? 1
+      : requestedCols === 3 && windowWidth < 430 && hasDenseThreeColItem
+        ? hasDenseTwoColItem
+          ? 1
+          : 2
+        : requestedCols === 2 && windowWidth < 430 && hasDenseTwoColItem
+          ? 1
+          : requestedCols;
   const rows: Array<typeof block.items> = [];
   for (let i = 0; i < block.items.length; i += cols) {
     rows.push(block.items.slice(i, i + cols));
@@ -1289,7 +1455,7 @@ function CardGridView({
               return (
                 <View
                   key={`cg-cell-${rIdx}-${cIdx}`}
-                  className={`flex-1 rounded-xl border ${
+                  className={`flex-1 min-w-0 rounded-xl border ${
                     cols === 3 ? "p-2.5" : "p-3"
                   } items-center justify-center gap-1 ${
                     isActive

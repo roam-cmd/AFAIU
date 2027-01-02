@@ -45,12 +45,12 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.52",
+      "releaseLabel": "v1.1.53",
       "releaseNotes": [
-        "Added Split into Series on Add Lesson (paired with all 7 Lesson Style Blueprints) with Auto (2–6), 3, 4, or 5 part options and automatic multi-lesson JSON detection.",
-        "Added Split into Smaller Lessons on existing lessons using AI Split, Copy Split Prompt + Paste Series JSON, or instant Offline Split.",
-        "New series checklist preview lets you pick which parts to save, choose an existing folder or create a new dedicated folder, and Replace Original (default) or Keep Original.",
-        "Split lessons are automatically titled Part 1/N · Title, saved Unread, chained in order on the Journey map, and gain Previous Part / Next Part navigation buttons inside Lesson Detail."
+        "Comparison cards, 2/3-column grids, callouts, slot lanes, micro-cards, flashcards, terminal sims, and quiz headers now auto-stack or wrap cleanly on phone screens with zero crushed titles.",
+        "Added horizontal scrolling to comparison, timeline, diff, and command code snippets plus improved checklist icon alignment.",
+        "Fixed a bug where the Series JSON detected badge could linger after clearing the Add Lesson box, and refreshed the 1-tap clipboard banner (now labeled Series JSON found) whenever you tap into an empty box.",
+        "Added clear diagnostics explaining why pasted text was not detected as JSON (cut-off JSON, syntax error, missing lesson structure, or plain notes) and exactly what to do next."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

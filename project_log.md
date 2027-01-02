@@ -901,3 +901,33 @@
   - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit test covering `stripExistingPartPrefix`, `formatSeriesPartTitle`, `buildLessonSeriesPromptTemplate`, `looksLikeLessonSeriesJsonPayload`, `normalizeFlexibleSeriesJson` (object + array), `splitMarkdownIntoConceptSeries`, and `splitExistingConceptOffline`.
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`31/31` passed), `npx expo export --platform android` (`3761` modules bundled cleanly).
 - **Next steps:** Run `--update` whenever ready to publish via OTA.
+
+
+## 2027-01-02 — Fix Cramped `visual_compare` Side-by-Side Layout on Mobile
+- **What changed:**
+  - **Auto-stacking & header fix (`apps/mobile/src/components/lessons/LessonRenderer.tsx`):**
+    - Added `hasDenseComparePanel()` and `useWindowDimensions()` in `VisualCompareView` so `side_by_side` blocks automatically stack vertically full-width on phone screens (`< 520dp`) when panels contain longer titles (`> 18` chars), badges (`> 12` chars), code lines (`> 18` chars), row labels (`> 22` chars), or row details (and always on `< 360dp`).
+    - Compact short-label comparisons remain side-by-side with headers stacked vertically (`gap-1.5 items-start`), and stacked panels with long `title + badge` (`> 30` chars) also stack the badge cleanly under the title so titles never get squeezed into vertical character-by-character columns.
+    - Wrapped panel `code` snippets in a horizontal `ScrollView` (`showsHorizontalScrollIndicator={false}`) to prevent awkward mid-command line breaks.
+    - Updated checklist rows to `items-start` with `shrink-0` on icons and `Check`/`X` markers plus `min-w-0 flex-1` on text containers so wrapped lines stay neatly aligned.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`31/31` passed), `npx expo export --platform android` (`3761` modules bundled cleanly).
+- **Next steps:** Run `--update` to publish via OTA (no `.apk` rebuild needed).
+
+
+## 2027-01-02 — Full Lesson Layout Audit, Stale Series Badge Fix & Non-JSON Diagnostics (`v1.1.53`)
+- **What changed:**
+  - **Full header/grid/code audit (`apps/mobile/src/components/lessons/LessonRenderer.tsx`):**
+    - `micro_cards`, `CalloutCardView`, and `SlotLanesView`: stack badge below title when combined text exceeds ~30–32 chars; otherwise use `items-start`, `min-w-0 flex-1`, and `shrink-0` on badges.
+    - `FlashcardsView`, `TerminalSimView`, and `QuizCardView`: added `flex-1 min-w-0` on headings and `shrink-0` on counter badges so long headings cannot push badges off-screen.
+    - `CardGridView`: auto-reduces dense 3-column / 2-column grids on narrow phones (`< 430dp` / `< 360dp`) so titles and badges stay readable.
+    - `StepTimelineView`, `micro_cards` diffs/commands, and `micro_cards` checklists: wrapped code/diff/command lines in horizontal `ScrollView` and aligned checklist icons/markers to `items-start` with `shrink-0`.
+  - **Series paste & stale badge fix (`apps/mobile/src/components/lessons/ImportLessonSheet.tsx`):**
+    - Fixed missing `setDetectedSeriesJson(false)` reset on empty input / `Clear`, guarded `isSeriesJson`/`isJson` on non-empty content, and cleared `stagedSeries` on reset.
+    - Refreshed clipboard detection on `Input` `onFocus` and labeled the 1-tap banner **`Series JSON found in clipboard`** (`Paste Series`) vs **`Lesson JSON found in clipboard`**.
+    - Triggered `triggerPasteCheck()` immediately after tapping `Paste` or the clipboard banner.
+  - **Non-JSON diagnostic helper (`apps/mobile/src/schemas/lesson.ts`, `ImportLessonSheet.tsx`):**
+    - Added `diagnoseNonLessonJson()` to classify pasted non-JSON text as `truncated`, `syntax`, `missing_schema`, or `plain_notes` and display both **why** detection failed and **what to do next**.
+  - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit test covering all 4 `diagnoseNonLessonJson()` cases.
+  - **OTA metadata (`apps/mobile/app.json`):** Updated `v1.1.53` release notes (`expo.version` unchanged at `"1.1.0"`).
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`32/32` passed), `npx expo export --platform android` (`3761` modules bundled cleanly).
+- **Next steps:** Publish `v1.1.53` via `eas-cli update --branch preview`.
