@@ -75,6 +75,7 @@ import {
   listConceptLinks,
   listConcepts,
   listSections,
+  moveConceptsToCategory,
   removeConceptLink,
   renameSection,
   saveActiveClockState,
@@ -993,6 +994,26 @@ function AfaiuApp() {
     }
   };
 
+  const handleMoveConcepts = async (
+    conceptIds: string[],
+    targetCategory: string
+  ) => {
+    if (conceptIds.length === 0 || !targetCategory.trim()) return;
+    const finalCategory = await moveConceptsToCategory(
+      conceptIds,
+      targetCategory
+    );
+    const [updatedConcepts, updatedSections] = await Promise.all([
+      listConcepts(),
+      listSections(),
+    ]);
+    setConcepts(updatedConcepts);
+    setSections(updatedSections);
+    if (mode === "detail" && finalCategory) {
+      patchTopNav({ activeSectionName: finalCategory });
+    }
+  };
+
   const handleConnectLesson = async (
     currentConceptId: string,
     otherConceptId: string,
@@ -1040,7 +1061,7 @@ function AfaiuApp() {
   };
 
   const handleRenameSection = async (
-    sectionId: string,
+    sectionId: string | null,
     oldName: string,
     newName: string,
     description: string
@@ -1057,7 +1078,10 @@ function AfaiuApp() {
     }
   };
 
-  const handleDeleteSection = async (sectionId: string, sectionName: string) => {
+  const handleDeleteSection = async (
+    sectionId: string | null,
+    sectionName: string
+  ) => {
     await deleteSectionAndLessons(sectionId, sectionName);
     const [updatedConcepts, updatedSections] = await Promise.all([
       listConcepts(),
@@ -1551,6 +1575,9 @@ function AfaiuApp() {
               activeSectionName,
             });
           }}
+          onMoveConcept={(conceptId, targetCategory) =>
+            handleMoveConcepts([conceptId], targetCategory)
+          }
           onStartFocusTimer={() => {
             setClockPrefillTarget({
               sectionName: activeConcept.category,
@@ -1633,10 +1660,20 @@ function AfaiuApp() {
         <SectionDetailScreen
           sectionName={activeSectionName}
           concepts={sectionConcepts}
+          allConcepts={concepts}
+          allSections={sections}
+          existingSections={sectionNameList}
           studiedSeconds={clockAnalytics.secondsBySection.get(activeSectionName) ?? 0}
           onBack={() => {
             popNav();
           }}
+          onOpenSubfolder={(subfolderName) => {
+            pushNav({ mode: "section", activeSectionName: subfolderName });
+          }}
+          onCreateSubfolder={async (fullFolderName, description) => {
+            await handleCreateSection(fullFolderName, description);
+          }}
+          onMoveConcepts={handleMoveConcepts}
           onStartFocusTimer={() => {
             setClockPrefillTarget({
               sectionName: activeSectionName,

@@ -1125,10 +1125,10 @@ export const UserImportSeriesSchema = z.object({
   seriesTitle: z.string().min(1),
   category: z.string().min(1),
   sectionReason: z.string().optional(),
-  lessons: z.array(UserImportConceptSchema).min(2).max(10),
+  lessons: z.array(UserImportConceptSchema).min(2).max(15),
 });
 
-export type SeriesPartCount = "auto" | 3 | 4 | 5;
+export type SeriesPartCount = "auto" | 3 | 4 | 5 | 6 | 7 | 8;
 export type UserImportSeries = z.infer<typeof UserImportSeriesSchema>;
 
 const EXISTING_PART_PREFIX_RE =
@@ -1224,7 +1224,7 @@ export function normalizeFlexibleSeriesJson(decoded: unknown): UserImportSeries 
     return UserImportSeriesSchema.parse({
       seriesTitle: baseTitle,
       category,
-      lessons: lessons.slice(0, 10).map((l) => ({
+      lessons: lessons.slice(0, 15).map((l) => ({
         ...l,
         category: l.category || category,
       })),
@@ -1252,7 +1252,7 @@ export function normalizeFlexibleSeriesJson(decoded: unknown): UserImportSeries 
     asString(root.tier) ??
     "General";
 
-  const lessons = rawList.slice(0, 10).map((item) => {
+  const lessons = rawList.slice(0, 15).map((item) => {
     const normalized = normalizeFlexibleLessonJson(item);
     return {
       ...normalized,
@@ -1290,7 +1290,7 @@ export function buildLessonSeriesPromptTemplate(
 
   const countInstruction =
     partCount === "auto"
-      ? `Choose the ideal number of parts (between 2 and 6) so EACH lesson teaches ONE crisp, Feynman-sized mental model a student can explain back in 2–3 sentences.`
+      ? `Choose the ideal number of parts (between 2 and 10) so EACH lesson teaches ONE crisp, Feynman-sized mental model a student can explain back in 2–3 sentences.`
       : `Break the material into EXACTLY ${partCount} progressive parts so EACH lesson teaches ONE crisp, Feynman-sized mental model a student can explain back in 2–3 sentences.`;
 
   const { modeInstruction, completenessRule, allowedBlocksLine, blocksSnippet } =

@@ -1,10 +1,30 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInRight } from "react-native-reanimated";
-import { ArrowDown, ArrowUp, Check, Clock, Plus, Search, Trash2, X } from "lucide-react-native";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronRight,
+  Clock,
+  Folder,
+  FolderInput,
+  FolderPlus,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react-native";
 import { Badge } from "@/components/ui/badge";
+import { MoveToFolderCard } from "@/components/lessons/MoveToFolderCard";
 import { InlineConfirmCard } from "@/components/ui/inline-confirm-card";
 import { formatStudyDuration } from "@/services/clockEngine";
+import {
+  formatFolderPath,
+  getSubfoldersForParent,
+  parseFolderPath,
+} from "@/services/folderPaths";
+import type { Section } from "@/schemas/lesson";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -32,9 +52,15 @@ export type FolderStatusFilter = "all" | "unread" | "completed" | "due";
 interface SectionDetailScreenProps {
   sectionName: string;
   concepts: ConceptWithProgress[];
+  allConcepts?: ConceptWithProgress[];
+  allSections?: Section[];
+  existingSections?: string[];
   studiedSeconds?: number;
   onBack: () => void;
   onOpenConcept: (slug: string) => void;
+  onOpenSubfolder?: (subfolderName: string) => void;
+  onCreateSubfolder?: (fullFolderName: string, description: string) => Promise<void>;
+  onMoveConcepts?: (conceptIds: string[], targetCategory: string) => Promise<void>;
   onReorderConcepts: (orderedIds: string[]) => Promise<void>;
   onBulkDeleteConcepts?: (conceptIds: string[]) => Promise<void>;
   onAddLessonHere: () => void;
@@ -65,9 +91,15 @@ function isValidSortMode(val: string | null): val is FolderSortMode {
 export function SectionDetailScreen({
   sectionName,
   concepts,
+  allConcepts = [],
+  allSections = [],
+  existingSections = [],
   studiedSeconds = 0,
   onBack,
   onOpenConcept,
+  onOpenSubfolder,
+  onCreateSubfolder,
+  onMoveConcepts,
   onReorderConcepts,
   onBulkDeleteConcepts,
   onAddLessonHere,
@@ -83,8 +115,55 @@ export function SectionDetailScreen({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMoving, setBulkMoving] = useState(false);
+  const [creatingSubfolder, setCreatingSubfolder] = useState(false);
+  const [subfolderNameDraft, setSubfolderNameDraft] = useState("");
+  const [savingSubfolder, setSavingSubfolder] = useState(false);
 
   const selectionMode = selectedIds.length > 0;
+  const parsedPath = useMemo(() => parseFolderPath(sectionName), [sectionName]);
+
+  const subfolders = useMemo(() => {
+    if (parsedPath.isSubfolder) return [];
+    const byName = new Map<
+      string,
+      { id: string | null; name: string; description: string; total: number; completed: number }
+    >();
+    for (const sec of allSections) {
+      byName.set(sec.name, {
+        id: sec.id,
+        name: sec.name,
+        description: sec.description ?? "",
+        total: 0,
+        completed: 0,
+      });
+    }
+    for (const c of allConcepts) {
+      const existing = byName.get(c.category) ?? {
+        id: null,
+        name: c.category,
+        description: "",
+        total: 0,
+        completed: 0,
+      };
+      existing.total += 1;
+      if (c.completedAt !== null) existing.completed += 1;
+      byName.set(c.category, existing);
+    }
+    return getSubfoldersForParent(Array.from(byName.values()), sectionName);
+  }, [parsedPath.isSubfolder, allSections, allConcepts, sectionName]);
+
+  const subfolderDueMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (subfolders.length === 0) return map;
+    for (const c of allConcepts) {
+      if (isReviewDue(c.nextReviewAt)) {
+        map.set(c.category, (map.get(c.category) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [subfolders.length, allConcepts]);
 
   useEffect(() => {
     let cancelled = false;
@@ -94,6 +173,9 @@ export function SectionDetailScreen({
     setSearchQuery("");
     setSelectedIds([]);
     setConfirmingBulkDelete(false);
+    setBulkMoveOpen(false);
+    setCreatingSubfolder(false);
+    setSubfolderNameDraft("");
     void getAppMeta(metaKey).then((saved) => {
       if (!cancelled) {
         const next = isValidSortMode(saved) ? saved : "custom";
@@ -262,15 +344,34 @@ export function SectionDetailScreen({
           </View>
 
           <View className="flex-row flex-wrap items-center justify-between gap-2">
-            <Text variant="h2" className="text-foreground flex-1">
-              {sectionName}
-            </Text>
+            <View className="flex-1 min-w-0">
+              {parsedPath.isSubfolder && parsedPath.parent ? (
+                <Text
+                  style={{ fontFamily: "monospace" }}
+                  className="text-[11px] uppercase tracking-widest text-muted-foreground mb-0.5"
+                >
+                  {`${parsedPath.parent} /`}
+                </Text>
+              ) : null}
+              <Text variant="h2" className="text-foreground">
+                {parsedPath.isSubfolder ? parsedPath.child : sectionName}
+              </Text>
+            </View>
             {studiedSeconds > 0 ? (
               <Badge variant="outline">
                 {`Studied ${formatStudyDuration(studiedSeconds)}`}
               </Badge>
             ) : null}
           </View>
+          {subfolders.length > 0 ? (
+            <Text className="text-xs text-muted-foreground mt-1">
+              {`${subfolders.length} subfolder${subfolders.length === 1 ? "" : "s"}${
+                concepts.length > 0
+                  ? ` · ${concepts.length} direct lesson${concepts.length === 1 ? "" : "s"}`
+                  : ""
+              }`}
+            </Text>
+          ) : null}
           <View className="flex-row items-center gap-3 mt-3">
             <View className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
               <View
@@ -285,6 +386,129 @@ export function SectionDetailScreen({
         </View>
 
         <View className="px-5 pt-4 gap-3.5">
+          {/* Subfolders Section (1-level hierarchy) */}
+          {!parsedPath.isSubfolder && (subfolders.length > 0 || onCreateSubfolder) ? (
+            <View className="gap-2">
+              <View className="flex-row items-center justify-between gap-2">
+                <Text
+                  style={{ fontFamily: "monospace" }}
+                  className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground"
+                >
+                  {subfolders.length > 0
+                    ? `Subfolders (${subfolders.length})`
+                    : "Subfolders"}
+                </Text>
+                {onCreateSubfolder ? (
+                  <Pressable
+                    onPress={() => setCreatingSubfolder((prev) => !prev)}
+                    className="flex-row items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 active:opacity-80"
+                  >
+                    <FolderPlus size={12} color="#FFFFFF" />
+                    <Text className="text-[11px] font-semibold text-foreground">
+                      {creatingSubfolder ? "Close" : "New Subfolder"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {creatingSubfolder && onCreateSubfolder ? (
+                <Card className="p-3.5 border-foreground bg-card gap-2.5">
+                  <Input
+                    autoFocus
+                    value={subfolderNameDraft}
+                    onChangeText={setSubfolderNameDraft}
+                    placeholder={`Subfolder inside ${sectionName} (e.g. EC2)`}
+                  />
+                  {subfolderNameDraft.trim() ? (
+                    <Text className="text-[11px] text-muted-foreground">
+                      {`Creates: ${formatFolderPath(sectionName, subfolderNameDraft)}`}
+                    </Text>
+                  ) : null}
+                  <View className="flex-row gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1"
+                      disabled={savingSubfolder}
+                      onPress={() => {
+                        setCreatingSubfolder(false);
+                        setSubfolderNameDraft("");
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="default"
+                      size="sm"
+                      className="flex-1"
+                      loading={savingSubfolder}
+                      disabled={savingSubfolder || !subfolderNameDraft.trim()}
+                      onPress={async () => {
+                        const target = formatFolderPath(sectionName, subfolderNameDraft);
+                        if (!target) return;
+                        setSavingSubfolder(true);
+                        try {
+                          await onCreateSubfolder(target, "");
+                          setSubfolderNameDraft("");
+                          setCreatingSubfolder(false);
+                        } finally {
+                          setSavingSubfolder(false);
+                        }
+                      }}
+                    >
+                      Create
+                    </Button>
+                  </View>
+                </Card>
+              ) : null}
+
+              {subfolders.length > 0 ? (
+                <View className="gap-2">
+                  {subfolders.map((sub) => {
+                    const dueCount = subfolderDueMap.get(sub.name) ?? 0;
+                    return (
+                      <Pressable
+                        key={`sub-${sub.name}`}
+                        onPress={() => onOpenSubfolder?.(sub.name)}
+                      >
+                        <Card className="p-3.5 border-border bg-card active:opacity-80 gap-2">
+                          <View className="flex-row items-center justify-between gap-2">
+                            <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+                              <Folder size={16} color="#FFFFFF" />
+                              <Text
+                                numberOfLines={1}
+                                className="text-sm font-bold text-foreground flex-1 min-w-0"
+                              >
+                                {sub.shortName}
+                              </Text>
+                            </View>
+                            <View className="flex-row items-center gap-2 shrink-0">
+                              {dueCount > 0 ? (
+                                <Badge variant="default">{`${dueCount} DUE`}</Badge>
+                              ) : null}
+                              <Text
+                                style={{ fontFamily: "monospace" }}
+                                className="text-[11px] text-muted-foreground"
+                              >
+                                {`${sub.completed}/${sub.total}`}
+                              </Text>
+                              <ChevronRight size={15} color="#A1A1AA" />
+                            </View>
+                          </View>
+                          <View className="h-1 rounded-full bg-secondary overflow-hidden">
+                            <View
+                              className="h-full bg-foreground rounded-full"
+                              style={{ width: `${sub.percent}%` }}
+                            />
+                          </View>
+                        </Card>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           {/* Multi-Select Bulk Action Bar */}
           {selectionMode ? (
             <Card className="p-3.5 border-foreground bg-foreground gap-3">
@@ -313,6 +537,7 @@ export function SectionDetailScreen({
                     onPress={() => {
                       setSelectedIds([]);
                       setConfirmingBulkDelete(false);
+                      setBulkMoveOpen(false);
                     }}
                     className="rounded-md border border-background/30 px-2.5 py-1.5"
                   >
@@ -322,20 +547,61 @@ export function SectionDetailScreen({
                   </Pressable>
                 </View>
               </View>
-              {onBulkDeleteConcepts ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="bg-background border-background"
-                  textClassName="text-foreground"
-                  icon={<Trash2 size={14} color="#FFFFFF" />}
-                  disabled={bulkDeleting}
-                  onPress={() => setConfirmingBulkDelete(true)}
-                >
-                  {`Delete ${selectedIds.length} Lesson${selectedIds.length === 1 ? "" : "s"}`}
-                </Button>
-              ) : null}
+              <View className="flex-row gap-2">
+                {onMoveConcepts ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 bg-background border-background"
+                    textClassName="text-foreground"
+                    icon={<FolderInput size={14} color="#FFFFFF" />}
+                    disabled={bulkDeleting || bulkMoving}
+                    onPress={() => {
+                      setConfirmingBulkDelete(false);
+                      setBulkMoveOpen((prev) => !prev);
+                    }}
+                  >
+                    {`Move (${selectedIds.length})`}
+                  </Button>
+                ) : null}
+                {onBulkDeleteConcepts ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 bg-background border-background"
+                    textClassName="text-foreground"
+                    icon={<Trash2 size={14} color="#FFFFFF" />}
+                    disabled={bulkDeleting || bulkMoving}
+                    onPress={() => {
+                      setBulkMoveOpen(false);
+                      setConfirmingBulkDelete(true);
+                    }}
+                  >
+                    {`Delete (${selectedIds.length})`}
+                  </Button>
+                ) : null}
+              </View>
             </Card>
+          ) : null}
+
+          {bulkMoveOpen && onMoveConcepts && selectionMode ? (
+            <MoveToFolderCard
+              title={`Move ${selectedIds.length} Lesson${selectedIds.length === 1 ? "" : "s"} To`}
+              currentCategory={sectionName}
+              existingSections={existingSections}
+              busy={bulkMoving}
+              onCancel={() => setBulkMoveOpen(false)}
+              onSelectTarget={async (targetCategory) => {
+                setBulkMoving(true);
+                try {
+                  await onMoveConcepts(selectedIds, targetCategory);
+                  setSelectedIds([]);
+                  setBulkMoveOpen(false);
+                } finally {
+                  setBulkMoving(false);
+                }
+              }}
+            />
           ) : null}
 
           {confirmingBulkDelete && onBulkDeleteConcepts ? (
@@ -453,7 +719,7 @@ export function SectionDetailScreen({
             </View>
           ) : null}
 
-          {concepts.length === 0 ? (
+          {concepts.length === 0 && subfolders.length > 0 ? null : concepts.length === 0 ? (
             <Card className="p-6 border-border bg-card items-center gap-3">
               <Text className="text-base font-semibold text-foreground">
                 This folder is empty

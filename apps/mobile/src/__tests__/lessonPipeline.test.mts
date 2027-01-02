@@ -39,6 +39,15 @@ import { evaluatePasswordStrength } from "../services/passwordPolicy.ts";
 import { resolveTopicIconKey } from "../components/visuals/topicIconKey.ts";
 import { buildWelcomeConcept } from "../db/welcomeLesson.ts";
 import {
+  buildFolderScopeOptions,
+  formatFolderPath,
+  getSubfoldersForParent,
+  groupFoldersForRoot,
+  makeParentScopeValue,
+  matchesFolderScope,
+  parseFolderPath,
+} from "../services/folderPaths.ts";
+import {
   parseQuickMarkdownToConcept,
   slugify,
   splitExistingConceptOffline,
@@ -1430,4 +1439,68 @@ test("diagnoseNonLessonJson explains truncated, syntax error, missing schema, an
     diagnoseNonLessonJson("docker ps lists running containers").kind,
     "plain_notes"
   );
+});
+
+test("folderPaths supports 1-level subfolders without breaking CI/CD slashes", () => {
+  assert.deepEqual(parseFolderPath("AWS / EC2"), {
+    parent: "AWS",
+    child: "EC2",
+    full: "AWS / EC2",
+    isSubfolder: true,
+  });
+  assert.deepEqual(parseFolderPath("AWS / CI/CD"), {
+    parent: "AWS",
+    child: "CI/CD",
+    full: "AWS / CI/CD",
+    isSubfolder: true,
+  });
+  assert.deepEqual(parseFolderPath("CI/CD Basics"), {
+    parent: null,
+    child: "CI/CD Basics",
+    full: "CI/CD Basics",
+    isSubfolder: false,
+  });
+  assert.equal(formatFolderPath("AWS", "EC2"), "AWS / EC2");
+  assert.equal(formatFolderPath("AWS", "Sub / Deep"), "AWS / Sub - Deep");
+
+  const items = [
+    { id: "1", name: "AWS / EC2", description: "", total: 7, completed: 2 },
+    { id: "2", name: "AWS / CI/CD", description: "", total: 7, completed: 1 },
+    { id: "3", name: "Docker", description: "Containers", total: 4, completed: 4 },
+  ];
+
+  const root = groupFoldersForRoot(items);
+  assert.equal(root.length, 2);
+  const aws = root.find((f) => f.name === "AWS");
+  assert.ok(aws);
+  assert.equal(aws.total, 14);
+  assert.equal(aws.completed, 3);
+  assert.equal(aws.subfolderCount, 2);
+  assert.equal(aws.isParentGroup, true);
+  assert.equal(aws.description, "2 subfolders");
+
+  const subs = getSubfoldersForParent(items, "AWS");
+  assert.deepEqual(subs.map((s) => s.shortName), ["CI/CD", "EC2"]);
+
+  const scope = makeParentScopeValue("AWS");
+  assert.equal(matchesFolderScope("AWS / EC2", scope), true);
+  assert.equal(matchesFolderScope("AWS", scope), true);
+  assert.equal(matchesFolderScope("Docker", scope), false);
+  assert.equal(matchesFolderScope("AWS / EC2", "AWS / S3"), false);
+
+  const opts = buildFolderScopeOptions(["AWS / EC2", "AWS / CI/CD", "Docker"]);
+  assert.deepEqual(opts.map((o) => o.label), [
+    "AWS (All)",
+    "AWS / CI/CD",
+    "AWS / EC2",
+    "Docker",
+  ]);
+});
+
+test("series schema accepts up to 15 parts and prompt advertises Auto (2-10)", () => {
+  const prompt = buildLessonSeriesPromptTemplate(["AWS / EC2"], "enhance", "auto");
+  assert.ok(prompt.includes("between 2 and 10"));
+
+  const prompt7 = buildLessonSeriesPromptTemplate(["AWS / EC2"], "enhance", 7);
+  assert.ok(prompt7.includes("EXACTLY 7 progressive parts"));
 });

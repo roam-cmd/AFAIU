@@ -28,6 +28,7 @@ import {
   summarizeMissedRollover,
 } from "@/services/feynmanEngine";
 import type { SavedFolderQuiz } from "@/services/folderQuizService";
+import { buildFolderScopeOptions } from "@/services/folderPaths";
 import {
   buildClozeCards,
   buildInterleavedDrill,
@@ -159,6 +160,11 @@ export function PracticeScreen({
     onSessionActiveChange(activeMode !== "hub");
     return () => onSessionActiveChange(false);
   }, [activeMode, onSessionActiveChange]);
+
+  const clozeScopeOptions = useMemo(
+    () => buildFolderScopeOptions(folderNames),
+    [folderNames]
+  );
 
   const totalDrillAvailable = useMemo(
     () => countAvailableDrillItems(concepts),
@@ -955,12 +961,12 @@ export function PracticeScreen({
                     All Folders
                   </Text>
                 </Pressable>
-                {folderNames.map((name) => {
-                  const active = clozeFolder === name;
+                {clozeScopeOptions.map((opt) => {
+                  const active = clozeFolder === opt.value;
                   return (
                     <Pressable
-                      key={`cf-${name}`}
-                      onPress={() => setClozeFolder(name)}
+                      key={`cf-${opt.value}`}
+                      onPress={() => setClozeFolder(opt.value)}
                       className={`rounded-full border px-3.5 py-1.5 ${
                         active
                           ? "border-foreground bg-foreground"
@@ -972,7 +978,7 @@ export function PracticeScreen({
                           active ? "text-background" : "text-foreground"
                         }`}
                       >
-                        {name}
+                        {opt.label}
                       </Text>
                     </Pressable>
                   );

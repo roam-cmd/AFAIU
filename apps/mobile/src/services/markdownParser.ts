@@ -479,7 +479,10 @@ function resolveTargetChunkCount(
   if (itemCount <= 4) return 2;
   if (itemCount <= 7) return 3;
   if (itemCount <= 11) return 4;
-  return 5;
+  if (itemCount <= 15) return 5;
+  if (itemCount <= 20) return 6;
+  if (itemCount <= 25) return 7;
+  return 8;
 }
 
 function partitionEvenly<T>(items: T[], bucketCount: number): T[][] {

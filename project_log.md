@@ -931,3 +931,23 @@
   - **OTA metadata (`apps/mobile/app.json`):** Updated `v1.1.53` release notes (`expo.version` unchanged at `"1.1.0"`).
 - **Verification:** `npm run typecheck` (`0` errors), `npm test` (`32/32` passed), `npx expo export --platform android` (`3761` modules bundled cleanly).
 - **Next steps:** Publish `v1.1.53` via `eas-cli update --branch preview`.
+
+
+## 2027-01-02 — 1-Level Subfolders, Raised Series Part Limits & Move-to-Folder Controls
+- **What changed:**
+  - **1-level subfolder path helper (`apps/mobile/src/services/folderPaths.ts`):** Uses `" / "` (space-slash-space) inside the existing `category` string (zero DB/API/Alembic migration, 100% OTA-compatible) so labels like `"CI/CD"` stay intact. Includes `parseFolderPath`, `formatFolderPath`, `groupFoldersForRoot`, `getSubfoldersForParent`, `buildFolderScopeOptions`, and `matchesFolderScope`.
+  - **Subfolder UI & hierarchy-aware CRUD (`HomeScreen.tsx`, `SectionDetailScreen.tsx`, `conceptRepository.ts`, `App.tsx`):**
+    - Root `FolderCabinet` rolls up subfolders (e.g. `AWS / EC2`, `AWS / S3`) into one parent folder card (`AWS`) with combined progress and subfolder count.
+    - Opening a parent folder displays its **`SUBFOLDERS`** section (with progress bars, due badges, and **`New Subfolder`** form) above any direct lessons; opening a subfolder shows a `Parent /` breadcrumb and `Back` steps cleanly `Lesson → Subfolder → Parent → Folders`.
+    - `renameSection()` and `deleteSectionAndLessons()` now support `sectionId: string | null` and cascade cleanly to child subfolders (`"Old / Child"` → `"New / Child"`).
+  - **Single & batch Move to Folder (`MoveToFolderCard.tsx`, `LessonDetailScreen.tsx`, `SectionDetailScreen.tsx`, `conceptRepository.ts`):**
+    - Added atomic `moveConceptsToCategory()` and reusable zero-`Modal` `MoveToFolderCard` (supports searching existing folders/subfolders and creating a new folder or `Parent / Subfolder` on the fly).
+    - Added **`Move`** button to `LessonDetailScreen` header and **`Move (N)`** to `SectionDetailScreen` multi-select action bar.
+  - **Parent-group filtering in Practice & Journey (`practiceEngine.ts`, `FolderQuizCard.tsx`, `PracticeScreen.tsx`, `JourneyScreen.tsx`):**
+    - Added **`<Parent> (All)`** chips alongside individual subfolder chips across Folder Quiz, Cloze, and Journey Map so users can study/visualize one subfolder or the entire parent group.
+  - **Raised series part limits (`schemas/lesson.ts`, `markdownParser.ts`, `ImportLessonSheet.tsx`, `LessonDetailScreen.tsx`):**
+    - Increased `UserImportSeriesSchema` and `normalizeFlexibleSeriesJson` cap from `10` → **`15`** parts.
+    - Updated `SeriesPartCount` to `"auto" | 3 | 4 | 5 | 6 | 7 | 8`, prompt guidance to `between 2 and 10`, UI pills to horizontal scrolling (`Auto (2–10)`, `3–8 Parts`), and offline `resolveTargetChunkCount()` up to `8` parts.
+  - **Tests (`apps/mobile/src/__tests__/lessonPipeline.test.mts`):** Added unit tests for `folderPaths` (`CI/CD` safety, rollup, scope matching, option ordering) and raised series limits.
+- **Verification:** `npm run typecheck` (`0` errors), `npm test` (`34/34` passed), `npx expo export --platform android` (`3763` modules bundled cleanly).
+- **Next steps:** Run `--update` to publish via OTA (no `.apk` rebuild needed), then start **AWS Series 1 (`AWS / EC2`, 7 parts)**.

@@ -28,6 +28,11 @@ import {
   type SavedFolderQuiz,
 } from "@/services/folderQuizService";
 import { generateFolderQuizWithAi } from "@/services/aiLessonService";
+import {
+  buildFolderScopeOptions,
+  getScopeDisplayLabel,
+  matchesFolderScope,
+} from "@/services/folderPaths";
 
 const DIFFICULTY_OPTIONS: Array<{
   id: FolderQuizMode;
@@ -82,12 +87,19 @@ export function FolderQuizSetupCard({
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const effectiveFolder = folderNames.includes(selectedFolder)
+  const scopeOptions = useMemo(
+    () => buildFolderScopeOptions(folderNames),
+    [folderNames]
+  );
+
+  const effectiveFolder = scopeOptions.some((opt) => opt.value === selectedFolder)
     ? selectedFolder
-    : (folderNames[0] ?? "");
+    : (scopeOptions[0]?.value ?? "");
+
+  const effectiveFolderLabel = getScopeDisplayLabel(effectiveFolder);
 
   const folderConcepts = useMemo(
-    () => concepts.filter((c) => c.category === effectiveFolder),
+    () => concepts.filter((c) => matchesFolderScope(c.category, effectiveFolder)),
     [concepts, effectiveFolder]
   );
 
@@ -105,14 +117,14 @@ export function FolderQuizSetupCard({
     setNotice(null);
     try {
       const result = await generateFolderQuizWithAi({
-        folderName: effectiveFolder,
+        folderName: effectiveFolderLabel,
         concepts: folderConcepts,
         difficultyMode,
         count: targetCount,
       });
       onStartQuiz({
         savedQuizId: null,
-        folderName: effectiveFolder,
+        folderName: effectiveFolderLabel,
         title: result.title,
         difficultyMode,
         questions: result.questions,
@@ -143,8 +155,8 @@ export function FolderQuizSetupCard({
     }
     onStartQuiz({
       savedQuizId: null,
-      folderName: effectiveFolder,
-      title: `${effectiveFolder} — Offline Quiz`,
+      folderName: effectiveFolderLabel,
+      title: `${effectiveFolderLabel} — Offline Quiz`,
       difficultyMode,
       questions,
     });
@@ -154,7 +166,7 @@ export function FolderQuizSetupCard({
     if (!effectiveFolder || folderConcepts.length === 0) return;
     setError(null);
     const prompt = buildFolderQuizPrompt({
-      folderName: effectiveFolder,
+      folderName: effectiveFolderLabel,
       concepts: folderConcepts,
       difficultyMode,
       count: targetCount,
@@ -216,7 +228,7 @@ export function FolderQuizSetupCard({
       </Text>
 
       {/* Folder Picker */}
-      {folderNames.length > 0 ? (
+      {scopeOptions.length > 0 ? (
         <View className="gap-1.5">
           <Text className="text-[11px] uppercase tracking-widest text-muted-foreground">
             Folder
@@ -226,13 +238,13 @@ export function FolderQuizSetupCard({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: 8 }}
           >
-            {folderNames.map((name) => {
-              const active = effectiveFolder === name;
+            {scopeOptions.map((opt) => {
+              const active = effectiveFolder === opt.value;
               return (
                 <Pressable
-                  key={`fqf-${name}`}
+                  key={`fqf-${opt.value}`}
                   onPress={() => {
-                    setSelectedFolder(name);
+                    setSelectedFolder(opt.value);
                     setError(null);
                   }}
                   className={`rounded-full border px-3.5 py-1.5 ${
@@ -246,7 +258,7 @@ export function FolderQuizSetupCard({
                       active ? "text-background" : "text-foreground"
                     }`}
                   >
-                    {name}
+                    {opt.label}
                   </Text>
                 </Pressable>
               );

@@ -45,12 +45,13 @@
       ]
     ],
     "extra": {
-      "releaseLabel": "v1.1.53",
+      "releaseLabel": "v1.1.54",
       "releaseNotes": [
-        "Comparison cards, 2/3-column grids, callouts, slot lanes, micro-cards, flashcards, terminal sims, and quiz headers now auto-stack or wrap cleanly on phone screens with zero crushed titles.",
-        "Added horizontal scrolling to comparison, timeline, diff, and command code snippets plus improved checklist icon alignment.",
-        "Fixed a bug where the Series JSON detected badge could linger after clearing the Add Lesson box, and refreshed the 1-tap clipboard banner (now labeled Series JSON found) whenever you tap into an empty box.",
-        "Added clear diagnostics explaining why pasted text was not detected as JSON (cut-off JSON, syntax error, missing lesson structure, or plain notes) and exactly what to do next."
+        "Added 1-level subfolders using Parent / Subfolder naming (for example AWS / EC2 and AWS / CI/CD), grouped cleanly under one parent folder card with combined progress and due counts.",
+        "Open any parent folder to browse its subfolders, create a new subfolder, and step back cleanly through subfolder, parent, and main Folders views.",
+        "Added a Move button inside Lesson Detail and a batch Move button in folder multi-select so you can move one or many lessons to any folder, subfolder, or newly created folder.",
+        "Practice quizzes, Cloze cards, and Journey Map now include Parent (All) chips so you can study either a single subfolder or all subfolders together.",
+        "Raised the multi-part lesson series limit up to 15 parts with scrollable Auto (2–10) and 3–8 Part selector pills."
       ],
       "eas": {
         "projectId": "21574cd4-9736-4fde-ae6b-17859ecde5d4"

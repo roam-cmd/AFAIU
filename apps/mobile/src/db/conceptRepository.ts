@@ -800,7 +800,7 @@ export async function softDeleteConceptsBatch(conceptIds: string[]): Promise<voi
 }
 
 export async function renameSection(
-  sectionId: string,
+  sectionId: string | null,
   oldName: string,
   newName: string,
   description?: string
@@ -810,16 +810,18 @@ export async function renameSection(
   const db = await getDb();
   const now = new Date().toISOString();
 
-  if (description !== undefined) {
-    await db.runAsync(
-      "UPDATE sections SET name = ?, description = ?, updated_at = ? WHERE id = ?",
-      [trimmed, description.trim(), now, sectionId]
-    );
-  } else {
-    await db.runAsync(
-      "UPDATE sections SET name = ?, updated_at = ? WHERE id = ?",
-      [trimmed, now, sectionId]
-    );
+  if (sectionId) {
+    if (description !== undefined) {
+      await db.runAsync(
+        "UPDATE sections SET name = ?, description = ?, updated_at = ? WHERE id = ?",
+        [trimmed, description.trim(), now, sectionId]
+      );
+    } else {
+      await db.runAsync(
+        "UPDATE sections SET name = ?, updated_at = ? WHERE id = ?",
+        [trimmed, now, sectionId]
+      );
+    }
   }
 
   if (trimmed !== oldName) {
@@ -827,19 +829,38 @@ export async function renameSection(
       "UPDATE concepts SET category = ?, updated_at = ?, is_custom_override = 1 WHERE category = ? AND deleted_at IS NULL",
       [trimmed, now, oldName]
     );
+
+    // Rename any 1-level subfolders ("oldName / Child" -> "trimmed / Child")
+    const prefix = `${oldName} / `;
+    const childSections = await db.getAllAsync<{ id: string; name: string }>(
+      "SELECT id, name FROM sections WHERE name LIKE ? AND deleted_at IS NULL",
+      [`${prefix}%`]
+    );
+    for (const child of childSections) {
+      const nextChildName = `${trimmed} / ${child.name.slice(prefix.length)}`;
+      await db.runAsync(
+        "UPDATE sections SET name = ?, updated_at = ? WHERE id = ?",
+        [nextChildName, now, child.id]
+      );
+      await db.runAsync(
+        "UPDATE concepts SET category = ?, updated_at = ?, is_custom_override = 1 WHERE category = ? AND deleted_at IS NULL",
+        [nextChildName, now, child.name]
+      );
+    }
   }
 }
 
 export async function deleteSectionAndLessons(
-  sectionId: string,
+  sectionId: string | null,
   sectionName: string
 ): Promise<void> {
   const db = await getDb();
   const now = new Date().toISOString();
+  const prefix = `${sectionName} / `;
 
   const matching = await db.getAllAsync<{ id: string }>(
-    "SELECT id FROM concepts WHERE category = ? AND deleted_at IS NULL",
-    [sectionName]
+    "SELECT id FROM concepts WHERE (category = ? OR category LIKE ?) AND deleted_at IS NULL",
+    [sectionName, `${prefix}%`]
   );
   for (const row of matching) {
     await db.runAsync("DELETE FROM lesson_progress WHERE concept_id = ?", [
@@ -847,13 +868,63 @@ export async function deleteSectionAndLessons(
     ]);
   }
   await db.runAsync(
-    "UPDATE concepts SET deleted_at = ?, updated_at = ?, is_custom_override = 1 WHERE category = ? AND deleted_at IS NULL",
-    [now, now, sectionName]
+    "UPDATE concepts SET deleted_at = ?, updated_at = ?, is_custom_override = 1 WHERE (category = ? OR category LIKE ?) AND deleted_at IS NULL",
+    [now, now, sectionName, `${prefix}%`]
   );
+  if (sectionId) {
+    await db.runAsync(
+      "UPDATE sections SET deleted_at = ?, updated_at = ? WHERE id = ?",
+      [now, now, sectionId]
+    );
+  }
   await db.runAsync(
-    "UPDATE sections SET deleted_at = ?, updated_at = ? WHERE id = ?",
-    [now, now, sectionId]
+    "UPDATE sections SET deleted_at = ?, updated_at = ? WHERE (name = ? OR name LIKE ?) AND deleted_at IS NULL",
+    [now, now, sectionName, `${prefix}%`]
   );
+}
+
+/**
+ * Atomically moves one or more lessons to another folder or 1-level subfolder
+ * (creating the destination section if it does not exist yet).
+ */
+export async function moveConceptsToCategory(
+  conceptIds: string[],
+  targetCategory: string
+): Promise<string> {
+  const uniqueIds = Array.from(new Set(conceptIds.filter(Boolean)));
+  const cleanedTarget = targetCategory.trim();
+  if (uniqueIds.length === 0 || !cleanedTarget) {
+    return cleanedTarget;
+  }
+
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const section = await ensureSection(cleanedTarget);
+
+  const countRow = await db.getFirstAsync<{ count: number }>(
+    "SELECT COUNT(*) as count FROM concepts WHERE category = ? AND deleted_at IS NULL",
+    [section.name]
+  );
+  let nextSortOrder = countRow?.count ?? 0;
+
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    for (const id of uniqueIds) {
+      const existing = await tx.getFirstAsync<{ category: string }>(
+        "SELECT category FROM concepts WHERE id = ? AND deleted_at IS NULL",
+        [id]
+      );
+      if (!existing || existing.category === section.name) continue;
+      await tx.runAsync(
+        `UPDATE concepts
+         SET category = ?, sort_order = ?, updated_at = ?, is_custom_override = 1
+         WHERE id = ? AND deleted_at IS NULL`,
+        [section.name, nextSortOrder, now, id]
+      );
+      nextSortOrder += 1;
+    }
+  });
+
+  return section.name;
 }
 
 export async function saveCustomConcept(input: {

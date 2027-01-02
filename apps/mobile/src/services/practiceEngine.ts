@@ -1,4 +1,5 @@
 import type { ConceptWithProgress } from "../db/conceptRepository.ts";
+import { matchesFolderScope } from "./folderPaths.ts";
 
 export type DrillItem =
   | {
@@ -254,7 +255,7 @@ export function buildClozeCards(
   const filtered =
     folderName === "ALL"
       ? concepts
-      : concepts.filter((c) => c.category === folderName);
+      : concepts.filter((c) => matchesFolderScope(c.category, folderName));
 
   const items: ClozeItem[] = [];
   const seenKeys = new Set<string>();
@@ -395,7 +396,7 @@ export function countAvailableClozeItems(
 
   for (let i = 0; i < concepts.length; i++) {
     const concept = concepts[i];
-    if (folderName !== "ALL" && concept.category !== folderName) continue;
+    if (folderName !== "ALL" && !matchesFolderScope(concept.category, folderName)) continue;
     const before = total;
     for (let b = 0; b < concept.blocks.length; b++) {
       const block = concept.blocks[b];

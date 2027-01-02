@@ -48,6 +48,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import {
+  buildFolderScopeOptions,
+  getScopeDisplayLabel,
+  matchesFolderScope,
+} from "@/services/folderPaths";
 import { Text } from "@/components/ui/text";
 import {
   buildSmartLayers,
@@ -467,16 +472,21 @@ export function JourneyScreen({
       setScrollBucketY(0);
     } else if (
       selectedFolder !== "ALL" &&
-      !folderNames.includes(selectedFolder)
+      !scopeOptions.some((opt) => opt.value === selectedFolder)
     ) {
       setSelectedFolder(defaultFolder);
       setScrollBucketY(0);
     }
   }, [defaultFolder, folderNames, selectedFolder]);
 
+  const scopeOptions = useMemo(
+    () => buildFolderScopeOptions(folderNames),
+    [folderNames]
+  );
+
   const visibleConcepts = useMemo(() => {
     if (selectedFolder === "ALL") return concepts;
-    return concepts.filter((c) => c.category === selectedFolder);
+    return concepts.filter((c) => matchesFolderScope(c.category, selectedFolder));
   }, [concepts, selectedFolder]);
 
   const signature = useMemo(
@@ -764,7 +774,9 @@ export function JourneyScreen({
     try {
       const result = await generateJourneyGraphWithAi({
         scopeLabel:
-          selectedFolder === "ALL" ? "All Folders" : selectedFolder,
+          selectedFolder === "ALL"
+            ? "All Folders"
+            : getScopeDisplayLabel(selectedFolder),
         existingEdges: aiEdges ?? undefined,
         concepts: visibleConcepts.map((c) => ({
           id: c.id,
@@ -894,12 +906,12 @@ export function JourneyScreen({
               {`All Folders (${concepts.length})`}
             </Text>
           </Pressable>
-          {folderNames.map((name) => {
-            const active = selectedFolder === name;
+          {scopeOptions.map((opt) => {
+            const active = selectedFolder === opt.value;
             return (
               <Pressable
-                key={`jf-${name}`}
-                onPress={() => handleSelectFolder(name)}
+                key={`jf-${opt.value}`}
+                onPress={() => handleSelectFolder(opt.value)}
                 className={`rounded-full border px-3.5 py-2 ${
                   active
                     ? "border-foreground bg-foreground"
@@ -911,7 +923,7 @@ export function JourneyScreen({
                     active ? "text-background" : "text-foreground"
                   }`}
                 >
-                  {name}
+                  {opt.label}
                 </Text>
               </Pressable>
             );

@@ -32,6 +32,7 @@ import {
 } from "@/components/visuals/FolderCabinet";
 import type { ConceptWithProgress } from "@/db/conceptRepository";
 import type { Section } from "@/schemas/lesson";
+import { groupFoldersForRoot } from "@/services/folderPaths";
 
 interface HomeScreenProps {
   concepts: ConceptWithProgress[];
@@ -45,12 +46,12 @@ interface HomeScreenProps {
   onOpenDateDial: () => void;
   onCreateSection: (name: string, description: string) => Promise<void>;
   onRenameSection: (
-    sectionId: string,
+    sectionId: string | null,
     oldName: string,
     newName: string,
     description: string
   ) => Promise<void>;
-  onDeleteSection: (sectionId: string, sectionName: string) => Promise<void>;
+  onDeleteSection: (sectionId: string | null, sectionName: string) => Promise<void>;
   onRetry: () => void;
   onOpenSection: (sectionName: string) => void;
   onOpenConcept: (slug: string) => void;
@@ -111,7 +112,7 @@ export function HomeScreen({
   const [sectionNameDraft, setSectionNameDraft] = useState("");
   const [sectionDescDraft, setSectionDescDraft] = useState("");
   const [editingTarget, setEditingTarget] = useState<{
-    id: string;
+    id: string | null;
     oldName: string;
     oldDescription: string;
   } | null>(null);
@@ -166,16 +167,7 @@ export function HomeScreen({
       byName.set(concept.category, existing);
     }
 
-    return Array.from(byName.values()).map((item) => {
-      const percent = item.total > 0 ? Math.round((item.completed / item.total) * 100) : 0;
-      const status =
-        item.total > 0 && item.completed === item.total
-          ? "Completed"
-          : item.completed > 0
-            ? "In Progress"
-            : "New";
-      return { ...item, percent, status };
-    });
+    return groupFoldersForRoot(Array.from(byName.values()));
   }, [sections, concepts]);
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -511,14 +503,14 @@ export function HomeScreen({
                   Add Lesson Here
                 </Text>
               </Pressable>
-              {sectionMenuTarget.id ? (
+              {sectionMenuTarget ? (
                 <>
                   <Pressable
                     onPress={() => {
                       const target = sectionMenuTarget;
                       setSectionMenuTarget(null);
                       setEditingTarget({
-                        id: target.id!,
+                        id: target.id,
                         oldName: target.name,
                         oldDescription: target.description,
                       });
@@ -570,9 +562,7 @@ export function HomeScreen({
                 if (selectedFolderName === target.name) {
                   setSelectedFolderName(null);
                 }
-                if (target.id) {
-                  void onDeleteSection(target.id, target.name);
-                }
+                void onDeleteSection(target.id, target.name);
               }}
             />
           ) : null}
@@ -589,7 +579,7 @@ export function HomeScreen({
               <TextInput
                 value={sectionNameDraft}
                 onChangeText={setSectionNameDraft}
-                placeholder="Folder name (e.g. Cloud Computing)"
+                placeholder='Folder name (e.g. AWS or AWS / EC2)'
                 placeholderTextColor="#71717A"
                 autoFocus
                 style={{

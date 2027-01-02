@@ -934,11 +934,15 @@ export function ImportLessonSheet({
                 </View>
 
                 {importKind === "series" ? (
-                  <View className="flex-row flex-wrap items-center gap-1.5">
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 6, alignItems: "center" }}
+                  >
                     <Text className="text-[11px] text-muted-foreground mr-1">
                       Parts:
                     </Text>
-                    {(["auto", 3, 4, 5] as const).map((cnt) => {
+                    {(["auto", 3, 4, 5, 6, 7, 8] as const).map((cnt) => {
                       const active = seriesPartCount === cnt;
                       return (
                         <Pressable
@@ -955,12 +959,12 @@ export function ImportLessonSheet({
                               active ? "text-background" : "text-foreground"
                             }`}
                           >
-                            {cnt === "auto" ? "Auto (2–6)" : `${cnt} Parts`}
+                            {cnt === "auto" ? "Auto (2–10)" : `${cnt} Parts`}
                           </Text>
                         </Pressable>
                       );
                     })}
-                  </View>
+                  </ScrollView>
                 ) : null}
               </View>
 

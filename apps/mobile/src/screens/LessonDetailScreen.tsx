@@ -9,6 +9,7 @@ import {
   Check,
   Clock,
   Copy,
+  FolderInput,
   GitFork,
   Link2,
   Pencil,
@@ -26,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { KeyboardScrollView } from "@/components/ui/keyboard-scroll-view";
 import { Text } from "@/components/ui/text";
 import { LessonRenderer } from "@/components/lessons/LessonRenderer";
+import { MoveToFolderCard } from "@/components/lessons/MoveToFolderCard";
 import { SeriesChecklistPreview } from "@/components/lessons/SeriesChecklistPreview";
 import { FeynmanHistoryFlow } from "@/components/visuals/FeynmanHistoryFlow";
 import { StyleWireframePreview } from "@/components/visuals/StyleWireframePreview";
@@ -70,6 +72,7 @@ interface LessonDetailScreenProps {
   onOpenSettings?: () => void;
   onBack: () => void;
   onEdit: (concept: ConceptWithProgress) => void;
+  onMoveConcept?: (conceptId: string, targetCategory: string) => Promise<void>;
   onStartFocusTimer?: () => void;
   onLessonUpdated: (updated: ConceptWithProgress) => Promise<void>;
   onSeriesSaved?: (
@@ -95,6 +98,7 @@ export function LessonDetailScreen({
   onOpenSettings,
   onBack,
   onEdit,
+  onMoveConcept,
   onStartFocusTimer,
   onLessonUpdated,
   onSeriesSaved,
@@ -107,6 +111,8 @@ export function LessonDetailScreen({
 }: LessonDetailScreenProps) {
   const isDone = concept.completedAt !== null;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [showMoveCard, setShowMoveCard] = useState(false);
+  const [movingLesson, setMovingLesson] = useState(false);
   const [attempts, setAttempts] = useState<FeynmanAttempt[]>([]);
 
   // Redo Explanation with AI state
@@ -149,6 +155,7 @@ export function LessonDetailScreen({
     setShowConnector(false);
     setExpandedLinkId(null);
     setConfirmingDelete(false);
+    setShowMoveCard(false);
     setShowRedoCard(false);
     setPendingRedoConcept(null);
     setRedoError(null);
@@ -483,11 +490,26 @@ ${JSON.stringify({
         basePaddingBottom={64}
       >
         <View className="relative px-5 pt-4 pb-6 border-b border-border overflow-hidden">
-          <View className="flex-row items-center justify-between mb-3 gap-2">
+          <View className="flex-row flex-wrap items-center justify-between mb-3 gap-2">
             <Button variant="outline" size="sm" onPress={onBack}>
               Back
             </Button>
-            <View className="flex-row items-center gap-2">
+            <View className="flex-row items-center gap-1.5">
+              {onMoveConcept ? (
+                <Button
+                  variant={showMoveCard ? "default" : "outline"}
+                  size="sm"
+                  icon={
+                    <FolderInput
+                      size={13}
+                      color={showMoveCard ? "#000000" : "#FFFFFF"}
+                    />
+                  }
+                  onPress={() => setShowMoveCard((prev) => !prev)}
+                >
+                  Move
+                </Button>
+              ) : null}
               {onStartFocusTimer ? (
                 <Button
                   variant="outline"
@@ -508,6 +530,26 @@ ${JSON.stringify({
               </Button>
             </View>
           </View>
+          {showMoveCard && onMoveConcept ? (
+            <View className="mb-3">
+              <MoveToFolderCard
+                title="Move Lesson To Folder"
+                currentCategory={concept.category}
+                existingSections={existingSections}
+                busy={movingLesson}
+                onCancel={() => setShowMoveCard(false)}
+                onSelectTarget={async (targetCategory) => {
+                  setMovingLesson(true);
+                  try {
+                    await onMoveConcept(concept.id, targetCategory);
+                    setShowMoveCard(false);
+                  } finally {
+                    setMovingLesson(false);
+                  }
+                }}
+              />
+            </View>
+          ) : null}
           <View className="flex-row flex-wrap items-center gap-2 mb-3">
             <Badge variant="outline">{concept.category}</Badge>
             {studiedSeconds > 0 ? (
@@ -1073,11 +1115,15 @@ ${JSON.stringify({
                     />
                   ) : (
                     <>
-                      <View className="flex-row flex-wrap items-center gap-1.5">
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 6, alignItems: "center" }}
+                      >
                         <Text className="text-[11px] text-muted-foreground mr-1">
                           Parts:
                         </Text>
-                        {(["auto", 3, 4, 5] as const).map((cnt) => {
+                        {(["auto", 3, 4, 5, 6, 7, 8] as const).map((cnt) => {
                           const active = splitPartCount === cnt;
                           return (
                             <Pressable
@@ -1094,12 +1140,12 @@ ${JSON.stringify({
                                   active ? "text-background" : "text-foreground"
                                 }`}
                               >
-                                {cnt === "auto" ? "Auto (2–6)" : `${cnt} Parts`}
+                                {cnt === "auto" ? "Auto (2–10)" : `${cnt} Parts`}
                               </Text>
                             </Pressable>
                           );
                         })}
-                      </View>
+                      </ScrollView>
 
                       <ScrollView
                         horizontal
